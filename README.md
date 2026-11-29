@@ -15,6 +15,18 @@
 - 破产不弹模态框：可返回大厅、继续观战或再借初始筹码。
 - 垃圾话风格预设、发言弹窗、事件时间线提示词与串行吐槽队列。
 
+## 截图
+
+<p align="center">
+  <img src="docs/screenshots/lobby.png" width="240" alt="大厅">
+  <img src="docs/screenshots/table-flop.png" width="240" alt="牌桌翻牌阶段">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hand-result.png" width="240" alt="本手结束">
+  <img src="docs/screenshots/settings.png" width="240" alt="高级设置">
+</p>
+
 ## 环境要求
 
 - JDK 17
