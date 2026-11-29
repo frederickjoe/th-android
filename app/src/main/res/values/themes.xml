@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Holdem" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#06120D</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:colorAccent">#EBCB83</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

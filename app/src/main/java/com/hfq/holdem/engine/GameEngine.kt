@@ -1,0 +1,719 @@
+package com.hfq.holdem.engine
+
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
+
+enum class Street(val label: String) {
+    PREFLOP("翻牌前"),
+    FLOP("翻牌"),
+    TURN("转牌"),
+    RIVER("河牌"),
+    SHOWDOWN("摊牌"),
+}
+
+enum class Phase {
+    BETTING,
+    ADVANCE,
+    HAND_OVER,
+}
+
+enum class Difficulty(val label: String, val desc: String, val sims: Int, val noise: Double) {
+    EASY("轻松", "机器人会犯一些错误，适合休闲", 320, 0.090),
+    NORMAL("标准", "按位置和胜率行动，会计算底池赔率", 600, 0.055),
+    HARD("高手", "会读牌、建模对手风格并针对性调整", 1400, 0.010),
+}
+
+data class RoomConfig(
+    val playerCount: Int = 6,
+    val startingChips: Int = 1000,
+    val smallBlind: Int = 10,
+    val bigBlind: Int = 20,
+    val difficulty: Difficulty = Difficulty.NORMAL,
+    val playerName: String = "你",
+    val playerAvatar: String = "\uD83D\uDE0E",
+)
+
+sealed class Action {
+    data object Fold : Action()
+    data object Check : Action()
+    data object Call : Action()
+    data class Raise(val to: Int) : Action()
+}
+
+class PlayerState(
+    val seat: Int,
+    val name: String,
+    val avatar: String,
+    val isHuman: Boolean,
+    var chips: Int,
+) {
+    var hole: IntArray = IntArray(0)
+    var inHand: Boolean = false
+    var folded: Boolean = false
+    var allIn: Boolean = false
+    var streetBet: Int = 0
+    var totalCommitted: Int = 0
+    var hasActed: Boolean = false
+    var lastAction: String? = null
+    var winAmount: Int = 0
+    var handName: String? = null
+    var bestFive: IntArray? = null
+
+    val isOut: Boolean get() = chips <= 0
+}
+
+class GameEngine(
+    val config: RoomConfig,
+    seed: Long = System.nanoTime(),
+) {
+    val players = mutableListOf<PlayerState>()
+    val board = mutableListOf<Int>()
+    val log = mutableListOf<String>()
+    val winners = linkedMapOf<Int, Int>()
+
+    var dealerSeat: Int = -1
+        private set
+    var handNumber: Int = 0
+        private set
+    var street: Street = Street.PREFLOP
+        private set
+    var phase: Phase = Phase.HAND_OVER
+        private set
+    var currentBet: Int = 0
+        private set
+    var minRaise: Int = config.bigBlind
+        private set
+    var toAct: Int = -1
+        private set
+    var message: String = ""
+        private set
+    var showdownReveal: Boolean = false
+        private set
+    var resultLines: List<String> = emptyList()
+        private set
+    var lastAggressor: Int = -1
+        private set
+
+    val smallBlind: Int get() = config.smallBlind
+    val bigBlind: Int get() = config.bigBlind
+    val pot: Int get() = players.sumOf { it.totalCommitted }
+    val human: PlayerState get() = players[0]
+
+    private var deck = IntArray(0)
+    private var deckIndex = 0
+    private val rng = Random(seed)
+
+    /** 整局固定种子；每一手的牌堆都由它和手号确定，回退后重玩可复现同样的发牌。 */
+    var gameSeed: Long = seed
+        private set
+
+    init {
+        val pool = BOT_TABLE.shuffled(rng)
+        for (i in 0 until config.playerCount) {
+            if (i == 0) {
+                players += PlayerState(0, config.playerName, config.playerAvatar, true, config.startingChips)
+            } else {
+                val bot = pool[(i - 1) % pool.size]
+                players += PlayerState(i, bot.first, bot.second, false, config.startingChips)
+            }
+        }
+    }
+
+    private fun addLog(text: String) {
+        log += text
+        while (log.size > 24) log.removeAt(0)
+    }
+
+    private fun draw(): Int = deck[deckIndex++]
+
+    /**
+     * 每一手用「整局种子 + 手号」重新生成牌堆。
+     * 这样时光机回退到之前的任意时刻后，后续每一手的发牌仍与回退前完全一致。
+     */
+    private fun freshDeck(): IntArray {
+        val handRng = Random(gameSeed + handNumber * 1_000_003L)
+        val cards = IntArray(52) { it }
+        for (i in cards.lastIndex downTo 1) {
+            val j = handRng.nextInt(i + 1)
+            val t = cards[i]
+            cards[i] = cards[j]
+            cards[j] = t
+        }
+        return cards
+    }
+
+    private fun nextSeatWithChips(from: Int): Int {
+        val n = players.size
+        for (i in 1..n) {
+            val s = ((from + i) % n + n) % n
+            if (players[s].chips > 0) return s
+        }
+        return -1
+    }
+
+    private fun nextInHandSeat(from: Int): Int {
+        val n = players.size
+        for (i in 1..n) {
+            val s = ((from + i) % n + n) % n
+            if (players[s].inHand) return s
+        }
+        return -1
+    }
+
+    private fun needsAction(p: PlayerState): Boolean {
+        return p.inHand && !p.folded && !p.allIn &&
+            (!p.hasActed || p.streetBet < currentBet)
+    }
+
+    private fun findNextActorInclusive(from: Int): Int {
+        val n = players.size
+        for (i in 0 until n) {
+            val s = ((from + i) % n + n) % n
+            if (needsAction(players[s])) return s
+        }
+        return -1
+    }
+
+    private fun actingCount(): Int = players.count { it.inHand && !it.folded && !it.allIn }
+
+    private fun nonFoldedCount(): Int = players.count { it.inHand && !it.folded }
+
+    fun startHand(): Boolean {
+        val alive = players.filter { it.chips > 0 }
+        if (alive.size < 2) {
+            phase = Phase.HAND_OVER
+            message = "牌局结束"
+            return false
+        }
+        handNumber++
+        board.clear()
+        winners.clear()
+        log.clear()
+        resultLines = emptyList()
+        showdownReveal = false
+        lastAggressor = -1
+        deck = freshDeck()
+        deckIndex = 0
+
+        players.forEach { p ->
+            p.hole = IntArray(0)
+            p.inHand = false
+            p.folded = false
+            p.allIn = false
+            p.streetBet = 0
+            p.totalCommitted = 0
+            p.hasActed = false
+            p.lastAction = null
+            p.winAmount = 0
+            p.handName = null
+            p.bestFive = null
+        }
+
+        dealerSeat = nextSeatWithChips(dealerSeat)
+        if (dealerSeat < 0) {
+            phase = Phase.HAND_OVER
+            return false
+        }
+        alive.forEach { it.inHand = true }
+
+        var s = dealerSeat
+        repeat(2) {
+            repeat(players.size) {
+                s = (s + 1) % players.size
+                val p = players[s]
+                if (p.inHand) {
+                    p.hole = p.hole + draw()
+                }
+            }
+        }
+
+
+        val inHandCount = players.count { it.inHand }
+        val sbSeat: Int
+        val bbSeat: Int
+        if (inHandCount == 2) {
+            sbSeat = dealerSeat
+            bbSeat = nextInHandSeat(dealerSeat)
+        } else {
+            sbSeat = nextInHandSeat(dealerSeat)
+            bbSeat = nextInHandSeat(sbSeat)
+        }
+
+        postBlind(players[sbSeat], smallBlind)
+        postBlind(players[bbSeat], bigBlind)
+
+        currentBet = bigBlind
+        minRaise = bigBlind
+        street = Street.PREFLOP
+        phase = Phase.BETTING
+        players.forEach { it.hasActed = false }
+
+        val startFrom = if (inHandCount == 2) sbSeat else (bbSeat + 1) % players.size
+        val first = findNextActorInclusive(startFrom)
+        if (first < 0) {
+            toAct = -1
+            phase = Phase.ADVANCE
+        } else {
+            toAct = first
+        }
+        message = if (toAct >= 0) {
+            "新的一手开始 · ${players[toAct].name} 先行动"
+        } else {
+            "新的一手开始"
+        }
+        addLog("第 $handNumber 手开始，盲注 $smallBlind/$bigBlind")
+        players.firstOrNull { it.isHuman && it.inHand && it.hole.isNotEmpty() }?.let { human ->
+            addLog(
+                "${human.name} 底牌 " +
+                    human.hole.joinToString(" ") { CardUtil.label(it) },
+            )
+        }
+        Log.d(
+            "HoldemEngine",
+            "hand=$handNumber dealer=$dealerSeat sb=$sbSeat(${players[sbSeat].name}) " +
+                "bb=$bbSeat(${players[bbSeat].name}) first=$toAct(${players.getOrNull(toAct)?.name})",
+        )
+        return true
+    }
+
+    private fun postBlind(p: PlayerState, amount: Int) {
+        val pay = min(amount, p.chips)
+        p.chips -= pay
+        p.streetBet += pay
+        p.totalCommitted += pay
+        if (p.chips == 0) p.allIn = true
+        p.lastAction = "盲注 $pay"
+        p.hasActed = false
+    }
+
+    fun minRaiseToFor(seat: Int): Int {
+        val p = players[seat]
+        val maxTo = p.streetBet + p.chips
+        return if (currentBet <= 0) {
+            min(bigBlind, maxTo)
+        } else {
+            min(currentBet + minRaise, maxTo)
+        }
+    }
+
+    fun maxRaiseToFor(seat: Int): Int = players[seat].streetBet + players[seat].chips
+
+    fun canAct(seat: Int): Boolean {
+        val p = players[seat]
+        return phase == Phase.BETTING && seat == toAct && p.inHand && !p.folded && !p.allIn
+    }
+
+    fun applyAction(seat: Int, action: Action): Boolean {
+        if (!canAct(seat)) return false
+        val p = players[seat]
+        val toCall = max(0, currentBet - p.streetBet)
+        val wasBet = currentBet
+        Log.d(
+            "HoldemEngine",
+            "action seat=$seat(${p.name}) $action toCall=$toCall pot=$pot " +
+                "streetBet=${p.streetBet} currentBet=$currentBet",
+        )
+
+        when (action) {
+            Action.Fold -> {
+                p.folded = true
+                p.hasActed = true
+                p.lastAction = "弃牌"
+                message = "${p.name} 弃牌"
+                addLog("${p.name} 弃牌")
+            }
+
+            Action.Check -> {
+                if (toCall > 0) {
+                    return doCall(p, toCall)
+                }
+                p.hasActed = true
+                p.lastAction = "过牌"
+                message = "${p.name} 过牌"
+                addLog("${p.name} 过牌")
+            }
+
+            Action.Call -> {
+                return doCall(p, toCall)
+            }
+
+            is Action.Raise -> {
+                val maxTo = p.streetBet + p.chips
+                var target = action.to.coerceAtMost(maxTo)
+                if (target <= currentBet) {
+                    return doCall(p, toCall)
+                }
+                val isAllIn = target == maxTo
+                val requiredMin = if (currentBet <= 0) bigBlind else currentBet + minRaise
+                if (!isAllIn && target < requiredMin) {
+                    target = min(requiredMin, maxTo)
+                }
+                val pay = target - p.streetBet
+                commit(p, pay)
+                val raiseSize = target - currentBet
+                currentBet = target
+                if (raiseSize >= minRaise) minRaise = raiseSize
+                p.hasActed = true
+                players.forEach { other ->
+                    if (other.seat != p.seat && other.inHand && !other.folded && !other.allIn) {
+                        other.hasActed = false
+                    }
+                }
+                lastAggressor = p.seat
+                p.lastAction = when {
+                    p.allIn -> "全下 ${p.streetBet}"
+                    wasBet <= 0 -> "下注 ${p.streetBet}"
+                    else -> "加注到 ${p.streetBet}"
+                }
+                message = "${p.name} ${p.lastAction}"
+                addLog(message)
+            }
+        }
+
+        advanceAfterAction(seat)
+        Log.d(
+            "HoldemEngine",
+            "done seat=$seat(${p.name}) streetBet=${p.streetBet} currentBet=$currentBet " +
+                "last=${p.lastAction} msg=$message phase=$phase toAct=$toAct pot=$pot",
+        )
+        return true
+    }
+
+    private fun doCall(p: PlayerState, toCall: Int): Boolean {
+        val pay = min(toCall, p.chips)
+        commit(p, pay)
+        p.hasActed = true
+        p.lastAction = if (p.allIn) "全下跟注 ${p.streetBet}" else "跟注 ${p.streetBet}"
+        message = "${p.name} ${p.lastAction}"
+        addLog(message)
+        advanceAfterAction(p.seat)
+        return true
+    }
+
+    private fun commit(p: PlayerState, amount: Int) {
+        val pay = min(amount, p.chips).coerceAtLeast(0)
+        p.chips -= pay
+        p.streetBet += pay
+        p.totalCommitted += pay
+        if (p.chips == 0) p.allIn = true
+    }
+
+    private fun advanceAfterAction(seat: Int) {
+        if (nonFoldedCount() == 1) {
+            finishByFold()
+            return
+        }
+        if (!players.any { needsAction(it) }) {
+            phase = Phase.ADVANCE
+            toAct = -1
+            return
+        }
+        val next = findNextActorInclusive((seat + 1) % players.size)
+        if (next < 0) {
+            phase = Phase.ADVANCE
+            toAct = -1
+        } else {
+            toAct = next
+        }
+    }
+
+    fun advanceStreet() {
+        if (phase != Phase.ADVANCE) return
+        players.forEach {
+            it.streetBet = 0
+            it.hasActed = false
+            it.lastAction = null
+        }
+        currentBet = 0
+        minRaise = bigBlind
+
+        if (street == Street.RIVER) {
+            showdown()
+            return
+        }
+
+        draw() // burn
+        when (street) {
+            Street.PREFLOP -> {
+                repeat(3) { board += draw() }
+                street = Street.FLOP
+                addLog("翻牌：${board.takeLast(3).joinToString(" ") { CardUtil.label(it) }}")
+            }
+            Street.FLOP -> {
+                board += draw()
+                street = Street.TURN
+                addLog("转牌：${CardUtil.label(board.last())}")
+            }
+            Street.TURN -> {
+                board += draw()
+                street = Street.RIVER
+                addLog("河牌：${CardUtil.label(board.last())}")
+            }
+            else -> Unit
+        }
+
+        if (nonFoldedCount() <= 1) {
+            finishByFold()
+            return
+        }
+
+        message = "${street.label}：${board.joinToString(" ") { CardUtil.label(it) }}"
+
+        if (actingCount() <= 1) {
+            phase = Phase.ADVANCE
+            toAct = -1
+            return
+        }
+
+        val first = findNextActorInclusive((dealerSeat + 1) % players.size)
+        if (first < 0) {
+            phase = Phase.ADVANCE
+            toAct = -1
+        } else {
+            phase = Phase.BETTING
+            toAct = first
+            message = "${street.label} · ${players[first].name} 先行动"
+        }
+    }
+
+    private fun returnUncalled() {
+        val sorted = players.sortedByDescending { it.totalCommitted }
+        val top = sorted.firstOrNull() ?: return
+        val second = sorted.getOrNull(1)?.totalCommitted ?: 0
+        if (top.totalCommitted > second) {
+            val refund = top.totalCommitted - second
+            top.chips += refund
+            top.totalCommitted -= refund
+            top.streetBet = (top.streetBet - refund).coerceAtLeast(0)
+        }
+    }
+
+    private fun finishByFold() {
+        returnUncalled()
+        val winner = players.first { it.inHand && !it.folded }
+        val amount = pot
+        winner.chips += amount
+        winner.winAmount = amount
+        winners.clear()
+        winners[winner.seat] = amount
+        showdownReveal = false
+        phase = Phase.HAND_OVER
+        toAct = -1
+        message = "${winner.name} 赢得底池 ${CardUtil.formatChips(amount)}"
+        resultLines = listOf("${winner.avatar} ${winner.name} 赢得 ${CardUtil.formatChips(amount)}（其他玩家弃牌）")
+        addLog(message)
+    }
+
+    private fun showdown() {
+        street = Street.SHOWDOWN
+        showdownReveal = true
+        returnUncalled()
+
+        val fullBoard = board.toIntArray()
+        val contenders = players.filter { it.inHand && !it.folded }
+        val scores = HashMap<Int, Int>()
+        contenders.forEach { p ->
+            val cards = p.hole + fullBoard
+            val score = HandEvaluator.score(cards)
+            scores[p.seat] = score
+            p.handName = HandEvaluator.describe(score)
+            p.bestFive = HandEvaluator.bestFive(cards)
+        }
+
+        val winMap = IntArray(players.size)
+        val levels = players.map { it.totalCommitted }.filter { it > 0 }.distinct().sorted()
+        var prev = 0
+        for (level in levels) {
+            var amount = 0
+            for (p in players) {
+                amount += (min(p.totalCommitted, level) - prev).coerceAtLeast(0)
+            }
+            if (amount > 0) {
+                val eligible = contenders.filter { it.totalCommitted >= level }
+                if (eligible.isNotEmpty()) {
+                    val best = eligible.maxOf { scores[it.seat] ?: 0 }
+                    val potWinners = eligible.filter { scores[it.seat] == best }
+                    val share = amount / potWinners.size
+                    var remainder = amount % potWinners.size
+                    potWinners.forEach { winMap[it.seat] += share }
+                    var s = dealerSeat
+                    var guard = 0
+                    while (remainder > 0 && guard < players.size) {
+                        s = (s + 1) % players.size
+                        if (potWinners.any { it.seat == s }) {
+                            winMap[s]++
+                            remainder--
+                        }
+                        guard++
+                    }
+                }
+            }
+            prev = level
+        }
+
+        players.forEachIndexed { i, p ->
+            if (winMap[i] > 0) {
+                p.chips += winMap[i]
+                p.winAmount = winMap[i]
+                winners[p.seat] = winMap[i]
+            }
+        }
+
+        val lines = mutableListOf<String>()
+        winners.forEach { (seat, amount) ->
+            val p = players[seat]
+            lines += "${p.avatar} ${p.name} 赢得 ${CardUtil.formatChips(amount)} · ${p.handName ?: ""}"
+        }
+        if (lines.isEmpty()) lines += "无人赢得底池"
+        resultLines = lines
+        message = lines.first()
+        phase = Phase.HAND_OVER
+        toAct = -1
+        addLog(lines.first())
+    }
+
+    /** 序列化当前牌局，供进程被回收后恢复。 */
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("seed", gameSeed)
+        put("dealerSeat", dealerSeat)
+        put("handNumber", handNumber)
+        put("street", street.name)
+        put("phase", phase.name)
+        put("currentBet", currentBet)
+        put("minRaise", minRaise)
+        put("toAct", toAct)
+        put("message", message)
+        put("showdownReveal", showdownReveal)
+        put("lastAggressor", lastAggressor)
+        put("deckIndex", deckIndex)
+        put("deck", deck.toJsonArray())
+        put("board", JSONArray(board))
+        put("log", JSONArray(log))
+        put("resultLines", JSONArray(resultLines))
+        put(
+            "winners",
+            JSONObject().apply {
+                winners.forEach { (seat, amount) -> put(seat.toString(), amount) }
+            },
+        )
+        put(
+            "players",
+            JSONArray().apply {
+                players.forEach { p ->
+                    put(
+                        JSONObject().apply {
+                            put("seat", p.seat)
+                            put("name", p.name)
+                            put("avatar", p.avatar)
+                            put("isHuman", p.isHuman)
+                            put("chips", p.chips)
+                            put("hole", p.hole.toJsonArray())
+                            put("inHand", p.inHand)
+                            put("folded", p.folded)
+                            put("allIn", p.allIn)
+                            put("streetBet", p.streetBet)
+                            put("totalCommitted", p.totalCommitted)
+                            put("hasActed", p.hasActed)
+                            put("lastAction", p.lastAction ?: JSONObject.NULL)
+                            put("winAmount", p.winAmount)
+                            put("handName", p.handName ?: JSONObject.NULL)
+                            p.bestFive?.let { put("bestFive", it.toJsonArray()) }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    /** 用 [toJson] 的结果覆盖当前引擎状态。配置仍以构造函数传入的为准。 */
+    fun restoreFrom(json: JSONObject) {
+        gameSeed = json.optLong("seed", gameSeed)
+        dealerSeat = json.optInt("dealerSeat", -1)
+        handNumber = json.optInt("handNumber", 0)
+        street = runCatching { Street.valueOf(json.optString("street")) }
+            .getOrDefault(Street.PREFLOP)
+        phase = runCatching { Phase.valueOf(json.optString("phase")) }
+            .getOrDefault(Phase.HAND_OVER)
+        currentBet = json.optInt("currentBet", 0)
+        minRaise = json.optInt("minRaise", bigBlind)
+        toAct = json.optInt("toAct", -1)
+        message = json.optString("message")
+        showdownReveal = json.optBoolean("showdownReveal")
+        lastAggressor = json.optInt("lastAggressor", -1)
+        deckIndex = json.optInt("deckIndex", 0)
+        deck = json.optJSONArray("deck").toIntArray()
+
+        players.clear()
+        val playerArray = json.optJSONArray("players") ?: JSONArray()
+        for (i in 0 until playerArray.length()) {
+            val o = playerArray.optJSONObject(i) ?: continue
+            val p = PlayerState(
+                seat = o.optInt("seat", i),
+                name = o.optString("name"),
+                avatar = o.optString("avatar"),
+                isHuman = o.optBoolean("isHuman"),
+                chips = o.optInt("chips"),
+            )
+            p.hole = o.optJSONArray("hole").toIntArray()
+            p.inHand = o.optBoolean("inHand")
+            p.folded = o.optBoolean("folded")
+            p.allIn = o.optBoolean("allIn")
+            p.streetBet = o.optInt("streetBet")
+            p.totalCommitted = o.optInt("totalCommitted")
+            p.hasActed = o.optBoolean("hasActed")
+            p.lastAction = if (o.isNull("lastAction")) null else o.optString("lastAction")
+            p.winAmount = o.optInt("winAmount")
+            p.handName = if (o.isNull("handName")) null else o.optString("handName")
+            p.bestFive = o.optJSONArray("bestFive")?.toIntArray()
+            players += p
+        }
+
+        board.clear()
+        json.optJSONArray("board").toIntArray().forEach { board += it }
+
+        log.clear()
+        val logArray = json.optJSONArray("log") ?: JSONArray()
+        for (i in 0 until logArray.length()) log += logArray.optString(i)
+
+        resultLines = buildList {
+            val arr = json.optJSONArray("resultLines") ?: JSONArray()
+            for (i in 0 until arr.length()) add(arr.optString(i))
+        }
+
+        winners.clear()
+        json.optJSONObject("winners")?.let { obj ->
+            obj.keys().forEach { key ->
+                val seat = key.toIntOrNull() ?: return@forEach
+                winners[seat] = obj.optInt(key)
+            }
+        }
+    }
+
+    private fun IntArray.toJsonArray(): JSONArray = JSONArray().apply {
+        forEach { put(it) }
+    }
+
+    private fun JSONArray?.toIntArray(): IntArray {
+        if (this == null) return IntArray(0)
+        return IntArray(length()) { optInt(it) }
+    }
+
+    companion object {
+        private val BOT_TABLE = listOf(
+            "阿泰" to "\uD83E\uDD8A",
+            "老K" to "\uD83D\uDC3B",
+            "露娜" to "\uD83D\uDC3C",
+            "石头" to "\uD83E\uDD81",
+            "小满" to "\uD83D\uDC2F",
+            "阿福" to "\uD83D\uDC38",
+            "夜莺" to "\uD83E\uDD89",
+            "大牛" to "\uD83D\uDC3A",
+            "蜜桃" to "\uD83D\uDC30",
+            "船长" to "\uD83D\uDC35",
+        )
+    }
+}

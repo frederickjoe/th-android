@@ -1,0 +1,277 @@
+package com.hfq.holdem.engine
+
+import org.json.JSONObject
+import kotlin.math.max
+import kotlin.math.min
+
+/** 某个座位在本局内的原始统计，用于展示玩家风格画像。 */
+data class SeatProfile(
+    val hands: Int = 0,
+    val vpipHands: Int = 0,
+    val pfrHands: Int = 0,
+    val betsFaced: Int = 0,
+    val foldsToBet: Int = 0,
+    val callsVsBet: Int = 0,
+    val raisesVsBet: Int = 0,
+    val aggressiveActions: Int = 0,
+    val passiveActions: Int = 0,
+)
+
+/** 综合多个对手后得到的利用参数。 */
+data class ExploitProfile(
+    val foldToBet: Double = 0.45,
+    val bluffMultiplier: Double = 1.0,
+    val valueMultiplier: Double = 1.0,
+    val callMultiplier: Double = 1.0,
+)
+
+/**
+ * 座位级别的对手建模。
+ *
+ * 统计量都做了小样本收缩（贝叶斯式先验），前十几手不会因为一两次
+ * 诈唬就被误判成疯子。风格只用于调整频率和范围，不直接决定动作。
+ */
+class OpponentModel {
+
+    private class Stats {
+        var hands = 0
+        var vpipHands = 0
+        var pfrHands = 0
+        var betsFaced = 0
+        var foldsToBet = 0
+        var callsVsBet = 0
+        var raisesVsBet = 0
+        var aggressiveActions = 0
+        var passiveActions = 0
+    }
+
+    private val stats = HashMap<Int, Stats>()
+    private val handVpip = HashSet<Int>()
+    private val handPfr = HashSet<Int>()
+    private val handFloors = HashMap<Int, Double>()
+
+    /** 每一手开始时调用：重置本手标记，并累计“参与过的手数”。 */
+    fun onHandStarted(seats: List<Int>) {
+        handVpip.clear()
+        handPfr.clear()
+        handFloors.clear()
+        seats.forEach { stats.getOrPut(it) { Stats() }.hands++ }
+    }
+
+    /**
+     * 在动作真正执行前调用，这样还能读到跟注额等上下文。
+     * [facingBet] 表示这次行动是否面对下注（过牌/主动下注为 false）。
+     */
+    fun record(
+        seat: Int,
+        street: Street,
+        action: Action,
+        facingBet: Boolean,
+        allIn: Boolean,
+    ) {
+        val s = stats.getOrPut(seat) { Stats() }
+
+        if (facingBet) {
+            s.betsFaced++
+            when (action) {
+                Action.Fold -> s.foldsToBet++
+                Action.Call -> s.callsVsBet++
+                is Action.Raise -> s.raisesVsBet++
+                else -> Unit
+            }
+        }
+
+        when (action) {
+            is Action.Raise -> s.aggressiveActions++
+            Action.Call -> s.passiveActions++
+            else -> Unit
+        }
+
+        if (street == Street.PREFLOP) {
+            val voluntary = action is Action.Raise || (action is Action.Call && facingBet)
+            if (voluntary && handVpip.add(seat)) s.vpipHands++
+            if (action is Action.Raise && handPfr.add(seat)) s.pfrHands++
+        }
+
+        // 本手范围下限：动作越强，范围越窄。
+        val base = baseFloor(seat)
+        val current = handFloors[seat] ?: base
+        val next = when {
+            allIn -> max(current, 0.90)
+            street == Street.PREFLOP && action is Action.Raise -> max(current, 0.80)
+            street == Street.PREFLOP && action is Action.Call -> max(current, 0.52)
+            action is Action.Raise -> max(current, base + 0.05)
+            action is Action.Call && facingBet -> max(current, base + 0.02)
+            action is Action.Check -> max(base, current - 0.03)
+            else -> current
+        }
+        handFloors[seat] = next.coerceIn(0.05, 0.92)
+    }
+
+    /** 对手当前手牌范围的下限（百分位）。0 表示完全随机。 */
+    fun floorFor(seat: Int): Double {
+        val base = baseFloor(seat)
+        return (handFloors[seat] ?: base).coerceIn(0.0, 0.92)
+    }
+
+    /** 对手的翻前入池率（已收缩）。 */
+    fun vpip(seat: Int): Double {
+        val s = stats[seat] ?: return 0.33
+        return ((s.vpipHands + 3.0) / (s.hands + 9.0)).coerceIn(0.05, 0.90)
+    }
+
+    /** 对手的翻前加注率（已收缩）。 */
+    fun pfr(seat: Int): Double {
+        val s = stats[seat] ?: return 0.10
+        return ((s.pfrHands + 1.5) / (s.hands + 9.0)).coerceIn(0.0, 0.90)
+    }
+
+    /** 对手面对下注的弃牌率（已收缩）。 */
+    fun foldToBet(seat: Int): Double {
+        val s = stats[seat] ?: return 0.45
+        return ((s.foldsToBet + 4.0) / (s.betsFaced + 9.0)).coerceIn(0.10, 0.80)
+    }
+
+    /** 总体激进度：0 偏被动，1 偏激进。 */
+    fun aggression(seat: Int): Double {
+        val s = stats[seat] ?: return 0.35
+        val total = s.aggressiveActions + s.passiveActions
+        return ((s.aggressiveActions + 3.0) / (total + 8.0)).coerceIn(0.10, 0.90)
+    }
+
+    fun handsSeen(seat: Int): Int = stats[seat]?.hands ?: 0
+
+    /** 返回未经收缩的原始统计，供风格画像展示；缺失座位返回全 0。 */
+    fun profile(seat: Int): SeatProfile {
+        val s = stats[seat] ?: return SeatProfile()
+        return SeatProfile(
+            hands = s.hands,
+            vpipHands = s.vpipHands,
+            pfrHands = s.pfrHands,
+            betsFaced = s.betsFaced,
+            foldsToBet = s.foldsToBet,
+            callsVsBet = s.callsVsBet,
+            raisesVsBet = s.raisesVsBet,
+            aggressiveActions = s.aggressiveActions,
+            passiveActions = s.passiveActions,
+        )
+    }
+
+    /** 综合所有仍在牌局中的对手，得到诈唬/价值/跟注的调整系数。 */
+    fun exploitFor(seats: List<Int>): ExploitProfile {
+        if (seats.isEmpty()) return ExploitProfile()
+        var fold = 0.0
+        var bluff = 0.0
+        var value = 0.0
+        var call = 0.0
+        seats.forEach { seat ->
+            val f = foldToBet(seat)
+            val v = vpip(seat)
+            val a = aggression(seat)
+            fold += f
+            bluff += (0.62 + (f - 0.42) * 2.1).coerceIn(0.45, 1.75)
+            value += (0.72 + (1.0 - f) * 1.05 + (v - 0.30) * 0.65).coerceIn(0.60, 1.55)
+            call += (0.80 + (a - 0.35) * 1.05 + (v - 0.30) * 0.45).coerceIn(0.65, 1.35)
+        }
+        val n = seats.size.toDouble()
+        return ExploitProfile(
+            foldToBet = (fold / n).coerceIn(0.10, 0.80),
+            bluffMultiplier = (bluff / n).coerceIn(0.45, 1.75),
+            valueMultiplier = (value / n).coerceIn(0.60, 1.55),
+            callMultiplier = (call / n).coerceIn(0.65, 1.35),
+        )
+    }
+
+    /** 人类可读的风格，供调试/日志使用。 */
+    fun styleLabel(seat: Int, tableSize: Int = 6): String {
+        if ((stats[seat]?.hands ?: 0) < 8) return "未知"
+        val v = vpip(seat)
+        val p = pfr(seat)
+        val a = aggression(seat)
+        val f = foldToBet(seat)
+        // 同样的 VPIP，在 2 人桌和 9 人桌的含义完全不同，阈值要随人数调整。
+        val players = tableSize.coerceIn(2, 9)
+        val looseThreshold = when (players) {
+            2 -> 0.65
+            3 -> 0.50
+            4, 5 -> 0.45
+            6, 7 -> 0.40
+            else -> 0.34
+        }
+        val rockThreshold = when (players) {
+            2 -> 0.40
+            3 -> 0.28
+            4, 5, 6, 7 -> 0.18
+            else -> 0.15
+        }
+        val maniacThreshold = (looseThreshold + 0.15).coerceAtMost(0.75)
+        // 主动既看翻前加注率，也看翻后加注/跟注比例；两者都低才算被动。
+        val aggressive = a >= 0.42 || (p >= 0.16 && a >= 0.32)
+        val passive = a < 0.32 && p < 0.16
+        return when {
+            v >= maniacThreshold && aggressive && a >= 0.50 -> "疯子"
+            v >= looseThreshold && aggressive -> "松凶"
+            v >= looseThreshold -> "跟注站"
+            v <= rockThreshold -> "岩石"
+            aggressive -> "紧凶"
+            f >= 0.58 -> "弃牌多"
+            passive -> "紧弱"
+            else -> "均衡"
+        }
+    }
+
+    private fun baseFloor(seat: Int): Double {
+        val s = stats[seat] ?: return 0.30
+        val v = ((s.vpipHands + 3.0) / (s.hands + 9.0)).coerceIn(0.05, 0.90)
+        // 入池越宽，范围下限越低。
+        return (1.02 - v).coerceIn(0.15, 0.82)
+    }
+
+    fun toJson(): String {
+        val root = JSONObject()
+        stats.forEach { (seat, s) ->
+            root.put(
+                seat.toString(),
+                JSONObject().apply {
+                    put("hands", s.hands)
+                    put("vpip", s.vpipHands)
+                    put("pfr", s.pfrHands)
+                    put("faced", s.betsFaced)
+                    put("folds", s.foldsToBet)
+                    put("calls", s.callsVsBet)
+                    put("raises", s.raisesVsBet)
+                    put("agg", s.aggressiveActions)
+                    put("passive", s.passiveActions)
+                },
+            )
+        }
+        return root.toString()
+    }
+
+    fun restore(raw: String?) {
+        stats.clear()
+        handVpip.clear()
+        handPfr.clear()
+        handFloors.clear()
+        if (raw.isNullOrBlank()) return
+        runCatching {
+            val root = JSONObject(raw)
+            root.keys().forEach { key ->
+                val seat = key.toIntOrNull() ?: return@forEach
+                val o = root.optJSONObject(key) ?: return@forEach
+                val s = Stats().apply {
+                    hands = o.optInt("hands")
+                    vpipHands = o.optInt("vpip")
+                    pfrHands = o.optInt("pfr")
+                    betsFaced = o.optInt("faced")
+                    foldsToBet = o.optInt("folds")
+                    callsVsBet = o.optInt("calls")
+                    raisesVsBet = o.optInt("raises")
+                    aggressiveActions = o.optInt("agg")
+                    passiveActions = o.optInt("passive")
+                }
+                stats[seat] = s
+            }
+        }
+    }
+}
