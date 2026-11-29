@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.LlmService
+import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkStyle
 import kotlinx.coroutines.launch
 
@@ -70,6 +71,7 @@ fun LlmSettingsDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var showKey by remember { mutableStateOf(false) }
     var thinkingEnabled by remember { mutableStateOf(initial.thinkingEnabled) }
+    var thinkingMode by remember { mutableStateOf(initial.thinkingMode) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
@@ -155,6 +157,50 @@ fun LlmSettingsDialog(
                     checked = thinkingEnabled,
                     onCheckedChange = { thinkingEnabled = it },
                 )
+                SettingLabel("思考参数格式")
+                ThinkingMode.values().toList().chunked(3).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        row.forEach { mode ->
+                            val selected = mode == thinkingMode
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) HoldemColors.Gold.copy(alpha = 0.22f)
+                                        else HoldemColors.PanelLight,
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) HoldemColors.Gold else Color(0x18FFFFFF),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { thinkingMode = mode },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) HoldemColors.Gold
+                                    else HoldemColors.TextPrimary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold
+                                    else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        if (row.size < 3) repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Text(
+                    text = thinkingMode.description,
+                    color = HoldemColors.TextSecondary,
+                    fontSize = 9.5.sp,
+                )
                 SettingLabel("LLM 服务")
                 SettingLabel("服务地址（OpenAI 兼容）")
                 SettingField(
@@ -217,6 +263,7 @@ fun LlmSettingsDialog(
                                             apiKey = apiKey.trim(),
                                             model = model.trim(),
                                             thinkingEnabled = thinkingEnabled,
+                                            thinkingMode = thinkingMode,
                                         ),
                                     ).onSuccess { list ->
                                         models = list
@@ -324,6 +371,7 @@ fun LlmSettingsDialog(
                             apiKey = apiKey.trim(),
                             model = model.trim(),
                             thinkingEnabled = thinkingEnabled,
+                            thinkingMode = thinkingMode,
                         ),
                         trashTalkEnabled,
                         trashTalkStyle,

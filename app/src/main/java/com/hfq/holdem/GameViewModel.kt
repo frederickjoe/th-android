@@ -17,6 +17,7 @@ import com.hfq.holdem.engine.PlayerState
 import com.hfq.holdem.engine.RoomConfig
 import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.LlmService
+import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.llm.TrashTalkStyle
 import com.hfq.holdem.ui.GameUi
@@ -596,6 +597,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             apiKey = prefs.getString("llm_api_key", "").orEmpty(),
             model = prefs.getString("llm_model", "").orEmpty(),
             thinkingEnabled = prefs.getBoolean("llm_thinking_enabled", false),
+            thinkingMode = ThinkingMode.fromId(prefs.getString("llm_thinking_mode", null)),
         )
     }
 

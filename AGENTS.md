@@ -68,7 +68,7 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **63 个单元测试**，覆盖：
+当前共 **69 个单元测试**，覆盖：
 
 - 牌型评估、蒙特卡洛胜率
 - 牌局状态序列化 / 恢复
@@ -83,6 +83,7 @@ $GRADLE -p . testDebugUnitTest --console=plain
 - 垃圾话提示词不提真人/机器人身份、要求接最后一句发言的话茬
 - 垃圾话风格提示不写死固定开场白
 - 风格提示保持简短（≤60 字）
+- 思考参数模式：自动识别 DeepSeek/通义/OpenAI o 系列，手动模式与不发送
 - AI 合法性模拟
 - 座位布局调试
 
@@ -163,7 +164,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 | `ui/TableScreen.kt` | 牌桌、座位、气泡、日志、吐槽、时光机、发言弹窗 |
 | `ui/LobbyScreen.kt` | 大厅、昵称/头像、高级设置 |
 | `ui/LlmSettingsDialog.kt` | 显示胜率/时光机/垃圾话/LLM 配置 |
-| `llm/LlmService.kt` | OpenAI 兼容请求；DeepSeek 默认关 thinking，设置开启时不发送禁用参数 |
+| `llm/LlmService.kt` | OpenAI 兼容请求；按思考模式添加 `thinking.type` / `enable_thinking` / `reasoning_effort` |
 
 ### 4.1 存档与 SharedPreferences
 
@@ -172,7 +173,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 - `saved_game_v1`：整局 JSON
 - `nickname`、`avatar`
 - `room_player_count`、`room_starting_chips`、`room_big_blind`、`room_difficulty`：大厅桌设置，点「开始牌局」时落盘，重进大厅恢复（牌局内以 `saved_game_v1` 为准）
-- `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_trash_talk`、`llm_trash_talk_style`
+- `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_thinking_mode`、`llm_trash_talk`、`llm_trash_talk_style`
 - `show_win_rate`、`time_machine_enabled`
 
 存档 `saved_game_v1` 里新增字段必须提供默认值，保证旧存档可读。
@@ -200,7 +201,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 - 只有 `llm_trash_talk` 开启且配置了 baseUrl/model 才可用。
 - 垃圾话风格保存在 `llm_trash_talk_style`，内置经典牌桌、贴吧老哥、微博吃瓜、虎扑直男、小红书姐妹、B站弹幕、知乎理中客、抖音评论区等预设；风格提示会拼进 system prompt，保持一句话；知乎明确禁用“谢邀/先问是不是/理性讨论”这类固定开场。
-- 请求参数：`temperature=0.9`、`max_tokens=1000`；DeepSeek 地址默认关闭 thinking，高级设置里「开启思考」打开后不发送禁用参数。
+- 请求参数：`temperature=0.9`、`max_tokens=1000`。思考参数按模式添加：`自动` 按 baseUrl/model 识别 DeepSeek/智谱/Moonshot 用 `thinking.type`，通义/DashScope 用 `enable_thinking`，OpenAI o 系列用 `reasoning_effort`；也可手动指定模式或 `不发送`。
 - 提示词不允许猜未摊牌底牌，不允许“锅/背锅/甩锅”，不允许歧视性言论。
 - 上下文以单个按时间排序的事件时间线组织：玩家动作、发牌/摊牌、结算和牌桌发言穿插出现，不再按“玩家状态 / 历史 / 发言”分块；发言统一写成「头像 名字说：内容」，旧存档会自动补「说」。
 - 提示词时间线最多带最近 30 条吐槽和 90 条动作/牌局事件，按发生时间穿插；界面吐槽列表保留全部，不截断。
@@ -522,7 +523,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 63 个）
+- [ ] `testDebugUnitTest` 全绿（当前 69 个）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志

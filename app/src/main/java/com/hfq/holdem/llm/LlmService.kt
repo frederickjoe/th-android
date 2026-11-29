@@ -17,6 +17,7 @@ data class LlmConfig(
     val apiKey: String = "",
     val model: String = "",
     val thinkingEnabled: Boolean = false,
+    val thinkingMode: ThinkingMode = ThinkingMode.AUTO,
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && model.isNotBlank()
@@ -61,10 +62,8 @@ object LlmService {
                 put("model", config.model)
                 put("temperature", 0.9)
                 put("max_tokens", 1000)
-                // DeepSeek 默认会先走思考模式；设置里没开启时显式关掉，避免吐槽等太久。
-                if (!config.thinkingEnabled && config.baseUrl.contains("deepseek", ignoreCase = true)) {
-                    put("thinking", JSONObject().put("type", "disabled"))
-                }
+                // 各平台表达思考开关的方式不同，按配置添加对应字段。
+                ThinkingParams.fields(config).forEach { (key, value) -> put(key, value) }
                 put(
                     "messages",
                     JSONArray().apply {
