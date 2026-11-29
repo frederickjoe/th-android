@@ -1,5 +1,6 @@
 package com.hfq.holdem.llm
 
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,7 +64,16 @@ object LlmService {
                 put("temperature", 0.9)
                 put("max_tokens", 1000)
                 // 各平台表达思考开关的方式不同，按配置添加对应字段。
-                ThinkingParams.fields(config).forEach { (key, value) -> put(key, value) }
+                // 嵌套的 Map 必须显式转成 JSONObject，否则 Android 的 org.json 会序列化成字符串。
+                ThinkingParams.fields(config).forEach { (key, value) ->
+                    if (value is Map<*, *>) {
+                        val obj = JSONObject()
+                        value.forEach { (mapKey, mapValue) -> obj.put(mapKey.toString(), mapValue) }
+                        put(key, obj)
+                    } else {
+                        put(key, value)
+                    }
+                }
                 put(
                     "messages",
                     JSONArray().apply {
