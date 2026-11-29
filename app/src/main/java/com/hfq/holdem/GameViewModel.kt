@@ -644,8 +644,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         if (p.allIn) append("，已全下")
                         if (p.streetBet > 0) append("，本街下注 ${p.streetBet}")
                         if (p.totalCommitted > 0) append("，本手投入 ${p.totalCommitted}")
-                        // 只有摊牌后仍然在场的玩家，底牌才是公开可见的。
-                        if (p.hole.isNotEmpty() && e.showdownReveal && !p.folded) {
+                        // 自己永远知道自己本手的底牌；其他人的底牌只有摊牌后才公开。
+                        if (p.seat == target.seat && p.hole.isNotEmpty()) {
+                            append("，你的底牌 " + p.hole.joinToString(" ") { CardUtil.label(it) })
+                        } else if (p.hole.isNotEmpty() && e.showdownReveal && !p.folded) {
                             append("，底牌 " + p.hole.joinToString(" ") { CardUtil.label(it) })
                         }
                         p.handName?.let { append("，牌型 $it") }
@@ -680,6 +682,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
             if (e.currentBet > 0) appendLine("当前跟注到：${e.currentBet}")
             appendLine("当前状态（快照）：$snapshot")
+            appendLine("（快照里的「你的底牌」是你自己本手的两张牌；其他人的底牌只在摊牌后可见。）")
             if (others.isNotEmpty()) {
                 appendLine(
                     "可吐槽对象：" + others.joinToString("、") {
