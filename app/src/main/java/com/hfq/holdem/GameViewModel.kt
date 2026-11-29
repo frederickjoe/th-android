@@ -664,11 +664,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 if (p.seat == e.dealerSeat) append("，庄家")
             }
         }
-        val timeline = TalkPromptWindow.select(
+        val selectedEvents = TalkPromptWindow.select(
             events = talkTimeline.toList(),
             maxSpeeches = TALK_PROMPT_SPEECHES,
             maxActions = TALK_PROMPT_ACTIONS,
-        ).joinToString("\n") { it.promptLine() }.ifEmpty { "- 暂无事件" }
+        )
+        val ownCards = target.hole.joinToString(" ") { CardUtil.label(it) }
+        val timeline = TrashTalkPrompt.timelineLines(selectedEvents, e.handNumber, ownCards)
+            .joinToString("\n")
+            .ifEmpty { "- 暂无事件" }
         val others = e.players.filter { it.seat != target.seat }
 
         return buildString {

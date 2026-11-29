@@ -1,10 +1,44 @@
 package com.hfq.holdem.llm
 
+import com.hfq.holdem.TalkEvent
+import com.hfq.holdem.promptLine
+
 /** 垃圾话 system prompt 与上下文里的固定提示语。 */
 object TrashTalkPrompt {
     /** 时间线后面的补充说明：只谈“发言”，不提玩家身份。 */
     const val TIMELINE_NOTE =
         "（时间线里最后一句发言必须接话茬回应或反驳说话的人，别照抄原句，也别转去吐槽别人。）"
+
+    /**
+     * 把时间线转成提示词行，并把自己的底牌插到本手开始那条之后。
+     *
+     * 如果「第 N 手开始」被窗口截掉了，就退而插到本手第一条事件之前；
+     * 两者都找不到时放在末尾。
+     */
+    fun timelineLines(
+        events: List<TalkEvent>,
+        handNumber: Int,
+        ownCards: String = "",
+    ): List<String> {
+        val lines = mutableListOf<String>()
+        val ownLine = if (ownCards.isBlank()) null else "- 你的底牌：$ownCards"
+        var inserted = false
+        events.forEach { event ->
+            lines += event.promptLine()
+            if (!inserted && ownLine != null &&
+                event.handNumber == handNumber && !event.isSpeech &&
+                event.text.contains("手开始")
+            ) {
+                lines += ownLine
+                inserted = true
+            }
+        }
+        if (!inserted && ownLine != null) {
+            val index = events.indexOfFirst { it.handNumber == handNumber }
+            lines.add(if (index >= 0) index else lines.size, ownLine)
+        }
+        return lines
+    }
 
     fun system(botName: String, style: TrashTalkStyle): String = buildString {
         append("你是德州扑克牌桌上的牌手「$botName」。")

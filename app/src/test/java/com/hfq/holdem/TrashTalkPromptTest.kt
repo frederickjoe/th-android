@@ -2,6 +2,7 @@ package com.hfq.holdem
 
 import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.llm.TrashTalkStyle
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,36 @@ class TrashTalkPromptTest {
         assertTrue(prompt.contains("不要照抄原句"))
         assertTrue(prompt.contains("不要无视它去吐槽别人"))
         assertTrue(prompt.indexOf("接最后一句发言") < prompt.indexOf("只有完全没有发言可接"))
+    }
+
+    @Test
+    fun ownCardsAreInsertedAfterCurrentHandStart() {
+        val events = listOf(
+            TalkEvent(11, "第 11 手开始，盲注 10/20"),
+            TalkEvent(11, "😅 你爹 加注 60"),
+            TalkEvent(10, "第 10 手结算：你爹 +120"),
+        )
+
+        val lines = TrashTalkPrompt.timelineLines(events, 11, "J♣ 10♦")
+
+        assertEquals("- 第 11 手开始，盲注 10/20", lines[0])
+        assertEquals("- 你的底牌：J♣ 10♦", lines[1])
+        assertEquals("- 😅 你爹 加注 60", lines[2])
+        assertEquals("- 第 10 手结算：你爹 +120", lines[3])
+    }
+
+    @Test
+    fun ownCardsFallbackBeforeFirstEventOfCurrentHand() {
+        val events = listOf(
+            TalkEvent(10, "第 10 手结算：你爹 +120"),
+            TalkEvent(11, "😅 你爹 加注 60"),
+        )
+
+        val lines = TrashTalkPrompt.timelineLines(events, 11, "J♣")
+
+        assertEquals("- 第 10 手结算：你爹 +120", lines[0])
+        assertEquals("- 你的底牌：J♣", lines[1])
+        assertEquals("- 😅 你爹 加注 60", lines[2])
     }
 
     @Test
