@@ -2,6 +2,8 @@ package com.hfq.holdem.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -73,6 +75,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
@@ -799,6 +802,9 @@ private fun ChipFlightLayer(
     }
 }
 
+/** 赢钱飞行：先慢后快，前半程能看清筹码，最后加速飞进赢家。 */
+private val WinFlightEasing = CubicBezierEasing(0.42f, 0f, 1f, 1f)
+
 @Composable
 private fun FlyingChip(
     from: Offset,
@@ -815,9 +821,10 @@ private fun FlyingChip(
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (highlight) 680 else 460,
-            // 赢钱筹码要等底池筹码堆先收掉再起飞。
+            durationMillis = if (highlight) 900 else 460,
+            // 赢钱筹码要等底池筹码堆先收掉再起飞；飞行前段慢、后段快。
             delayMillis = delayMillis + if (highlight) 300 else 0,
+            easing = if (highlight) WinFlightEasing else FastOutSlowInEasing,
         ),
         label = "chipFly",
     )
@@ -844,41 +851,84 @@ private fun FlyingChip(
             .offset {
                 IntOffset((x - sizePx / 2).roundToInt(), (y - sizePx / 2).roundToInt())
             }
-            .alpha(alpha.coerceIn(0f, 1f)),
-        contentAlignment = Alignment.Center,
+            .alpha(alpha.coerceIn(0f, 1f))
+            .size(chipSize),
     ) {
-        Box(
-            Modifier
-                .size(chipSize)
-                .clip(CircleShape)
-                .background(color)
-                .border(
-                    if (highlight) 1.5.dp else 1.dp,
-                    if (highlight) HoldemColors.Gold else Color(0x66FFFFFF),
-                    CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .size(chipSize * 0.68f)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = value.toString(),
-                    color = Color(0xFF1A1A1A),
-                    maxLines = 1,
-                    softWrap = false,
-                    style = TextStyle(
-                        fontSize = (chipSize.value * 0.32f).sp,
-                        fontWeight = FontWeight.Bold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                )
+        FlyingChipFace(
+            value = value,
+            color = color,
+            highlight = highlight,
+            seed = index * 37 + value,
+            chipSize = chipSize,
+        )
+    }
+}
+
+/** 飞行的筹码是俯视图：外圈一圈花纹 + 白底面额。 */
+@Composable
+private fun FlyingChipFace(
+    value: Int,
+    color: Color,
+    highlight: Boolean,
+    seed: Int,
+    chipSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val spot = Color(
+        red = color.red + (1f - color.red) * 0.62f,
+        green = color.green + (1f - color.green) * 0.62f,
+        blue = color.blue + (1f - color.blue) * 0.62f,
+    )
+    val rim = Color(color.red * 0.4f, color.green * 0.4f, color.blue * 0.4f)
+    val rimColor = if (highlight) HoldemColors.Gold else rim
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val radius = size.minDimension / 2f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color = color, radius = radius, center = c)
+            // 8 个边缘花纹，沿圆周均匀分布，整枚筹码有自己的转角。
+            val phase = ((seed * 53) % 360).toFloat()
+            val spotW = radius * 0.26f
+            val spotH = radius * 0.28f
+            rotate(phase, pivot = c) {
+                repeat(8) { i ->
+                    rotate(i * 45f, pivot = c) {
+                        drawRoundRect(
+                            color = spot.copy(alpha = 0.9f),
+                            topLeft = Offset(c.x - spotW / 2f, c.y - radius * 0.92f),
+                            size = Size(spotW, spotH),
+                            cornerRadius = CornerRadius(spotW / 2f),
+                        )
+                    }
+                }
             }
+            // 外圈
+            drawCircle(
+                color = rimColor,
+                radius = radius - radius * 0.05f,
+                center = c,
+                style = Stroke(width = radius * 0.10f),
+            )
+            // 内圈白底放面额
+            drawCircle(color = Color.White, radius = radius * 0.58f, center = c)
+            drawCircle(
+                color = rim.copy(alpha = 0.45f),
+                radius = radius * 0.58f,
+                center = c,
+                style = Stroke(width = radius * 0.035f),
+            )
         }
+        Text(
+            text = value.toString(),
+            color = Color(0xFF1A1A1A),
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                fontSize = (chipSize.value * 0.27f).sp,
+                fontWeight = FontWeight.Bold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+        )
     }
 }
 
