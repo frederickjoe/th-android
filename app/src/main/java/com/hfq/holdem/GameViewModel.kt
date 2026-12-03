@@ -1108,7 +1108,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val WIN_RATE_SIMS = 2200
-        const val SESSION_LOG_LIMIT = 1000
+        const val SESSION_LOG_LIMIT = 3000
         const val TALK_TIMELINE_LIMIT = 300
         const val TALK_PROMPT_ACTIONS = 90
         const val TALK_PROMPT_SPEECHES = 30
