@@ -777,10 +777,10 @@ private fun ChipFlightLayer(
         val to = if (flight.toSeat < 0) potCenter else seatCenter(flight.toSeat)
         val visuals = if (isWin) chipVisualsAll(flight.chips) else chipVisualsFor(flight.chips)
         val flySize = when {
-            !isWin -> 26.dp
-            visuals.size > 30 -> 24.dp
-            visuals.size > 14 -> 28.dp
-            else -> 32.dp
+            !isWin -> 32.dp
+            visuals.size > 30 -> 32.dp
+            visuals.size > 14 -> 36.dp
+            else -> 40.dp
         }
         visuals.forEachIndexed { index, visual ->
             val (value, color) = visual
@@ -2057,8 +2057,8 @@ private fun PotChipStack(chipStack: List<Int>, modifier: Modifier = Modifier) {
     }
 
     // 固定筹码尺寸：加注时已有筹码不会被缩放或挪位。
-    val chipWidth = 20.dp
-    val chipHeight = chipWidth * 0.26f
+    val chipWidth = 26.dp
+    val chipHeight = chipWidth * 0.30f
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -2110,14 +2110,14 @@ private fun CenterContent(
         val displayedPot = potValue.value.roundToInt()
         // 底池区域固定高度：筹码堆往上长，公共牌的位置始终不动。
         var potAreaHeightPx by remember { mutableStateOf(0) }
-        val potAreaMaxPx = with(LocalDensity.current) { 64.dp.toPx() }
+        val potAreaMaxPx = with(LocalDensity.current) { 100.dp.toPx() }
         val potAreaScale = if (potAreaHeightPx > potAreaMaxPx) {
             potAreaMaxPx / potAreaHeightPx
         } else {
             1f
         }
         Box(
-            modifier = Modifier.height(64.dp),
+            modifier = Modifier.height(100.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Column(
