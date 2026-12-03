@@ -2052,16 +2052,9 @@ private fun PotChipStack(chipStack: List<Int>, modifier: Modifier = Modifier) {
         counts[pick]++
     }
 
-    // 恢复之前的筹码尺寸：小底池 20dp，筹码越多越小，避免堆得过高。
-    val total = chipStack.size
-    val chipWidth = when {
-        total > 60 -> 10.dp
-        total > 35 -> 12.dp
-        total > 18 -> 14.dp
-        total > 6 -> 16.dp
-        else -> 20.dp
-    }
-    val chipHeight = chipWidth * 0.26f
+    // 底池筹码保持上次调整后的尺寸。
+    val chipWidth = 26.dp
+    val chipHeight = chipWidth * 0.30f
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -2113,14 +2106,14 @@ private fun CenterContent(
         val displayedPot = potValue.value.roundToInt()
         // 底池区域固定高度：筹码堆往上长，公共牌的位置始终不动。
         var potAreaHeightPx by remember { mutableStateOf(0) }
-        val potAreaMaxPx = with(LocalDensity.current) { 64.dp.toPx() }
+        val potAreaMaxPx = with(LocalDensity.current) { 100.dp.toPx() }
         val potAreaScale = if (potAreaHeightPx > potAreaMaxPx) {
             potAreaMaxPx / potAreaHeightPx
         } else {
             1f
         }
         Box(
-            modifier = Modifier.height(64.dp),
+            modifier = Modifier.height(100.dp),
             contentAlignment = Alignment.BottomCenter,
         ) {
             Column(
