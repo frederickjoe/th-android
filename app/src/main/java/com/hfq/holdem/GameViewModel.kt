@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.BotBrain
 import com.hfq.holdem.engine.CardUtil
+import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.MonteCarlo
 import com.hfq.holdem.engine.Phase
@@ -20,6 +21,7 @@ import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.llm.TrashTalkStyle
+import com.hfq.holdem.ui.ChipFlight
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.PlayerUi
 import com.hfq.holdem.ui.PlayerProfileUi
@@ -53,6 +55,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val handHistory = ArrayDeque<String>()
     private val sessionLog = ArrayDeque<String>()
     private val talkTimeline = ArrayDeque<TalkEvent>()
+    private val chipFlights = ArrayDeque<ChipFlight>()
+    private var chipFlightId = 0L
     private var loggedHand = -1
     private var loggedLines = 0
     // 引擎日志是滚动窗口（最多 24 条），不能只靠 size 判断是否有新行。
@@ -93,6 +97,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         handHistory.clear()
         sessionLog.clear()
         talkTimeline.clear()
+        chipFlights.clear()
         loggedHand = -1
         loggedLines = 0
         lastSyncedLogLine = null
@@ -130,11 +135,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private fun startHandInternal() {
         val e = engine ?: return
         val chipsBefore = e.players.map { it.chips }.toIntArray()
+        val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
+        val winsBefore = e.players.map { it.winAmount }.toIntArray()
         if (!e.startHand()) {
             evaluateEndState()
             refresh()
             return
         }
+        chipFlights.clear()
+        recordChipFlights(e, committedBefore, winsBefore)
         chipsAtHandStart = chipsBefore
         lastRecordedHand = -1
         clearWinRate()
@@ -153,6 +162,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                     Phase.HAND_OVER -> {
                         thinkingSeat = -1
                         recordHandIfNeeded()
+                        // 摊牌是在 advanceStreet() 里结算的，不会走 applyAction 的飞行记录，
+                        // 这里补上「底池 → 赢家」的动画。
+                        recordWinFlightsIfNeeded(e)
                         // 真人输光时立刻切到观战/终局面板，避免短暂显示「开始下一手」。
                         if (e.human.chips <= 0) evaluateEndState()
                         refresh()
@@ -193,7 +205,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         if (!isActive) return@launch
                         if (e.phase == Phase.BETTING && e.toAct == seat) {
                             b.observeAction(e, seat, action)
+                            val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
+                            val winsBefore = e.players.map { it.winAmount }.toIntArray()
                             e.applyAction(seat, action)
+                            recordChipFlights(e, committedBefore, winsBefore, actorSeat = seat)
                         }
                         thinkingSeat = -1
                         refresh()
@@ -209,7 +224,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (ui.gameOver) return
         if (e.canAct(0)) {
             brain?.observeAction(e, 0, action)
+            val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
+            val winsBefore = e.players.map { it.winAmount }.toIntArray()
             e.applyAction(0, action)
+            recordChipFlights(e, committedBefore, winsBefore, actorSeat = 0)
             thinkingSeat = -1
             refresh()
             drive()
@@ -313,6 +331,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         handHistory.clear()
         sessionLog.clear()
         talkTimeline.clear()
+        chipFlights.clear()
         loggedHand = -1
         loggedLines = 0
         lastSyncedLogLine = null
@@ -368,6 +387,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 speechList.clear()
                 speechList.addAll(point.speeches)
                 talkTimeline.clear()
+                chipFlights.clear()
                 talkTimeline.addAll(point.timeline)
                 chipsAtHandStart = point.chipsAtHandStart.copyOf()
                 lastRecordedHand = point.lastRecordedHand
@@ -801,9 +821,65 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 把引擎里每手最多 24 条的滚动日志累积成整局的完整日志。
-     * 引擎每手开始会清空日志，这里按手号与行数增量同步。
+     * 对比一次动作前后的投入/赢额，生成筹码飞行动画。
+     *
+     * 每次只保留当前这一批：一个玩家下注就是一批，盲注是两人一批，
+     * 结算则是所有赢家一批。避免不同时间点的动画叠在一起，
+     * 看起来像所有人同时往底池扔筹码。
      */
+    private fun recordChipFlights(
+        e: GameEngine,
+        committedBefore: IntArray,
+        winsBefore: IntArray,
+        actorSeat: Int? = null,
+    ) {
+        val planned = mutableListOf<ChipFlight>()
+        fun plan(fromSeat: Int, toSeat: Int, chips: Map<Int, Int>) {
+            if (chips.isNotEmpty()) {
+                planned += ChipFlight(++chipFlightId, fromSeat, toSeat, chips)
+            }
+        }
+
+        val winners = e.players.filter { p ->
+            p.winAmount > (winsBefore.getOrNull(p.seat) ?: 0)
+        }.map { it.seat }
+
+        if (winners.isNotEmpty()) {
+            // 结算：只飞底池里实际收到的筹码，从底池到每个赢家。
+            winners.forEach { seat -> plan(-1, seat, e.potChips.toMap()) }
+        } else {
+            e.players.forEach { p ->
+                // 下注动画只属于本次实际行动的人；开局盲注 actorSeat 为 null，
+                // 由投入差额自然筛出两个盲注位。
+                if (actorSeat == null || p.seat == actorSeat) {
+                    val betDelta = p.totalCommitted - (committedBefore.getOrNull(p.seat) ?: 0)
+                    if (betDelta > 0) {
+                        plan(p.seat, -1, ChipDenominations.sample(betDelta))
+                    }
+                }
+            }
+        }
+
+        if (planned.isEmpty()) return
+        chipFlights.clear()
+        planned.takeLast(12).forEach { chipFlights.addLast(it) }
+    }
+
+    /**
+     * 摊牌/比牌结束时补一条「底池 → 赢家」的筹码飞行。
+     * 弃牌结束会在 applyAction 里直接记录，这里只处理还没有赢家动画的情况。
+     */
+    private fun recordWinFlightsIfNeeded(e: GameEngine) {
+        if (chipFlights.any { it.fromSeat < 0 }) return
+        val winners = e.players.filter { it.winAmount > 0 }
+        if (winners.isEmpty() || e.potChips.isEmpty()) return
+        val chips = e.potChips.toMap()
+        chipFlights.clear()
+        winners.forEach { p ->
+            chipFlights.addLast(ChipFlight(++chipFlightId, -1, p.seat, chips))
+        }
+    }
+
     /** 恢复存档/时光机后，按界面日志最后一行对齐引擎日志游标。 */
     private fun alignLogCursor(e: GameEngine) {
         val last = sessionLog.lastOrNull()
@@ -915,6 +991,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             players = seats,
             board = e.board.toList(),
             pot = e.pot,
+            potChips = e.potChips.toMap(),
+            potChipStack = e.potChipStack.toList(),
+            chipFlights = chipFlights.toList(),
             streetLabel = e.street.label,
             handNumber = e.handNumber,
             dealerSeat = e.dealerSeat,
@@ -1011,6 +1090,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         talkTimeline.clear()
+        chipFlights.clear()
         if (saved.timeline.isNotEmpty()) {
             talkTimeline.addAll(saved.timeline.filterNot { !it.isSpeech && it.text.contains(" 底牌 ") })
         } else {

@@ -41,6 +41,8 @@ class GameStateTest {
         assertEquals(engine.currentBet, restored.currentBet)
         assertEquals(engine.minRaise, restored.minRaise)
         assertEquals(engine.pot, restored.pot)
+        assertEquals(engine.potChips, restored.potChips)
+        assertEquals(engine.potChipStack, restored.potChipStack)
         assertEquals(engine.board, restored.board)
         assertEquals(engine.log, restored.log)
         assertEquals(engine.resultLines, restored.resultLines)

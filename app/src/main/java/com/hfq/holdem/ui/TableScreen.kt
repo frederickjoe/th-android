@@ -1,8 +1,10 @@
 package com.hfq.holdem.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -49,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +65,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -86,6 +95,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.CardUtil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -723,6 +733,155 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
     }
 }
 
+/** 面额到颜色：5灰 / 10黑 / 20蓝 / 50绿 / 100红 / 500黄。 */
+private fun chipColor(value: Int): Color = when (value) {
+    500 -> Color(0xFFE1B12C)
+    100 -> Color(0xFFC0392B)
+    50 -> Color(0xFF2E9E5B)
+    20 -> Color(0xFF2E6FD9)
+    10 -> Color(0xFF222222)
+    else -> Color(0xFF4A4A4A)
+}
+
+/** 动画最多示意 4 枚，按大面额优先。 */
+private fun chipVisualsFor(chips: Map<Int, Int>): List<Pair<Int, Color>> {
+    val visuals = mutableListOf<Pair<Int, Color>>()
+    chips.entries.sortedByDescending { it.key }.forEach { (value, count) ->
+        repeat(count.coerceAtMost(4 - visuals.size)) {
+            visuals += value to chipColor(value)
+        }
+    }
+    return visuals.ifEmpty { listOf(10 to chipColor(10)) }
+}
+
+/** 底池里的全部筹码：赢钱动画要跟底池一一对应，不能只取几枚示意。 */
+private fun chipVisualsAll(chips: Map<Int, Int>): List<Pair<Int, Color>> {
+    val visuals = mutableListOf<Pair<Int, Color>>()
+    chips.entries.sortedByDescending { it.key }.forEach { (value, count) ->
+        repeat(count) { visuals += value to chipColor(value) }
+    }
+    return visuals.ifEmpty { listOf(10 to chipColor(10)) }
+}
+
+@Composable
+private fun ChipFlightLayer(
+    flights: List<ChipFlight>,
+    seatCenter: (Int) -> Offset,
+    potCenter: Offset,
+) {
+    flights.forEach { flight ->
+        val isWin = flight.fromSeat < 0
+        val from = if (isWin) potCenter else seatCenter(flight.fromSeat)
+        val to = if (flight.toSeat < 0) potCenter else seatCenter(flight.toSeat)
+        val visuals = if (isWin) chipVisualsAll(flight.chips) else chipVisualsFor(flight.chips)
+        val flySize = when {
+            !isWin -> 24.dp
+            visuals.size > 30 -> 20.dp
+            visuals.size > 14 -> 24.dp
+            else -> 28.dp
+        }
+        visuals.forEachIndexed { index, visual ->
+            val (value, color) = visual
+            key("${flight.id}-$index") {
+                FlyingChip(
+                    from = from,
+                    to = to,
+                    value = value,
+                    color = color,
+                    // 筹码多时依次起飞，形成一条连续的钱流。
+                    delayMillis = if (isWin) index * 20 else index * 45,
+                    index = index,
+                    highlight = isWin,
+                    chipSize = flySize,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlyingChip(
+    from: Offset,
+    to: Offset,
+    value: Int,
+    color: Color,
+    delayMillis: Int,
+    index: Int,
+    highlight: Boolean = false,
+    chipSize: Dp = if (highlight) 28.dp else 24.dp,
+) {
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val progress by animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (highlight) 680 else 460,
+            // 赢钱筹码要等底池筹码堆先收掉再起飞。
+            delayMillis = delayMillis + if (highlight) 300 else 0,
+        ),
+        label = "chipFly",
+    )
+    val density = LocalDensity.current
+    val sizePx = with(density) { chipSize.toPx() }
+    // 每枚筹码的起飞点略微错开，避免整把筹码重叠成一个点。
+    val jitterX = with(density) { (((index * 37) % 11) - 5).dp.toPx() }
+    val jitterY = with(density) { (((index * 53) % 9) - 4).dp.toPx() }
+    val startX = from.x + jitterX
+    val startY = from.y + jitterY
+    val endX = to.x + jitterX * 0.5f
+    val endY = to.y + jitterY * 0.5f
+    val arcPx = with(density) { ((if (highlight) 30f else 20f) + index * 4f).dp.toPx() }
+    val x = startX + (endX - startX) * progress
+    val y = startY + (endY - startY) * progress - sin(progress * Math.PI).toFloat() * arcPx
+    // 飞到后淡出，不停留在底池文字旁边。
+    val alpha = when {
+        progress < 0.1f -> progress / 0.1f
+        progress > 0.9f -> (1f - progress) / 0.1f
+        else -> 1f
+    }
+    Box(
+        Modifier
+            .offset {
+                IntOffset((x - sizePx / 2).roundToInt(), (y - sizePx / 2).roundToInt())
+            }
+            .alpha(alpha.coerceIn(0f, 1f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(chipSize)
+                .clip(CircleShape)
+                .background(color)
+                .border(
+                    if (highlight) 1.5.dp else 1.dp,
+                    if (highlight) HoldemColors.Gold else Color(0x66FFFFFF),
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(chipSize * 0.68f)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = value.toString(),
+                    color = Color(0xFF1A1A1A),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(
+                        fontSize = (chipSize.value * 0.32f).sp,
+                        fontWeight = FontWeight.Bold,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun TableArea(
     ui: GameUi,
@@ -806,6 +965,7 @@ private fun TableArea(
             val topNudge = if (sin(angle) < -0.8) 12.dp else 0.dp
             SeatView(
                 player = player,
+                handNumber = ui.handNumber,
                 showdown = ui.showdown,
                 highlightCards = winnerCards,
                 avatarOnRight = cos(angle) > 0.05,
@@ -924,6 +1084,30 @@ private fun TableArea(
                 )
             }
         }
+
+        // 筹码飞行动画放在最上层，避免被座位和中央底池遮住。
+        val density = LocalDensity.current
+        val cxPx = with(density) { cx.toPx() }
+        val cyPx = with(density) { cy.toPx() }
+        val rxPx = with(density) { rx.toPx() }
+        val ryPx = with(density) { ry.toPx() }
+        val shiftPx = with(density) { 16.dp.toPx() }
+        val humanDropPx = with(density) { 40.dp.toPx() }
+        val topNudgePx = with(density) { 12.dp.toPx() }
+        val flightSeatCount = ui.players.size.coerceAtLeast(1)
+        ChipFlightLayer(
+            flights = ui.chipFlights,
+            seatCenter = { seat ->
+                val angle = Math.PI / 2 + seat * (2 * Math.PI / flightSeatCount)
+                Offset(
+                    x = cxPx + rxPx * cos(angle).toFloat(),
+                    y = cyPx + ryPx * sin(angle).toFloat() + shiftPx +
+                        (if (seat == 0) humanDropPx else 0f) +
+                        (if (sin(angle) < -0.8) topNudgePx else 0f),
+                )
+            },
+            potCenter = Offset(cxPx, cyPx - with(density) { 34.dp.toPx() }),
+        )
     }
 
     if (showTimeMachine) {
@@ -1202,7 +1386,21 @@ private fun SpeechBubble(
     modifier: Modifier = Modifier,
 ) {
     val bubbleBg = Color(0xF20B1F16)
-    Box(modifier.width(176.dp)) {
+    var entered by remember(speech.text) { mutableStateOf(false) }
+    LaunchedEffect(speech.text) { entered = true }
+    val enter by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(220),
+        label = "bubbleEnter",
+    )
+    Box(
+        modifier.width(176.dp).graphicsLayer {
+            alpha = enter
+            scaleX = 0.86f + 0.14f * enter
+            scaleY = 0.86f + 0.14f * enter
+            translationY = (1f - enter) * 8f
+        },
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -1436,9 +1634,45 @@ private fun SpeechTray(
     }
 }
 
+/** 发牌 / 翻牌时的入场动画：轻微放大 + 上移淡入，按顺序错开。 */
+@Composable
+private fun DealtCard(
+    card: Int,
+    faceUp: Boolean,
+    width: Dp,
+    handNumber: Int,
+    index: Int,
+    highlighted: Boolean = false,
+    dimmed: Boolean = false,
+) {
+    var entered by remember(handNumber, card, index, faceUp) { mutableStateOf(false) }
+    LaunchedEffect(handNumber, card, index, faceUp) { entered = true }
+    val progress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(280, delayMillis = index * 55),
+        label = "cardEnter",
+    )
+    val slidePx = with(LocalDensity.current) { 28.dp.toPx() }
+    Box(
+        Modifier.graphicsLayer {
+            alpha = progress
+            translationY = (1f - progress) * -slidePx
+        },
+    ) {
+        PlayingCard(
+            card = card,
+            faceUp = faceUp,
+            width = width,
+            highlighted = highlighted,
+            dimmed = dimmed,
+        )
+    }
+}
+
 @Composable
 private fun SeatView(
     player: PlayerUi,
+    handNumber: Int,
     showdown: Boolean,
     highlightCards: Set<Int>,
     avatarOnRight: Boolean,
@@ -1454,6 +1688,12 @@ private fun SeatView(
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
         label = "pulse",
+    )
+    val winnerGlow by infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "winnerGlow",
     )
     val isWinner = player.winAmount > 0
     val big = player.isHuman
@@ -1502,10 +1742,18 @@ private fun SeatView(
             .width(seatW)
             .alpha(if (player.folded || player.out) 0.45f else 1f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isWinner) HoldemColors.Gold.copy(alpha = 0.12f) else Color.Transparent)
+            .background(
+                if (isWinner) HoldemColors.Gold.copy(alpha = 0.06f + winnerGlow * 0.10f)
+                else Color.Transparent,
+            )
             .then(
-                if (isWinner) Modifier.border(1.dp, HoldemColors.Gold.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                else Modifier,
+                if (isWinner) {
+                    Modifier.border(
+                        1.dp,
+                        HoldemColors.Gold.copy(alpha = 0.35f + winnerGlow * 0.45f),
+                        RoundedCornerShape(10.dp),
+                    )
+                } else Modifier,
             )
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1541,11 +1789,13 @@ private fun SeatView(
             val cardsContent: @Composable () -> Unit = {
                 if (player.inHand && player.hole.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        player.hole.take(2).forEach { card ->
-                            PlayingCard(
+                        player.hole.take(2).forEachIndexed { index, card ->
+                            DealtCard(
                                 card = card,
                                 faceUp = player.faceUp,
                                 width = cardWidth,
+                                handNumber = handNumber,
+                                index = index,
                                 highlighted = isWinner && card in highlightCards,
                                 dimmed = player.folded,
                             )
@@ -1614,6 +1864,180 @@ private fun SeatView(
     }
 }
 
+/** 侧视的一枚筹码：柱面明暗 + 左右暗部 + 侧边色块 + 深色滚边。 */
+@Composable
+private fun SideChip(value: Int, width: Dp, height: Dp, seed: Int) {
+    val base = chipColor(value)
+    fun lighten(fraction: Float) = Color(
+        red = base.red + (1f - base.red) * fraction,
+        green = base.green + (1f - base.green) * fraction,
+        blue = base.blue + (1f - base.blue) * fraction,
+    )
+    fun darken(fraction: Float) = Color(
+        red = base.red * fraction,
+        green = base.green * fraction,
+        blue = base.blue * fraction,
+    )
+    val top = lighten(0.30f)
+    val bottom = darken(0.50f)
+    val rim = darken(0.32f)
+    val spot = lighten(0.55f)
+    Canvas(Modifier.width(width).height(height)) {
+        val w = size.width
+        val h = size.height
+        val radius = CornerRadius(h / 2f, h / 2f)
+        // 柱面：顶部受光，底部进入阴影。
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0f to top,
+                0.28f to base,
+                0.72f to base,
+                1f to bottom,
+            ),
+            cornerRadius = radius,
+        )
+        // 左右两端圆弧转过去的暗部，让侧面有圆柱感。
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                0f to darken(0.45f).copy(alpha = 0.55f),
+                0.22f to Color.Transparent,
+                0.78f to Color.Transparent,
+                1f to darken(0.45f).copy(alpha = 0.55f),
+            ),
+            cornerRadius = radius,
+        )
+        // 侧面花纹：圆形筹码的 8 个色块沿圆周均匀分布，投影到侧视面上。
+        // 越靠近两侧圆弧，色块越窄、越暗；每枚筹码的转角不同，花纹自然错开。
+        val random = java.util.Random(seed.toLong())
+        val spotCount = 8
+        val angularStep = (2.0 * Math.PI / spotCount).toFloat()
+        val phase = random.nextFloat() * angularStep
+        val spotAngle = 0.30f
+        val radiusW = w / 2f
+        val corner = CornerRadius(h / 2f)
+        val pillPath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    0f,
+                    0f,
+                    w,
+                    h,
+                    corner,
+                    corner,
+                    corner,
+                    corner,
+                ),
+            )
+        }
+        clipPath(pillPath) {
+            for (index in 0 until spotCount) {
+                val theta = phase + index * angularStep
+                // sin(theta) 是这一块花纹朝向观察者的程度：中间最宽最亮，两边收窄变暗。
+                val facing = sin(theta)
+                if (facing <= 0.05f) continue
+                val centerX = w / 2f + radiusW * cos(theta)
+                val spotWidth = radiusW * spotAngle * facing
+                drawRect(
+                    color = spot.copy(alpha = 0.30f + 0.42f * facing),
+                    topLeft = Offset(centerX - spotWidth / 2f, 0f),
+                    size = Size(spotWidth.coerceAtLeast(0.6f), h),
+                )
+            }
+        }
+        // 顶部一道很淡的高光。
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.22f),
+                0.25f to Color.Transparent,
+            ),
+            cornerRadius = radius,
+        )
+        // 深色滚边，区分每一片。
+        drawRoundRect(
+            color = rim.copy(alpha = 0.8f),
+            cornerRadius = radius,
+            style = Stroke(width = (h * 0.12f).coerceAtLeast(0.4.dp.toPx())),
+        )
+    }
+}
+
+/**
+ * 底池筹码堆：按入池顺序一枚一枚往上叠。
+ * 每枚筹码的落点只由它之前的所有筹码决定，所以加注只会往堆上添筹码，已有筹码不会重排。
+ */
+@Composable
+private fun PotChipStack(chipStack: List<Int>, modifier: Modifier = Modifier) {
+    if (chipStack.isEmpty()) {
+        Spacer(modifier.height(4.dp))
+        return
+    }
+    val columns = 7
+    val center = columns / 2
+    // 高斯权重：中间列分到的筹码多，两侧少。
+    val sigma = 1.5
+    val weights = List(columns) { i ->
+        exp(-((i - center) * (i - center)) / (2.0 * sigma * sigma))
+    }
+    val columnChips = List(columns) { mutableListOf<Int>() }
+    val counts = IntArray(columns)
+    chipStack.forEachIndexed { index, value ->
+        val prefix = index + 1
+        // 筹码少时只允许靠近中心的一两列，堆起来更像一摞。
+        val radius = when {
+            prefix <= 2 -> 0
+            prefix <= 5 -> 1
+            prefix <= 11 -> 2
+            else -> 3
+        }
+        val from = center - radius
+        val to = center + radius
+        var allowedWeight = 0.0
+        for (c in from..to) allowedWeight += weights[c]
+        var pick = center
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (c in from..to) {
+            // 每列的数量尽量贴近高斯比例；只决定新筹码放哪，已有筹码不动。
+            val score = weights[c] * prefix / allowedWeight - counts[c]
+            if (score > bestScore) {
+                bestScore = score
+                pick = c
+            }
+        }
+        columnChips[pick] += value
+        counts[pick]++
+    }
+
+    // 固定筹码尺寸：加注时已有筹码不会被缩放或挪位。
+    val chipWidth = 18.dp
+    val chipHeight = chipWidth * 0.26f
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(columns) { column ->
+            Column(
+                modifier = Modifier.width(chipWidth),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                // 先入池的在底部，后加的压在顶部。
+                val columnList = columnChips[column]
+                for (i in columnList.indices.reversed()) {
+                    val value = columnList[i]
+                    SideChip(
+                        value = value,
+                        width = chipWidth,
+                        height = chipHeight,
+                        // 同一枚筹码在重绘时花纹保持不变。
+                        seed = value * 131 + column * 17 + i * 7,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CenterContent(
     ui: GameUi,
@@ -1624,29 +2048,58 @@ private fun CenterContent(
         modifier = modifier.width(236.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        val potScale = remember { Animatable(1f) }
+        val potValue = remember { Animatable(ui.pot.toFloat()) }
+        LaunchedEffect(ui.pot) {
+            potScale.snapTo(1.1f)
+            potScale.animateTo(1f, tween(180))
+        }
+        LaunchedEffect(ui.pot) {
+            // 数字在 0.5s 内从旧值走到新值。
+            potValue.animateTo(ui.pot.toFloat(), tween(500))
+        }
+        val displayedPot = potValue.value.roundToInt()
+        // 底池区域固定高度：筹码堆往上长，公共牌的位置始终不动。
+        var potAreaHeightPx by remember { mutableStateOf(0) }
+        val potAreaMaxPx = with(LocalDensity.current) { 64.dp.toPx() }
+        val potAreaScale = if (potAreaHeightPx > potAreaMaxPx) {
+            potAreaMaxPx / potAreaHeightPx
+        } else {
+            1f
+        }
+        Box(
+            modifier = Modifier.height(64.dp),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0x66000000))
-                    .border(1.dp, Color(0x33EBCB83), RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .onSizeChanged { potAreaHeightPx = it.height }
+                    .graphicsLayer {
+                        scaleX = potAreaScale
+                        scaleY = potAreaScale
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    },
             ) {
-                Text(
-                    text = "底池 ${CardUtil.formatChips(ui.pot)}",
-                    color = HoldemColors.Gold,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            if (ui.showWinRate && ui.isHumanTurn) {
-                WinRateChip(ui.winRate)
+                // 筹码堆上方只显示一个纯数字，不再带「底池」标签和胶囊底。
+                if (ui.pot > 0) {
+                    Text(
+                        text = CardUtil.formatChips(displayedPot),
+                        color = HoldemColors.Gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = potScale.value
+                            scaleY = potScale.value
+                        },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                // 结算后底池归零：筹码堆先收掉，再由「底池 → 赢家」的飞行动画接手。
+                PotChipStack(if (ui.pot > 0) ui.potChipStack else emptyList())
             }
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(6.dp))
         val boardCardWidth = when {
             ui.players.size >= 8 -> 35.dp
             ui.players.size <= 4 -> 31.dp
@@ -1656,28 +2109,42 @@ private fun CenterContent(
         Row(horizontalArrangement = Arrangement.spacedBy(boardGap)) {
             repeat(5) { index ->
                 val card = ui.board.getOrNull(index)
-                if (card == null) {
+                Box(contentAlignment = Alignment.Center) {
+                    // 空卡位始终保留，牌从上方滑入覆盖上去。
                     EmptyCardSlot(width = boardCardWidth)
-                } else {
-                    PlayingCard(
-                        card = card,
-                        faceUp = true,
-                        width = boardCardWidth,
-                        highlighted = card in highlightCards,
-                    )
+                    if (card != null) {
+                        DealtCard(
+                            card = card,
+                            faceUp = true,
+                            width = boardCardWidth,
+                            handNumber = ui.handNumber,
+                            index = index + 2,
+                            highlighted = card in highlightCards,
+                        )
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = ui.message,
-            color = HoldemColors.TextSecondary,
-            fontSize = 11.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(224.dp).height(30.dp),
-        )
+        Spacer(Modifier.height(7.dp))
+        // 消息行高度固定：胜率标签出现/消失时不影响公共牌位置。
+        Row(
+            modifier = Modifier.height(30.dp).width(236.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = ui.message,
+                color = HoldemColors.TextSecondary,
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (ui.showWinRate && ui.isHumanTurn) {
+                Spacer(Modifier.width(6.dp))
+                WinRateChip(ui.winRate)
+            }
+        }
     }
 }
 

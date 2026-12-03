@@ -78,12 +78,23 @@ data class PlayerProfileUi(
         }
 }
 
+/** 一次筹码飞行动画，-1 表示底池。 */
+data class ChipFlight(
+    val id: Long,
+    val fromSeat: Int,
+    val toSeat: Int,
+    val chips: Map<Int, Int>,
+)
+
 data class GameUi(
     val screen: Screen = Screen.LOBBY,
     val config: RoomConfig = RoomConfig(),
     val players: List<PlayerUi> = emptyList(),
     val board: List<Int> = emptyList(),
     val pot: Int = 0,
+    val potChips: Map<Int, Int> = emptyMap(),
+    val potChipStack: List<Int> = emptyList(),
+    val chipFlights: List<ChipFlight> = emptyList(),
     val streetLabel: String = "",
     val handNumber: Int = 0,
     val dealerSeat: Int = -1,

@@ -100,7 +100,13 @@ class GameEngine(
 
     val smallBlind: Int get() = config.smallBlind
     val bigBlind: Int get() = config.bigBlind
-    val pot: Int get() = players.sumOf { it.totalCommitted }
+    // 结算后底池已被赢家收走，界面显示 0；各玩家的「本手投入」仍保留在状态快照里。
+    val pot: Int
+        get() = if (phase == Phase.HAND_OVER) 0 else players.sumOf { it.totalCommitted }
+    /** 底池里实际收到的筹码：面额 -> 数量，跨手结算保留到下一手开始。 */
+    val potChips = linkedMapOf<Int, Int>()
+    /** 底池筹码的入池顺序，界面按这个顺序只往上叠，不重新排列已有筹码。 */
+    val potChipStack = mutableListOf<Int>()
     val human: PlayerState get() = players[0]
 
     private var deck = IntArray(0)
@@ -198,6 +204,8 @@ class GameEngine(
         lastAggressor = -1
         deck = freshDeck()
         deckIndex = 0
+        potChips.clear()
+        potChipStack.clear()
 
         players.forEach { p ->
             p.hole = IntArray(0)
@@ -285,6 +293,7 @@ class GameEngine(
         p.chips -= pay
         p.streetBet += pay
         p.totalCommitted += pay
+        addPotChips(pay)
         if (p.chips == 0) p.allIn = true
         p.lastAction = "盲注 $pay"
         p.hasActed = false
@@ -399,7 +408,29 @@ class GameEngine(
         p.chips -= pay
         p.streetBet += pay
         p.totalCommitted += pay
+        addPotChips(pay)
         if (p.chips == 0) p.allIn = true
+    }
+
+    /** 底池筹码逐笔累加：下注/加注只会往底池里加筹码，不会重新组合已有的筹码。 */
+    private fun addPotChips(amount: Int) {
+        if (amount <= 0) return
+        val chips = ChipDenominations.decompose(amount)
+        ChipDenominations.add(potChips, chips)
+        chips.forEach { (value, count) ->
+            repeat(count) { potChipStack += value }
+        }
+    }
+
+    /**
+     * 退还未跟注或恢复存档时按每位玩家的本手投入重建。
+     * 退回的金额不一定能由底池里现有的筹码原样拆出，只能重排；
+     * 保证「筹码总额 == 底池金额」。
+     */
+    private fun rebuildPotChips() {
+        potChips.clear()
+        potChipStack.clear()
+        players.forEach { addPotChips(it.totalCommitted) }
     }
 
     private fun advanceAfterAction(seat: Int) {
@@ -489,6 +520,7 @@ class GameEngine(
             top.chips += refund
             top.totalCommitted -= refund
             top.streetBet = (top.streetBet - refund).coerceAtLeast(0)
+            rebuildPotChips()
         }
     }
 
@@ -610,6 +642,13 @@ class GameEngine(
             },
         )
         put(
+            "potChips",
+            JSONObject().apply {
+                potChips.forEach { (value, count) -> put(value.toString(), count) }
+            },
+        )
+        put("potChipStack", JSONArray().apply { potChipStack.forEach { put(it) } })
+        put(
             "players",
             JSONArray().apply {
                 players.forEach { p ->
@@ -699,6 +738,21 @@ class GameEngine(
                 val seat = key.toIntOrNull() ?: return@forEach
                 winners[seat] = obj.optInt(key)
             }
+        }
+        // 底池筹码优先按入池顺序恢复；旧存档没有这个字段时按每位玩家的本手投入重建。
+        val stackJson = json.optJSONArray("potChipStack")
+        if (stackJson != null && stackJson.length() > 0) {
+            potChips.clear()
+            potChipStack.clear()
+            for (i in 0 until stackJson.length()) {
+                val value = stackJson.optInt(i)
+                if (value > 0) {
+                    potChipStack += value
+                    potChips[value] = (potChips[value] ?: 0) + 1
+                }
+            }
+        } else {
+            rebuildPotChips()
         }
     }
 

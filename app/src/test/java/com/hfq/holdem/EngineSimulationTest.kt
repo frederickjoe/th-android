@@ -1,6 +1,7 @@
 package com.hfq.holdem
 
 import com.hfq.holdem.engine.BotBrain
+import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.Phase
@@ -10,6 +11,68 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineSimulationTest {
+
+    @Test
+    fun potChipsOnlyGrowWhileBetting() {
+        val config = RoomConfig(
+            playerCount = 6,
+            startingChips = 1000,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = Difficulty.NORMAL,
+        )
+        val engine = GameEngine(config, seed = 2024L)
+        val brain = BotBrain(Difficulty.NORMAL, seed = 77L)
+        var checkedSteps = 0
+        repeat(6) {
+            if (!engine.startHand()) return@repeat
+            brain.onHandStarted(engine)
+            assertEquals(
+                "pot chips must match the pot after blinds",
+                engine.pot,
+                ChipDenominations.total(engine.potChips),
+            )
+            var previous = engine.potChips.toMap()
+            var previousStack = engine.potChipStack.toList()
+            var guard = 0
+            while (engine.phase != Phase.HAND_OVER && guard++ < 3000) {
+                when (engine.phase) {
+                    Phase.ADVANCE -> engine.advanceStreet()
+                    Phase.BETTING -> {
+                        val seat = engine.toAct
+                        val action = brain.decide(engine, seat)
+                        brain.observeAction(engine, seat, action)
+                        assertTrue("illegal action $action by seat $seat", engine.applyAction(seat, action))
+                    }
+                    Phase.HAND_OVER -> Unit
+                }
+                if (engine.phase == Phase.HAND_OVER) break
+                assertEquals(
+                    "pot chips must always equal the pot",
+                    engine.pot,
+                    ChipDenominations.total(engine.potChips),
+                )
+                engine.potChips.forEach { (value, count) ->
+                    assertTrue(
+                        "pot chips may only be added while betting: $value x$count " +
+                            "was ${previous[value] ?: 0}",
+                        count >= (previous[value] ?: 0),
+                    )
+                }
+                val stack = engine.potChipStack
+                assertEquals("pot chip stack must equal the pot", engine.pot, stack.sum())
+                assertTrue(
+                    "pot chip stack must only append, never reorder",
+                    stack.size >= previousStack.size &&
+                        stack.subList(0, previousStack.size) == previousStack,
+                )
+                previous = engine.potChips.toMap()
+                previousStack = stack.toList()
+                checkedSteps++
+            }
+        }
+        assertTrue("expected some betting steps", checkedSteps > 20)
+    }
 
     @Test
     fun botsPlayLegalHandsAndChipsAreConserved() {
@@ -71,6 +134,7 @@ class EngineSimulationTest {
             }
         }
         assertTrue("some hands should have been played", handsPlayed > 0)
+        assertEquals("pot must be collected after settlement", 0, engine.pot)
     }
 
     @Test
@@ -209,5 +273,11 @@ class EngineSimulationTest {
             checked = true
         }
         assertTrue("no showdown occurred", checked)
+        assertEquals("showdown pot must be collected", 0, engine.pot)
+        assertEquals(
+            "pot chip composition must match all winners",
+            engine.players.sumOf { it.winAmount },
+            ChipDenominations.total(engine.potChips),
+        )
     }
 }
