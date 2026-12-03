@@ -3,7 +3,6 @@ package com.hfq.holdem.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -778,10 +777,10 @@ private fun ChipFlightLayer(
         val to = if (flight.toSeat < 0) potCenter else seatCenter(flight.toSeat)
         val visuals = if (isWin) chipVisualsAll(flight.chips) else chipVisualsFor(flight.chips)
         val flySize = when {
-            !isWin -> 24.dp
-            visuals.size > 30 -> 20.dp
-            visuals.size > 14 -> 24.dp
-            else -> 28.dp
+            !isWin -> 26.dp
+            visuals.size > 30 -> 24.dp
+            visuals.size > 14 -> 28.dp
+            else -> 32.dp
         }
         visuals.forEachIndexed { index, visual ->
             val (value, color) = visual
@@ -792,7 +791,7 @@ private fun ChipFlightLayer(
                     value = value,
                     color = color,
                     // 筹码多时依次起飞，形成一条连续的钱流。
-                    delayMillis = if (isWin) index * 20 else index * 45,
+                    delayMillis = if (isWin) index * 18 else index * 45,
                     index = index,
                     highlight = isWin,
                     chipSize = flySize,
@@ -802,8 +801,8 @@ private fun ChipFlightLayer(
     }
 }
 
-/** 赢钱飞行：先慢后快，前半程能看清筹码，最后加速飞进赢家。 */
-private val WinFlightEasing = CubicBezierEasing(0.42f, 0f, 1f, 1f)
+/** 飞行缓动：起步慢、后段快，让筹码前段看得清。 */
+private val ChipFlightEasing = CubicBezierEasing(0.55f, 0f, 1f, 1f)
 
 @Composable
 private fun FlyingChip(
@@ -821,10 +820,10 @@ private fun FlyingChip(
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (highlight) 900 else 460,
+            durationMillis = if (highlight) 1300 else 650,
             // 赢钱筹码要等底池筹码堆先收掉再起飞；飞行前段慢、后段快。
-            delayMillis = delayMillis + if (highlight) 300 else 0,
-            easing = if (highlight) WinFlightEasing else FastOutSlowInEasing,
+            delayMillis = delayMillis + if (highlight) 350 else 0,
+            easing = ChipFlightEasing,
         ),
         label = "chipFly",
     )
@@ -2058,7 +2057,7 @@ private fun PotChipStack(chipStack: List<Int>, modifier: Modifier = Modifier) {
     }
 
     // 固定筹码尺寸：加注时已有筹码不会被缩放或挪位。
-    val chipWidth = 18.dp
+    val chipWidth = 20.dp
     val chipHeight = chipWidth * 0.26f
     Row(
         modifier = modifier,
