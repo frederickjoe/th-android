@@ -55,6 +55,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val talkTimeline = ArrayDeque<TalkEvent>()
     private var loggedHand = -1
     private var loggedLines = 0
+    // 引擎日志是滚动窗口（最多 24 条），不能只靠 size 判断是否有新行。
+    private var lastSyncedLogLine: String? = null
     private var chipsAtHandStart = IntArray(0)
     private var lastRecordedHand = -1
     private var showWinRate = true
@@ -93,6 +95,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         talkTimeline.clear()
         loggedHand = -1
         loggedLines = 0
+        lastSyncedLogLine = null
         chipsAtHandStart = IntArray(0)
         lastRecordedHand = -1
         clearWinRate()
@@ -312,6 +315,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         talkTimeline.clear()
         loggedHand = -1
         loggedLines = 0
+        lastSyncedLogLine = null
         chipsAtHandStart = IntArray(0)
         lastRecordedHand = -1
         timeMachinePoints.clear()
@@ -358,6 +362,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
                 sessionLog.clear()
                 sessionLog.addAll(point.sessionLog)
+                alignLogCursor(e)
                 handHistory.clear()
                 handHistory.addAll(point.handHistory)
                 speechList.clear()
@@ -799,29 +804,50 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
      * 把引擎里每手最多 24 条的滚动日志累积成整局的完整日志。
      * 引擎每手开始会清空日志，这里按手号与行数增量同步。
      */
+    /** 恢复存档/时光机后，按界面日志最后一行对齐引擎日志游标。 */
+    private fun alignLogCursor(e: GameEngine) {
+        val last = sessionLog.lastOrNull()
+        lastSyncedLogLine = if (last == null) {
+            null
+        } else {
+            e.log.lastOrNull { raw -> last == raw || last.endsWith(raw) }
+        }
+        loggedHand = e.handNumber
+        loggedLines = e.log.size
+    }
+
     private fun syncSessionLog(e: GameEngine) {
-        if (e.handNumber != loggedHand || e.log.size < loggedLines) {
+        if (e.handNumber != loggedHand) {
             loggedHand = e.handNumber
-            loggedLines = 0
+            lastSyncedLogLine = null
         }
-        if (e.log.size > loggedLines) {
-            for (i in loggedLines until e.log.size) {
-                val raw = e.log[i]
-                // 行动日志统一带上发起该动作玩家的头像；赢家行引擎已自带头像，不重复添加。
-                val actor = e.players.firstOrNull { p ->
-                    raw.startsWith(p.name + " ") && !raw.startsWith(p.avatar + " ")
-                }
-                val line = if (actor != null) "${actor.avatar} $raw" else raw
-                sessionLog.addLast(line)
-                // 真人自己的底牌只用于界面日志，绝不能进入垃圾话上下文。
-                if (!raw.contains(" 底牌 ")) {
-                    talkTimeline.addLast(TalkEvent(e.handNumber, line))
-                }
+        val log = e.log
+        if (log.isEmpty()) return
+        // 找到上次同步的最后一行在滚动窗口里的位置，只追加它后面的新行。
+        val start = if (lastSyncedLogLine == null) {
+            0
+        } else {
+            val index = log.lastIndexOf(lastSyncedLogLine)
+            if (index >= 0) index + 1 else 0
+        }
+        if (start >= log.size) return
+        for (i in start until log.size) {
+            val raw = log[i]
+            // 行动日志统一带上发起该动作玩家的头像；赢家行引擎已自带头像，不重复添加。
+            val actor = e.players.firstOrNull { p ->
+                raw.startsWith(p.name + " ") && !raw.startsWith(p.avatar + " ")
             }
-            loggedLines = e.log.size
-            while (sessionLog.size > SESSION_LOG_LIMIT) sessionLog.removeFirst()
-            while (talkTimeline.size > TALK_TIMELINE_LIMIT) talkTimeline.removeFirst()
+            val line = if (actor != null) "${actor.avatar} $raw" else raw
+            sessionLog.addLast(line)
+            // 含「底牌」的行只进界面日志，不进入垃圾话上下文。
+            if (!raw.contains(" 底牌 ")) {
+                talkTimeline.addLast(TalkEvent(e.handNumber, line))
+            }
         }
+        lastSyncedLogLine = log.last()
+        loggedLines = log.size
+        while (sessionLog.size > SESSION_LOG_LIMIT) sessionLog.removeFirst()
+        while (talkTimeline.size > TALK_TIMELINE_LIMIT) talkTimeline.removeFirst()
     }
 
     private fun refresh() {
@@ -969,6 +995,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         brain?.restoreStats(saved.opponentStatsJson)
         sessionLog.clear()
         sessionLog.addAll(saved.sessionLog)
+        alignLogCursor(e)
         handHistory.clear()
         handHistory.addAll(saved.handHistory)
         speechList.clear()

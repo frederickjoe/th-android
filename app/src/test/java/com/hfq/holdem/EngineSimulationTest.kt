@@ -161,4 +161,53 @@ class EngineSimulationTest {
             assertEquals("spectating hand must finish", Phase.HAND_OVER, engine.phase)
         }
     }
+
+    @Test
+    fun showdownLogsRevealedCardsAndAllResults() {
+        val config = RoomConfig(
+            playerCount = 4,
+            startingChips = 500,
+            smallBlind = 5,
+            bigBlind = 10,
+            difficulty = Difficulty.EASY,
+        )
+        val engine = GameEngine(config, seed = 777L)
+        val brain = BotBrain(Difficulty.EASY, seed = 31337L)
+        var checked = false
+
+        repeat(20) {
+            if (checked || !engine.startHand()) return@repeat
+            brain.onHandStarted(engine)
+            var guard = 0
+            while (engine.phase != Phase.HAND_OVER && guard++ < 3000) {
+                when (engine.phase) {
+                    Phase.ADVANCE -> engine.advanceStreet()
+                    Phase.BETTING -> {
+                        val seat = engine.toAct
+                        assertTrue("no actor while betting", seat >= 0)
+                        val action = brain.decide(engine, seat)
+                        brain.observeAction(engine, seat, action)
+                        assertTrue(engine.applyAction(seat, action))
+                    }
+                    else -> Unit
+                }
+            }
+            if (!engine.showdownReveal) return@repeat
+
+            val log = engine.log.joinToString("\n")
+            val revealed = engine.players.filter { it.handName != null }
+            assertTrue("showdown must reveal at least one hand", revealed.isNotEmpty())
+            revealed.forEach { p ->
+                assertTrue(
+                    "missing reveal line for ${p.name}",
+                    log.contains("${p.avatar} ${p.name} 摊牌 底牌"),
+                )
+            }
+            engine.resultLines.forEach { line ->
+                assertTrue("missing result line: $line", log.contains(line))
+            }
+            checked = true
+        }
+        assertTrue("no showdown occurred", checked)
+    }
 }

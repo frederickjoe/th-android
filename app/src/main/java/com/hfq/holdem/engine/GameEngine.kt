@@ -563,6 +563,15 @@ class GameEngine(
             }
         }
 
+        // 摊牌结果完整写进日志：先列出所有亮牌玩家的底牌和牌型，再列出所有赢家。
+        // 含「 底牌 」的行会被垃圾话上下文过滤，不会泄露给 LLM。
+        contenders.forEach { p ->
+            addLog(
+                "${p.avatar} ${p.name} 摊牌 底牌 " +
+                    p.hole.joinToString(" ") { CardUtil.label(it) } +
+                    " · ${p.handName ?: ""}",
+            )
+        }
         val lines = mutableListOf<String>()
         winners.forEach { (seat, amount) ->
             val p = players[seat]
@@ -573,7 +582,7 @@ class GameEngine(
         message = lines.first()
         phase = Phase.HAND_OVER
         toAct = -1
-        addLog(lines.first())
+        lines.forEach { addLog(it) }
     }
 
     /** 序列化当前牌局，供进程被回收后恢复。 */
