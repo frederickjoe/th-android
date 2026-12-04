@@ -111,6 +111,7 @@ fun TableScreen(
     onBotTalk: (Int) -> Unit,
     onSpeak: (String) -> Unit,
     onRewind: (Int) -> Unit,
+    leaveHint: String = "当前牌局将结束，返回大厅后可以重新开始。",
 ) {
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showSpeechDialog by remember { mutableStateOf(false) }
@@ -174,7 +175,7 @@ fun TableScreen(
             titleContentColor = HoldemColors.Gold,
             textContentColor = HoldemColors.TextPrimary,
             title = { Text("离开牌桌？") },
-            text = { Text("当前牌局将结束，返回大厅后可以重新开始。") },
+            text = { Text(leaveHint) },
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false

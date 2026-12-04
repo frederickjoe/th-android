@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
                             onBotTalk = vm::requestBotTalk,
                             onSpeak = vm::speak,
                             onRewind = vm::rewindToTimePoint,
+                            leaveHint = "离桌会解散房间，所有朋友都会回到大厅。",
                         )
 
                         MpPhase.GUEST_GAME -> TableScreen(
@@ -146,6 +147,7 @@ class MainActivity : ComponentActivity() {
                             onBotTalk = guestVm::pokeBot,
                             onSpeak = guestVm::speak,
                             onRewind = {},
+                            leaveHint = "离开后无法重新加入本局，你投入的筹码会被弃掉，牌局对其他人继续。",
                         )
 
                         MpPhase.HOST_WAITING, MpPhase.GUEST_WAITING -> MpWaitingScreen(
