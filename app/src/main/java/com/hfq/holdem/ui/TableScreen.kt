@@ -742,6 +742,17 @@ private fun chipColor(value: Int): Color = when (value) {
     else -> Color(0xFF4A4A4A)
 }
 
+/** 筹码配色：按比例向白色混合（提亮），侧面和飞行动画的条纹共用。 */
+private fun lightenChip(base: Color, fraction: Float): Color = Color(
+    red = base.red + (1f - base.red) * fraction,
+    green = base.green + (1f - base.green) * fraction,
+    blue = base.blue + (1f - base.blue) * fraction,
+)
+
+/** 筹码边缘条纹的统一比例：8 块色斑，每块 0.30 弧度，沿圆周均分。 */
+private const val CHIP_SPOT_COUNT = 8
+private const val CHIP_SPOT_ANGLE_RAD = 0.30f
+
 /** 动画最多示意 4 枚，按大面额优先。 */
 private fun chipVisualsFor(chips: Map<Int, Int>): List<Pair<Int, Color>> {
     val visuals = mutableListOf<Pair<Int, Color>>()
@@ -849,38 +860,52 @@ private fun FlyingChip(
             .size(chipSize),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .size(chipSize)
-                .clip(CircleShape)
-                .background(color)
-                .border(
-                    if (highlight) 1.5.dp else 1.dp,
-                    if (highlight) HoldemColors.Gold else Color(0x66FFFFFF),
-                    CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .size(chipSize * 0.68f)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = value.toString(),
-                    color = Color(0xFF1A1A1A),
-                    maxLines = 1,
-                    softWrap = false,
-                    style = TextStyle(
-                        fontSize = (chipSize.value * 0.32f).sp,
-                        fontWeight = FontWeight.Bold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
+        // 正面：底色 + 边缘条纹 + 白芯 + 滚边；条纹比例与侧视筹码一致。
+        val spotColor = lightenChip(color, 0.55f)
+        val spotPhase = remember {
+            java.util.Random((value * 131 + index * 37).toLong()).nextFloat() *
+                (360f / CHIP_SPOT_COUNT)
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val d = size.width
+            val r = d / 2f
+            val center = Offset(r, r)
+            drawCircle(color = color, radius = r, center = center)
+            // 条纹带就是底色环：白芯占 0.68d，环带宽 = (1 - 0.68)d / 2。
+            val band = d * (1f - 0.68f) / 2f
+            val sweep = Math.toDegrees(CHIP_SPOT_ANGLE_RAD.toDouble()).toFloat()
+            val step = 360f / CHIP_SPOT_COUNT
+            for (i in 0 until CHIP_SPOT_COUNT) {
+                drawArc(
+                    // 透明度取侧面公式里最亮一档（0.30 + 0.42）。
+                    color = spotColor.copy(alpha = 0.72f),
+                    startAngle = spotPhase + i * step,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(band / 2f, band / 2f),
+                    size = Size(d - band, d - band),
+                    style = Stroke(width = band),
                 )
             }
+            drawCircle(color = Color.White, radius = d * 0.34f, center = center)
+            // 滚边最后画，压在条纹外缘上，与侧视的画法一致。
+            drawCircle(
+                color = if (highlight) HoldemColors.Gold else Color(0x66FFFFFF),
+                radius = r - (if (highlight) 0.75.dp.toPx() else 0.5.dp.toPx()),
+                style = Stroke(width = if (highlight) 1.5.dp.toPx() else 1.dp.toPx()),
+            )
         }
+        Text(
+            text = value.toString(),
+            color = Color(0xFF1A1A1A),
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(
+                fontSize = (chipSize.value * 0.32f).sp,
+                fontWeight = FontWeight.Bold,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+        )
     }
 }
 
@@ -1885,23 +1910,19 @@ private fun SeatView(
 @Composable
 private fun SideChip(value: Int, width: Dp, height: Dp, seed: Int) {
     val base = chipColor(value)
-    fun lighten(fraction: Float) = Color(
-        red = base.red + (1f - base.red) * fraction,
-        green = base.green + (1f - base.green) * fraction,
-        blue = base.blue + (1f - base.blue) * fraction,
-    )
     fun darken(fraction: Float) = Color(
         red = base.red * fraction,
         green = base.green * fraction,
         blue = base.blue * fraction,
     )
-    val top = lighten(0.30f)
+    val top = lightenChip(base, 0.30f)
     val bottom = darken(0.50f)
     val rim = darken(0.32f)
-    val spot = lighten(0.55f)
+    val spot = lightenChip(base, 0.55f)
     // 花纹相位只由 seed 决定，提到组合期算一次，draw 里不再每次新建 Random。
     val spotPhase = remember(seed) {
-        java.util.Random(seed.toLong()).nextFloat() * ((2.0 * Math.PI / 8).toFloat())
+        java.util.Random(seed.toLong()).nextFloat() *
+            ((2.0 * Math.PI / CHIP_SPOT_COUNT).toFloat())
     }
     Canvas(Modifier.width(width).height(height)) {
         val w = size.width
@@ -1927,12 +1948,12 @@ private fun SideChip(value: Int, width: Dp, height: Dp, seed: Int) {
             ),
             cornerRadius = radius,
         )
-        // 侧面花纹：圆形筹码的 8 个色块沿圆周均匀分布，投影到侧视面上。
+        // 侧面花纹：圆形筹码的边缘色块沿圆周均匀分布，投影到侧视面上。
         // 越靠近两侧圆弧，色块越窄、越暗；每枚筹码的转角不同，花纹自然错开。
-        val phase = spotPhase
-        val spotCount = 8
+        val spotCount = CHIP_SPOT_COUNT
         val angularStep = (2.0 * Math.PI / spotCount).toFloat()
-        val spotAngle = 0.30f
+        val spotAngle = CHIP_SPOT_ANGLE_RAD
+        val phase = spotPhase
         val radiusW = w / 2f
         val corner = CornerRadius(h / 2f)
         val pillPath = Path().apply {
