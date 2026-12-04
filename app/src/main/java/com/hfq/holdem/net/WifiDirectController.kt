@@ -374,13 +374,31 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         Log.d(TAG, "createGroup requested")
+        // 残留的直连组（上次对局没正常解散/对方强退）会让 createGroup 报 BUSY：
+        // 先尝试移除旧组，稍等释放完成后再建；仍 BUSY 就再重试一次。
+        runCatching { mgr.removeGroup(ch, null) }
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        handler.postDelayed({ createGroupAttempt(mgr, ch, handler, retriesLeft = 1) }, 600)
+    }
+
+    private fun createGroupAttempt(
+        mgr: WifiP2pManager,
+        ch: WifiP2pManager.Channel,
+        handler: android.os.Handler,
+        retriesLeft: Int,
+    ) {
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 Log.d(TAG, "createGroup OK")
             }
             override fun onFailure(reason: Int) {
                 Log.e(TAG, "createGroup FAIL $reason")
-                listener.onError("创建房间失败（${reasonText(reason)}），请先在系统设置里断开旧的直连组")
+                if (reason == 2 && retriesLeft > 0) {
+                    Log.d(TAG, "createGroup retry after busy")
+                    handler.postDelayed({ createGroupAttempt(mgr, ch, handler, retriesLeft - 1) }, 1200)
+                } else {
+                    listener.onError("创建房间失败（${reasonText(reason)}），请稍后重试")
+                }
             }
         })
     }

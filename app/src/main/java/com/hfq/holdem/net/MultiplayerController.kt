@@ -107,6 +107,9 @@ class MultiplayerController(private val appContext: Context) {
     /** 客人已点了某个房间、正在等 P2P 连接建立（此阶段 phase 仍是 LOBBY）。 */
     private var joining = false
 
+    /** 扫描期间的定期重新发现循环（DNS-SD 发现窗口可能错过新 advertise 的房间）。 */
+    private var discoveryLoopJob: kotlinx.coroutines.Job? = null
+
     /** 等待室里已加入的客人（座位从 1 开始，与连接绑定）。 */
     private val waitingGuests = ArrayList<RemoteHuman>()
     private var nextGuestSeat = 1
@@ -356,6 +359,14 @@ class MultiplayerController(private val appContext: Context) {
         val w = ensureWifi() ?: return
         client = client ?: PokerClient(scope, clientCallbacks)
         w.startDiscovery()
+        // 定期续一轮发现：只发一次 discoverPeers 可能错过之后才 advertise 的房间。
+        discoveryLoopJob?.cancel()
+        discoveryLoopJob = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(5000)
+                if (_phase.value == MpPhase.LOBBY && !joining) refreshRooms()
+            }
+        }
     }
 
     fun joinRoom(deviceAddress: String) {

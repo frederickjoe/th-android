@@ -67,54 +67,28 @@ private fun CardFace(card: Int, width: Dp) {
     val ink = if (CardUtil.isRed(card)) HoldemColors.Heart else HoldemColors.Ink
     val rank = CardUtil.rankLabel(card)
     val suit = CardUtil.suitSymbol(card)
-    if (width.value >= 30f) {
-        // 公共牌（较大）：rank 放左上角，花色只保留中央一个，不再双花色拥挤。
-        Box(Modifier.fillMaxSize().padding(width * 0.07f)) {
-            Text(
-                text = rank,
-                color = ink,
-                fontFamily = DisplaySerif,
-                fontSize = (width.value * 0.36f).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (width.value * 0.38f).sp,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-            Text(
-                text = suit,
-                color = ink,
-                fontSize = (width.value * 0.50f).sp,
-                lineHeight = (width.value * 0.52f).sp,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.Center),
-            )
-        }
-    } else {
-        // 手牌（较小）：rank 上、花色下居中，小尺寸放不下角标布局。
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = width * 0.03f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = rank,
-                color = ink,
-                fontFamily = DisplaySerif,
-                fontSize = (width.value * 0.42f).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (width.value * 0.44f).sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = suit,
-                color = ink,
-                fontSize = (width.value * 0.46f).sp,
-                lineHeight = (width.value * 0.48f).sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
-        }
+    // 统一布局：rank 左上角，花色只保留一个、靠下放置（真扑克样式且不拥挤）。
+    Box(Modifier.fillMaxSize().padding(width * 0.07f)) {
+        Text(
+            text = rank,
+            color = ink,
+            fontFamily = DisplaySerif,
+            fontSize = (width.value * 0.38f).sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (width.value * 0.40f).sp,
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
+        Text(
+            text = suit,
+            color = ink,
+            fontSize = (width.value * 0.48f).sp,
+            lineHeight = (width.value * 0.50f).sp,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = width * 0.10f),
+        )
     }
 }
 
