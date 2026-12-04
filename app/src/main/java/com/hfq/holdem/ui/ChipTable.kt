@@ -642,15 +642,16 @@ private fun scatterAround(id: Long, anchor: Offset, jitterX: Float, jitterY: Flo
     )
 }
 
-/** 底池落点：椭圆内近似均匀撒点，只由筹码 id 决定，重绘不会跳。 */
+/** 底池落点：半椭圆（平底、向上拱）内近似均匀撒点，只由筹码 id 决定，重绘不会跳。 */
 private fun potLanding(id: Long, zone: Rect): Offset {
     val radius = sqrt(pseudoRandom(id * 3 + 1))
-    val angle = pseudoRandom(id * 5 + 2) * (2f * PI.toFloat())
-    val rx = zone.width / 2f * 0.88f
-    val ry = zone.height / 2f * 0.86f
+    // 只取上半圆（0..π），底边落在公共牌上方，向上拱成半个椭圆。
+    val angle = pseudoRandom(id * 5 + 2) * PI.toFloat()
+    val rx = zone.width / 2f * 0.90f
+    val ry = zone.height * 0.92f
     return Offset(
         x = zone.center.x + rx * radius * cos(angle),
-        y = zone.center.y + ry * radius * sin(angle),
+        y = zone.bottom - ry * radius * sin(angle),
     )
 }
 

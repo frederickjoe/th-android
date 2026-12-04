@@ -1867,7 +1867,11 @@ private fun CenterContent(
         ) {
             // 筹码堆上方只显示一个纯数字，不再带「底池」标签和胶囊底。
             if (ui.pot > 0) {
-                PotNumberText(potValue = potValue, potScale = potScale)
+                PotNumberText(
+                    potValue = potValue,
+                    potScale = potScale,
+                    modifier = Modifier.offset(y = (-10).dp),
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -1920,13 +1924,14 @@ private fun CenterContent(
 private fun PotNumberText(
     potValue: Animatable<Float, *>,
     potScale: Animatable<Float, *>,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = CardUtil.formatChips(potValue.value.roundToInt()),
         color = HoldemColors.Gold,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
-        modifier = Modifier.graphicsLayer {
+        modifier = modifier.graphicsLayer {
             scaleX = potScale.value
             scaleY = potScale.value
         },
