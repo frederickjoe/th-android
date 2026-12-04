@@ -35,6 +35,7 @@ object Protocol {
     const val TYPE_SPEECH = "speech"
     const val TYPE_OVER = "over"
     const val TYPE_KICK = "kick"
+    const val TYPE_PING = "ping"
 
     private fun envelope(type: String): JSONObject = JSONObject().put("t", type)
 
@@ -84,6 +85,9 @@ object Protocol {
     fun over(text: String): String = envelope(TYPE_OVER).put("text", text).line()
 
     fun kick(reason: String): String = envelope(TYPE_KICK).put("reason", reason).line()
+
+    /** 房主 → 客人的保活心跳，客人端不响应也不展示。 */
+    fun ping(): String = envelope(TYPE_PING).line()
 
     /** 等待室玩家列表的一个条目。 */
     fun roomPlayer(seat: Int, name: String, avatar: String, isHost: Boolean, isBot: Boolean): JSONObject =

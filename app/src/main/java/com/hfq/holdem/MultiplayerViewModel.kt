@@ -46,6 +46,8 @@ class MultiplayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshRooms() = mp.refreshRooms()
 
+    fun stopScanning() = mp.stopScanning()
+
     fun joinRoom(deviceAddress: String) = mp.joinRoom(deviceAddress)
 
     /** 等待室取消：房主解散房间 / 客人断开连接，都回大厅。 */

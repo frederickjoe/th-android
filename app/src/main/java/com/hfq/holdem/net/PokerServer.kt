@@ -52,6 +52,14 @@ class PokerServer(
                 if (serverSocket.get()) callbacks.onClientDisconnected(-1)
             }
         }
+        // 心跳：WiFi Direct 组可能悄悄散掉，客人靠 45s 读超时感知；写失败时把
+        // 死连接的 socket 关掉，读线程会走统一的断开清理（只清一次）。
+        scope.launch(Dispatchers.IO) {
+            while (serverSocket.get()) {
+                kotlinx.coroutines.delay(HEARTBEAT_MS)
+                if (clients.isNotEmpty()) broadcast(Protocol.ping())
+            }
+        }
     }
 
     private fun handleClient(raw: Socket) {
@@ -94,13 +102,14 @@ class PokerServer(
 
     fun send(seat: Int, message: String): Boolean {
         val conn = clients[seat] ?: return false
-        return runCatching {
+        val ok = runCatching {
             synchronized(conn.writer) {
                 conn.writer.write(message)
                 conn.writer.flush()
             }
-            true
-        }.getOrDefault(false)
+        }.isSuccess
+        if (!ok) runCatching { conn.socket.close() }
+        return ok
     }
 
     fun broadcast(message: String) {
@@ -117,5 +126,6 @@ class PokerServer(
 
     companion object {
         private const val CONNECT_TIMEOUT_MS = 8000
+        private const val HEARTBEAT_MS = 15_000L
     }
 }

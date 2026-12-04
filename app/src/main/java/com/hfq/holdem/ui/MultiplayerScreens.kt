@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,8 +97,18 @@ fun MultiplayerHomeScreen(
     BackHandler {
         if (vm.phase.value != com.hfq.holdem.net.MpPhase.LOBBY) {
             vm.cancelWaiting()
+        } else {
+            vm.stopScanning()
         }
         onBack()
+    }
+
+    // 加入页停留时每 8 秒续一轮扫描：新房间尽快出现，过期房间被清掉。
+    LaunchedEffect(tab) {
+        while (tab == 1) {
+            vm.refreshRooms()
+            kotlinx.coroutines.delay(8000)
+        }
     }
 
     // 加入房间需要定位权限（系统要求），Android 13+ 还要「附近设备」。
@@ -146,6 +157,8 @@ fun MultiplayerHomeScreen(
                         .clickable {
                             if (vm.phase.value != com.hfq.holdem.net.MpPhase.LOBBY) {
                                 vm.cancelWaiting()
+                            } else {
+                                vm.stopScanning()
                             }
                             onBack()
                         }

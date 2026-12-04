@@ -26,6 +26,8 @@ data class P2pRoom(
     val seats: Int,
     val humansJoined: Int,
     val bots: Int,
+    /** 最近一次收到该房间 TXT 记录的时刻（elapsedRealtime），用于清理过期房间。 */
+    val lastSeenMs: Long = 0,
 )
 
 /**
@@ -117,6 +119,7 @@ class WifiDirectController(
                 seats = txtRecord["s"]?.toIntOrNull() ?: 0,
                 humansJoined = txtRecord["j"]?.toIntOrNull() ?: 0,
                 bots = txtRecord["b"]?.toIntOrNull() ?: 0,
+                lastSeenMs = android.os.SystemClock.elapsedRealtime(),
             )
             rooms[sourceDevice.deviceAddress] = room
             _roomsFlow.value = rooms.values.toList()
@@ -161,6 +164,16 @@ class WifiDirectController(
     fun advertiseRoom(roomName: String, hostName: String, seats: Int, humansJoined: Int, bots: Int) {
         val mgr = manager ?: return
         val ch = channel ?: return
+        // 已经在广播时先摘掉旧记录，保证人数变化（TXT 的 j）能更新到搜索方。
+        if (advertising && currentInstanceName != null) {
+            runCatching {
+                mgr.removeLocalService(
+                    ch,
+                    WifiP2pDnsSdServiceInfo.newInstance(currentInstanceName!!, SERVICE_TYPE, currentTxt),
+                    null,
+                )
+            }
+        }
         currentTxt = mapOf(
             "n" to roomName.take(60),
             "h" to hostName.take(40),
@@ -272,6 +285,28 @@ class WifiDirectController(
         _roomsFlow.value = emptyList()
     }
 
+    /** 是否正在扫描房间。 */
+    val isDiscovering: Boolean get() = discovering
+
+    /** 已在扫描时续一轮 discoverPeers，让新房间尽快出现、旧房间刷新。 */
+    @SuppressLint("MissingPermission")
+    fun rediscoverPeers() {
+        val mgr = manager ?: return
+        val ch = channel ?: return
+        if (!discovering) return
+        runCatching { mgr.discoverPeers(ch, null) }
+    }
+
+    /** 清掉超过一分钟没再广播的房间（房主已离开/解散）。 */
+    fun pruneRooms() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val stale = rooms.filterValues { now - it.lastSeenMs > ROOM_STALE_MS }.keys.toList()
+        if (stale.isNotEmpty()) {
+            stale.forEach { rooms.remove(it) }
+            _roomsFlow.value = rooms.values.toList()
+        }
+    }
+
     // ---------- 连接 ----------
 
     @SuppressLint("MissingPermission")
@@ -312,5 +347,7 @@ class WifiDirectController(
         const val SERVICE_TYPE = "_holdem._tcp."
         /** 房主 TCP 端口。 */
         const val GAME_PORT = 48231
+        /** 房间广播超过这个时长没有刷新就从列表里清掉。 */
+        private const val ROOM_STALE_MS = 60_000L
     }
 }

@@ -98,6 +98,8 @@ class MultiplayerController(private val appContext: Context) {
     private var roomLocked = false
     /** 客人已发起过 socket 连接（P2P 连接广播可能多次触发，不能重复连）。 */
     private var clientConnected = false
+    /** 客人已点了某个房间、正在等 P2P 连接建立（此阶段 phase 仍是 LOBBY）。 */
+    private var joining = false
 
     /** 等待室里已加入的客人（座位从 1 开始，与连接绑定）。 */
     private val waitingGuests = ArrayList<RemoteHuman>()
@@ -127,18 +129,21 @@ class MultiplayerController(private val appContext: Context) {
             }
 
             override fun onGroupReady(info: android.net.wifi.p2p.WifiP2pInfo) {
-                if (_phase.value == MpPhase.LOBBY) return
-                if (_phase.value == MpPhase.HOST_WAITING) {
+                if (info.isGroupOwner) {
                     // 房主自己建组，必然是 Group Owner。
-                    if (info.isGroupOwner) {
+                    if (_phase.value == MpPhase.HOST_WAITING) {
                         server?.start()
                         advertiseCurrentRoom()
                     }
-                } else if (_phase.value == MpPhase.GUEST_WAITING) {
+                    return
+                }
+                // 客人：P2P 组就绪，立刻连房主的 socket 并发送 join。
+                if (joining && !clientConnected) {
                     val owner = info.groupOwnerAddress
-                    if (!info.isGroupOwner && owner != null && !clientConnected) {
+                    if (owner != null) {
                         clientConnected = true
-                        client?.connect(owner)
+                        val (name, avatar) = guestIdentity()
+                        client?.connect(owner, name, avatar)
                     }
                 }
             }
@@ -331,25 +336,44 @@ class MultiplayerController(private val appContext: Context) {
 
     // ---------- 客人：搜索并加入 ----------
 
+    /**
+     * 开始扫描房间。不切 phase：客人留在联机主页看房间列表，
+     * 等真正加入（收到 welcome）才进等待室。
+     */
     fun startDiscovery() {
         clearError()
         val w = ensureWifi() ?: return
         client = client ?: PokerClient(scope, clientCallbacks)
-        _phase.value = MpPhase.GUEST_WAITING
-        _mySeat.value = -1
-        updateSeatList()
         w.startDiscovery()
     }
 
     fun joinRoom(deviceAddress: String) {
+        clearError()
+        joining = true
         wifi?.connectTo(deviceAddress)
     }
 
-    /** 手动刷新房间列表（先停再搜，触发一轮新的服务发现）。 */
+    /** 已在扫描时续一轮发现，让新房间尽快出现、过期房间清掉。 */
     fun refreshRooms() {
         val w = wifi ?: return
-        w.stopDiscovery()
-        w.startDiscovery()
+        if (w.isDiscovering) {
+            w.rediscoverPeers()
+            w.pruneRooms()
+        }
+    }
+
+    /** 联机主页返回大厅：停在扫描（此时还没加入任何房间）。 */
+    fun stopScanning() {
+        joining = false
+        wifi?.stopDiscovery()
+    }
+
+    /** 客人的昵称/头像：加入房间时随 join 消息发给房主。 */
+    private fun guestIdentity(): Pair<String, String> {
+        val prefs = appContext.getSharedPreferences("holdem_lobby", Context.MODE_PRIVATE)
+        val name = prefs.getString("nickname", "").orEmpty().ifBlank { "玩家" }
+        val avatar = prefs.getString("avatar", "").orEmpty().ifBlank { "🙂" }
+        return name to avatar
     }
 
     private val clientCallbacks = object : PokerClient.Callbacks {
@@ -372,9 +396,11 @@ class MultiplayerController(private val appContext: Context) {
         val bridge = guestBridge
         when (Protocol.typeOf(msg)) {
             Protocol.TYPE_WELCOME -> {
+                // 真正加入成功：这时才进等待室。
+                joining = false
+                _phase.value = MpPhase.GUEST_WAITING
                 _mySeat.value = msg.optInt("seat", -1)
                 bridge?.onWelcome(_mySeat.value, msg.optJSONObject("room") ?: JSONObject())
-                updateSeatList()
             }
             Protocol.TYPE_ROOM -> bridge?.onRoomUpdate(msg.optJSONArray("players") ?: JSONArray())
             Protocol.TYPE_START -> {
@@ -542,6 +568,7 @@ class MultiplayerController(private val appContext: Context) {
         client?.close()
         client = null
         clientConnected = false
+        joining = false
         wifi?.removeGroup()
         _phase.value = MpPhase.LOBBY
         _seatList.value = emptyList()
