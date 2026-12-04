@@ -87,13 +87,27 @@ class MainActivity : ComponentActivity() {
                         )
 
                         MpPhase.LOBBY -> {
-                            if (showMpHome) {
-                                MultiplayerHomeScreen(
+                            when {
+                                // 单机对局：大厅点「开始牌局」后 engine 在本地跑，界面切牌桌。
+                                vm.ui.screen == Screen.GAME -> TableScreen(
+                                    ui = vm.ui,
+                                    onAction = vm::act,
+                                    onNextHand = vm::nextHandNow,
+                                    onContinueSpectating = vm::continueSpectating,
+                                    onLeave = vm::leaveToLobby,
+                                    onRestart = vm::restart,
+                                    onRebuy = vm::rebuy,
+                                    onBotTalk = vm::requestBotTalk,
+                                    onSpeak = vm::speak,
+                                    onRewind = vm::rewindToTimePoint,
+                                )
+
+                                showMpHome -> MultiplayerHomeScreen(
                                     vm = mpVm,
                                     onBack = { showMpHome = false },
                                 )
-                            } else {
-                                LobbyScreen(
+
+                                else -> LobbyScreen(
                                     initial = vm.ui.config,
                                     onStart = vm::startGame,
                                     onMultiplayer = { showMpHome = true },
