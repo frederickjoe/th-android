@@ -27,7 +27,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hfq.holdem.engine.ChipAllocator
 import com.hfq.holdem.engine.ChipDenominations
@@ -77,15 +76,8 @@ private fun lightenChip(base: Color, fraction: Float): Color = Color(
     blue = base.blue + (1f - base.blue) * fraction,
 )
 
-/** 面额越大筹码越大，和网页版的比例一致。 */
-private fun faceSizeDp(denom: Int): Dp = when {
-    denom >= 500 -> 23.dp
-    denom >= 100 -> 22.dp
-    denom >= 50 -> 21.dp
-    denom >= 20 -> 20.dp
-    denom >= 10 -> 19.dp
-    else -> 18.dp
-}
+/** 筹码尺寸统一：真实筹码不分面额大小，只靠颜色和面额区分。 */
+private val FACE_CHIP_SIZE = 20.dp
 
 private class Chip(
     val id: Long,
@@ -459,7 +451,7 @@ internal class ChipTableState {
     }
 
     private fun newChip(denom: Int, x: Float, y: Float, side: Boolean, density: Density): Chip {
-        val size = with(density) { faceSizeDp(denom).toPx() }
+        val size = with(density) { FACE_CHIP_SIZE.toPx() }
         return Chip(
             id = ++seq,
             denom = denom,
