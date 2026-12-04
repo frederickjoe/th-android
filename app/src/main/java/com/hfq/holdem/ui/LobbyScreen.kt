@@ -411,21 +411,47 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 )
             }
 
+            Spacer(Modifier.height(8.dp))
+            // 联机入口：与「开始牌局」同宽的次级按钮（淡金底 + 金描边），不再是一行小字。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0x1AEBD08C))
+                    .border(
+                        1.dp,
+                        HoldemColors.Gold.copy(alpha = 0.55f),
+                        RoundedCornerShape(16.dp),
+                    )
+                    .clickable(onClick = onMultiplayer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "\uD83D\uDCF6", fontSize = 14.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "联机对战",
+                        color = HoldemColors.Gold,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "和朋友面对面 WiFi 直连",
+                        color = HoldemColors.TextSecondary,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "纯离线运行 · 无需网络与登录",
                 color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                 fontSize = 9.sp,
-            )
-            Text(
-                text = "联机对战 · 和朋友面对面 WiFi 直连",
-                color = HoldemColors.Gold,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .clickable(onClick = onMultiplayer)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
     }
