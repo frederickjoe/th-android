@@ -22,6 +22,9 @@ import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.llm.TrashTalkStyle
+import com.hfq.holdem.net.Mp
+import com.hfq.holdem.net.MpHostBridge
+import com.hfq.holdem.net.RemoteHuman
 import com.hfq.holdem.ui.ChipFlight
 import com.hfq.holdem.ui.ChipFlightTiming
 import com.hfq.holdem.ui.GameUi
@@ -41,9 +44,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-class GameViewModel(app: Application) : AndroidViewModel(app) {
+class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     var ui by mutableStateOf(GameUi())
         private set
+
+    // 联机（房主）模式：引擎在本地跑，向客人广播脱敏快照，远程真人操作走网络进来。
+    private var mpMode = false
+    private var remoteHumanSeats = emptySet<Int>()
+    private var lastBroadcastElapsed = 0L
+    private var pendingPokeRequester = -1
 
     private var engine: GameEngine? = null
     private var brain: BotBrain? = null
@@ -140,6 +149,82 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         startHandInternal()
     }
 
+    /** 大厅进入联机等待室时挂上房主桥；MultiplayerController 点火「开始牌局」时回调 startMpGame。 */
+    fun registerAsHostBridge() {
+        Mp.get(getApplication()).hostBridge = this
+    }
+
+    /**
+     * 联机开局（房主）：引擎仍在本地权威运行，远程真人座位的人类标记保持 false
+     * （引擎视角与机器人无差别），由本类在 drive/广播/操作入口处区分对待。
+     * 联机不落盘、不开时光机；机器人垃圾话沿用房主自己的 LLM 配置。
+     * 与 startGame 的区别：必须先挂好 mpMode/远程座位，再发第一手，
+     * 否则首个等待点机器人会替远程玩家代打。
+     */
+    override fun startMpGame(config: RoomConfig, humans: List<RemoteHuman>) {
+        job?.cancel()
+        speechJob?.cancel()
+        talkQueue.clear()
+        GameStateStore.clear(getApplication())
+        gameEpoch++
+        rewinding = false
+        bubbleJob?.cancel()
+        bubbleJob = null
+        bubbleSpeech = null
+        thinkingSeat = -1
+        speechBusySeat = -1
+        speechError = null
+        speechList.clear()
+        handHistory.clear()
+        sessionLog.clear()
+        talkTimeline.clear()
+        chipFlights.clear()
+        loggedHand = -1
+        loggedLines = 0
+        lastSyncedLogLine = null
+        chipsAtHandStart = IntArray(0)
+        lastRecordedHand = -1
+        clearWinRate()
+        showWinRate = loadShowWinRate()
+        mpMode = true
+        remoteHumanSeats = humans.map { it.seat }.toSet()
+        Mp.get(getApplication()).hostBridge = this
+        lastPersistElapsed = 0L
+        val newEngine = GameEngine(config)
+        engine = newEngine
+        // 把机器人占位名换成真实加入的客人。
+        humans.forEach { h ->
+            newEngine.players.getOrNull(h.seat)?.let { p ->
+                p.name = h.name
+                p.avatar = h.avatar
+            }
+        }
+        brain = BotBrain(config.difficulty)
+        timeMachineEnabled = false
+        timeMachinePoints.clear()
+        nextTimeMachinePointId = 1
+        ui = ui.copy(
+            screen = Screen.GAME,
+            config = config,
+            gameOver = false,
+            humanBusted = false,
+            spectating = false,
+            gameOverText = "",
+            multiplayer = true,
+            trashTalkEnabled = loadTrashTalkEnabled(),
+            showWinRate = showWinRate,
+            winRate = null,
+            winRateCalculating = false,
+            speeches = emptyList(),
+            speechBusySeat = -1,
+            speechError = null,
+            timeMachineEnabled = false,
+            timeMachinePoints = emptyList(),
+            bubbleSpeech = null,
+        )
+        startHandInternal()
+    }
+
     private fun startHandInternal() {
         val e = engine ?: return
         val chipsBefore = e.players.map { it.chips }.toIntArray()
@@ -205,8 +290,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                             return@launch
                         }
                         val player = e.players[seat]
-                        if (player.isHuman) {
+                        if (player.isHuman || seat in remoteHumanSeats) {
                             thinkingSeat = -1
+                            if (mpMode) {
+                                // 远程真人：停等他的操作从网络进来；快照已在 refresh 里广播。
+                                if (player.isHuman) {
+                                    captureTimeMachinePoint(e)
+                                    startWinRate(e)
+                                }
+                                refresh(forcePersist = false)
+                                return@launch
+                            }
                             captureTimeMachinePoint(e)
                             startWinRate(e)
                             // 轮到真人是停等点，之后可能长时间没有事件，存档要立即落盘。
@@ -252,13 +346,71 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- 联机（房主）回调 ----------
+
+    /** 客人的出牌从网络进来，在引擎里落账后继续驱动。 */
+    override fun applyRemoteAction(seat: Int, action: Action) {
+        if (!mpMode || rewinding) return
+        val e = engine ?: return
+        if (ui.gameOver) return
+        if (e.phase != Phase.BETTING || e.toAct != seat || !e.canAct(seat)) return
+        brain?.observeAction(e, seat, action)
+        val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
+        val winsBefore = e.players.map { it.winAmount }.toIntArray()
+        e.applyAction(seat, action)
+        recordChipFlights(e, committedBefore, winsBefore, actorSeat = seat)
+        thinkingSeat = -1
+        refresh(forcePersist = false)
+        drive()
+    }
+
+    override fun remoteNextHand() {
+        if (mpMode) nextHandNow()
+    }
+
+    /** 客人点了机器人头像：由房主的 LLM 生成，气泡只出现在发起的客人屏幕上。 */
+    override fun remotePoke(requesterSeat: Int, botSeat: Int) {
+        if (!mpMode) return
+        // 忙时直接丢弃（客人可稍后再点）；排队会让 pokeSeat 记到别的请求头上。
+        if (speechBusySeat >= 0 || talkQueue.isNotEmpty()) return
+        pendingPokeRequester = requesterSeat
+        requestBotTalk(botSeat)
+    }
+
+    override fun remoteChat(requesterSeat: Int, text: String) {
+        if (!mpMode) return
+        val e = engine ?: return
+        val player = e.players.getOrNull(requesterSeat) ?: return
+        val content = text.trim().replace('\n', ' ').take(120)
+        if (content.isEmpty()) return
+        addSpeech(player, content, isHuman = true)
+        refresh()
+    }
+
+    /** 客人中途离开：本手按弃牌处理，手结束后清掉筹码出局。 */
+    override fun remoteLeft(seat: Int) {
+        if (!mpMode) return
+        val e = engine ?: return
+        val p = e.players.getOrNull(seat) ?: return
+        if (e.phase == Phase.BETTING && p.inHand && !p.folded && e.toAct == seat && e.canAct(seat)) {
+            e.applyAction(seat, Action.Fold)
+        } else {
+            p.folded = true
+        }
+        p.chips = 0
+        remoteHumanSeats = remoteHumanSeats - seat
+        refresh()
+        drive()
+    }
+
     fun nextHandNow() {
         if (rewinding) return
         val e = engine ?: return
         if (ui.gameOver) return
         if (e.phase != Phase.HAND_OVER) return
         val aliveBots = e.players.count { !it.isHuman && it.chips > 0 }
-        if (e.human.chips <= 0 || aliveBots == 0) {
+        // 联机时客人也会催「下一手」：房主输光且在观战时不能在这里停住，否则客人卡死。
+        if (aliveBots == 0 || (e.human.chips <= 0 && !ui.spectating)) {
             evaluateEndState()
             refresh()
             return
@@ -303,6 +455,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun restart() {
+        if (mpMode) return // 联机没有「再来一局」，结束即回大厅
         startGame(ui.config)
     }
 
@@ -329,6 +482,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun leaveToLobby() {
+        if (mpMode) {
+            // 房主离桌 = 解散房间，所有客人收到 kick 回大厅。
+            Mp.get(getApplication()).hostLeave()
+        }
+        mpMode = false
+        remoteHumanSeats = emptySet()
+        pendingPokeRequester = -1
         job?.cancel()
         speechJob?.cancel()
         talkQueue.clear()
@@ -487,6 +647,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         return when {
             e.phase == Phase.HAND_OVER -> true
             e.phase == Phase.BETTING && e.toAct == 0 && e.canAct(0) -> true
+            // 联机：轮到远程真人时他同样处于互动窗口（可戳机器人吐槽）。
+            mpMode && e.phase == Phase.BETTING && e.toAct in remoteHumanSeats && e.canAct(e.toAct) -> true
             else -> false
         }
     }
@@ -561,8 +723,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             speechBusySeat = -1
             speechJob = null
             result.onSuccess { line ->
+                val requester = pendingPokeRequester
                 val speech = addSpeech(target, line, isHuman = false)
-                showBubble(speech)
+                // 联机时只有发起 poke 的客人屏幕上弹气泡；房主本地点击照常弹。
+                if (requester <= 0) showBubble(speech)
                 refresh()
                 startNextQueuedTalk()
             }.onFailure { err ->
@@ -608,6 +772,18 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             isHuman = isHuman,
         )
         speechList.addLast(speech)
+        if (mpMode) {
+            // 联机：房主本地产生的发言也要广播给客人；pokeSeat 决定气泡显示在谁的屏幕上。
+            Mp.get(getApplication()).broadcastSpeech(
+                seat = speech.seat,
+                name = speech.name,
+                avatar = speech.avatar,
+                text = speech.text,
+                isHuman = isHuman,
+                pokeSeat = pendingPokeRequester,
+            )
+            pendingPokeRequester = -1
+        }
         // 界面保留全部吐槽，不在这里截断；提示词窗口由 TalkPromptWindow 单独限制。
         talkTimeline.addLast(
             TalkEvent(
@@ -788,6 +964,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun evaluateEndState() {
         val e = engine ?: return
+        if (mpMode) {
+            evaluateMpEndState(e)
+            return
+        }
         val human = e.players[0]
         val aliveBots = e.players.count { !it.isHuman && it.chips > 0 }
         // 手牌进行中只需要恢复「观战中」标记，不能提前判定终局。
@@ -836,6 +1016,38 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    /**
+     * 联机终局：只剩一名有筹码的玩家时整局结束，赢家文案广播给客人；
+     * 房主输光后本机转观战（联机保留借钱入口，客人无感），客人继续打到分出胜负。
+     */
+    private fun evaluateMpEndState(e: GameEngine) {
+        val alive = e.players.filter { it.chips > 0 }
+        if (e.phase == Phase.HAND_OVER && alive.size <= 1) {
+            val winner = alive.firstOrNull()
+            val text = when {
+                winner == null -> "牌局结束"
+                winner.seat == 0 -> "房主 ${winner.name} 赢下了整张牌桌！"
+                else -> "${winner.name} 赢下了整张牌桌！"
+            }
+            ui = ui.copy(
+                gameOver = true,
+                humanBusted = false,
+                spectating = false,
+                gameOverText = text,
+            )
+            Mp.get(getApplication()).broadcastOver(text)
+            return
+        }
+        // 未终局：房主输光则本机转观战，客人不受影响。
+        val hostOut = e.players[0].chips <= 0
+        ui = ui.copy(
+            gameOver = false,
+            humanBusted = hostOut,
+            spectating = hostOut,
+            gameOverText = "",
+        )
     }
 
     /**
@@ -1074,6 +1286,17 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             bubbleSpeech = bubbleSpeech,
             humanProfile = humanProfile,
         )
+        if (mpMode) {
+            // 快照广播：常规动作 120ms 节流；本手结束、轮到远程真人时必须立即发，
+            // 否则客人要么看不到结算、要么轮到自己了却没有最新状态。
+            val urgent = e.phase == Phase.HAND_OVER ||
+                (e.phase == Phase.BETTING && e.toAct in remoteHumanSeats)
+            val now = SystemClock.elapsedRealtime()
+            if (urgent || now - lastBroadcastElapsed >= BROADCAST_MIN_INTERVAL_MS) {
+                lastBroadcastElapsed = now
+                Mp.get(getApplication()).broadcastState(e)
+            }
+        }
         persistGame(force = forcePersist)
     }
 
@@ -1083,6 +1306,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun persistGame(force: Boolean = false) {
+        // 联机对局不落盘：一旦退出就回到大厅，也没有断线恢复。
+        if (mpMode) return
         val e = engine ?: return
         if (ui.screen != Screen.GAME) return
         // 刷新非常频繁（每个机器人动作、每个街道推进 tick 都会刷新），
@@ -1242,5 +1467,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val BUBBLE_DURATION_MS = 5000L
         /** 存档限流：两次落盘之间的最小间隔。 */
         const val PERSIST_MIN_INTERVAL_MS = 1_000L
+        /** 联机快照广播限流：常规动作之间的最小间隔（本手结束/远程真人轮次不受限）。 */
+        const val BROADCAST_MIN_INTERVAL_MS = 120L
     }
 }

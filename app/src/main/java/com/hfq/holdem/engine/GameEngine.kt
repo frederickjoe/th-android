@@ -46,8 +46,8 @@ sealed class Action {
 
 class PlayerState(
     val seat: Int,
-    val name: String,
-    val avatar: String,
+    var name: String,
+    var avatar: String,
     val isHuman: Boolean,
     var chips: Int,
 ) {

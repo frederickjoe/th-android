@@ -2798,22 +2798,32 @@ private fun GameOverPanel(
             Modifier.width(300.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            EndButton(
-                label = "返回大厅",
-                primary = false,
-                modifier = Modifier.weight(1f),
-                onClick = onLeave,
-            )
-            EndButton(
-                label = if (ui.humanBusted) {
-                    "再借 ${CardUtil.formatChips(ui.config.startingChips)} 元"
-                } else {
-                    "再来一局"
-                },
-                primary = true,
-                modifier = Modifier.weight(1f),
-                onClick = if (ui.humanBusted) onRebuy else onRestart,
-            )
+            if (ui.multiplayer) {
+                // 联机：没有再来一局/借钱，结束即回大厅。
+                EndButton(
+                    label = "返回大厅",
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onLeave,
+                )
+            } else {
+                EndButton(
+                    label = "返回大厅",
+                    primary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = onLeave,
+                )
+                EndButton(
+                    label = if (ui.humanBusted) {
+                        "再借 ${CardUtil.formatChips(ui.config.startingChips)} 元"
+                    } else {
+                        "再来一局"
+                    },
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = if (ui.humanBusted) onRebuy else onRestart,
+                )
+            }
         }
     }
 }

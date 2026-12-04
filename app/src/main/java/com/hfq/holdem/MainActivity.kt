@@ -10,16 +10,27 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.hfq.holdem.net.MpPhase
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.HoldemColors
 import com.hfq.holdem.ui.HoldemTheme
 import com.hfq.holdem.ui.LobbyScreen
+import com.hfq.holdem.ui.MpWaitingScreen
+import com.hfq.holdem.ui.MultiplayerHomeScreen
 import com.hfq.holdem.ui.Screen
 import com.hfq.holdem.ui.TableScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: GameViewModel by viewModels()
+    private val mpVm: MultiplayerViewModel by viewModels()
+    private val guestVm: GuestViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,12 +45,18 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = HoldemColors.Background,
                 ) {
-                    val ui: GameUi = vm.ui
-                    if (ui.screen == Screen.LOBBY) {
-                        LobbyScreen(initial = ui.config, onStart = vm::startGame)
-                    } else {
-                        TableScreen(
-                            ui = ui,
+                    val mpPhase by mpVm.phase.collectAsState()
+                    var showMpHome by rememberSaveable { mutableStateOf(false) }
+
+                    // 房主进等待室时挂上房主桥，点「开始牌局」由 MultiplayerController 回调开局。
+                    LaunchedEffect(mpPhase) {
+                        if (mpPhase == MpPhase.HOST_WAITING) vm.registerAsHostBridge()
+                        if (mpPhase != MpPhase.LOBBY) showMpHome = false
+                    }
+
+                    when (mpPhase) {
+                        MpPhase.HOST_GAME -> TableScreen(
+                            ui = vm.ui,
                             onAction = vm::act,
                             onNextHand = vm::nextHandNow,
                             onContinueSpectating = vm::continueSpectating,
@@ -50,6 +67,39 @@ class MainActivity : ComponentActivity() {
                             onSpeak = vm::speak,
                             onRewind = vm::rewindToTimePoint,
                         )
+
+                        MpPhase.GUEST_GAME -> TableScreen(
+                            ui = guestVm.ui,
+                            onAction = guestVm::act,
+                            onNextHand = guestVm::nextHand,
+                            onContinueSpectating = {},
+                            onLeave = guestVm::leave,
+                            onRestart = {},
+                            onRebuy = {},
+                            onBotTalk = guestVm::pokeBot,
+                            onSpeak = guestVm::speak,
+                            onRewind = {},
+                        )
+
+                        MpPhase.HOST_WAITING, MpPhase.GUEST_WAITING -> MpWaitingScreen(
+                            vm = mpVm,
+                            onBack = { showMpHome = false },
+                        )
+
+                        MpPhase.LOBBY -> {
+                            if (showMpHome) {
+                                MultiplayerHomeScreen(
+                                    vm = mpVm,
+                                    onBack = { showMpHome = false },
+                                )
+                            } else {
+                                LobbyScreen(
+                                    initial = vm.ui.config,
+                                    onStart = vm::startGame,
+                                    onMultiplayer = { showMpHome = true },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -171,4 +171,6 @@ data class GameUi(
     val timeMachinePoints: List<TimeMachinePointUi> = emptyList(),
     val bubbleSpeech: SpeechUi? = null,
     val humanProfile: PlayerProfileUi? = null,
+    /** 联机模式：隐藏时光机/存档相关入口，房间由大厅联机流程管理。 */
+    val multiplayer: Boolean = false,
 )

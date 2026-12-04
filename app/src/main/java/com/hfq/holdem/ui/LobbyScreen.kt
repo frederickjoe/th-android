@@ -58,7 +58,7 @@ import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkStyle
 
 @Composable
-fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit) {
+fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplayer: () -> Unit = {}) {
     val chipOptions = listOf(500, 1000, 2000, 5000)
     val blindOptions = listOf(10, 20, 50, 100)
     val context = LocalContext.current
@@ -416,6 +416,16 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit) {
                 text = "纯离线运行 · 无需网络与登录",
                 color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                 fontSize = 9.sp,
+            )
+            Text(
+                text = "联机对战 · 和朋友面对面 WiFi 直连",
+                color = HoldemColors.Gold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(onClick = onMultiplayer)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
     }
