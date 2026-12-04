@@ -198,7 +198,8 @@ private fun SpeechDialog(
 ) {
     var input by remember { mutableStateOf("") }
     val scrollState = rememberScrollState()
-    val canSpeak = ui.trashTalkEnabled && (ui.isHumanTurn || ui.handOver)
+    // 联机时发言=聊天，任何时候可发；单机跟随垃圾话开关。
+    val canSpeak = ui.trashTalkEnabled || ui.multiplayer
     val canSend = canSpeak && input.isNotBlank()
     // 输入框和发送按钮使用同一高度，避免视觉上参差。
     val fieldHeight = 44.dp
@@ -379,14 +380,6 @@ private fun SpeechDialog(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                }
-                if (!canSpeak) {
-                    Text(
-                        text = "轮到你行动或本手结束时才能发言",
-                        color = HoldemColors.TextSecondary,
-                        fontSize = 9.5.sp,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
         }
@@ -698,23 +691,22 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                 )
             }
             Spacer(Modifier.width(8.dp))
-            if (ui.trashTalkEnabled) {
-                val canSpeak = ui.isHumanTurn || ui.handOver
+            if (ui.trashTalkEnabled || ui.multiplayer) {
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .border(
                             1.dp,
-                            if (canSpeak) HoldemColors.Gold.copy(alpha = 0.65f) else Color(0x33FFFFFF),
+                            HoldemColors.Gold.copy(alpha = 0.65f),
                             RoundedCornerShape(8.dp),
                         )
-                        // 随时可以查看发言记录，只有轮到自己时才能发送。
+                        // 发言=聊天，任何时候都可以点击发言。
                         .clickable(onClick = onSpeakClick)
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                 ) {
                     Text(
                         "发言",
-                        color = if (canSpeak) HoldemColors.Gold else HoldemColors.TextSecondary,
+                        color = HoldemColors.Gold,
                         fontSize = 11.sp,
                     )
                 }
@@ -1513,26 +1505,7 @@ private fun SpeechBubble(
                 )
                 .padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(HoldemColors.PanelLight.copy(alpha = 0.9f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(speech.avatar, fontSize = 9.sp)
-                }
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = speech.name,
-                    color = HoldemColors.Gold,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.height(3.dp))
+            // 只显示文字：气泡本来就从说话人的头像旁伸出，无需再放头像和名字。
             Text(
                 text = speech.text,
                 color = HoldemColors.TextPrimary,

@@ -51,6 +51,9 @@ class MultiplayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun joinRoom(deviceAddress: String) = mp.joinRoom(deviceAddress)
 
+    /** 调试钩子：自动搜索并加入第一个可用房间/设备。 */
+    fun debugAutoJoin() = mp.debugAutoJoin()
+
     /** 等待室取消：房主解散房间 / 客人断开连接，都回大厅。 */
     fun cancelWaiting() {
         when (mp.phase.value) {

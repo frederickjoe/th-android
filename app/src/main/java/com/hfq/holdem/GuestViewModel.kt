@@ -152,6 +152,9 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             // 自己戳出来的吐槽：清掉等待圈，在头像旁弹气泡。
             speechBusySeat = -1
             showBubble(speech)
+        } else if (isHuman) {
+            // 人类发言（自己或房主）：在说话人头像旁弹气泡。
+            showBubble(speech)
         } else if (speechBusySeat == localSeat) {
             speechBusySeat = -1
         }
@@ -172,6 +175,9 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
     }
 
     // ---------- 本机操作 ----------
+
+    /** 仅触发 VM 创建：init 里把 guestBridge 挂到 Mp 单例，必须早于任何联机消息。 */
+    fun ensureBridge() = Unit
 
     fun act(action: Action) {
         val e = engine ?: return
@@ -224,16 +230,11 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         refresh(e)
     }
 
+    /** 发言（聊天）：任何时候都可以说；联机时不需要开启垃圾话。 */
     fun speak(text: String) {
         val e = engine ?: return
-        if (!ui.trashTalkEnabled) return
         val content = text.trim().replace('\n', ' ')
         if (content.isEmpty()) return
-        if (!canInteract(e)) {
-            speechError = "轮到你行动或本手结束时才能发言"
-            refresh(e)
-            return
-        }
         mp.guestChat(content.take(120))
     }
 

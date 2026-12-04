@@ -1,6 +1,12 @@
 package com.hfq.holdem
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.hfq.holdem.engine.Action
 import com.hfq.holdem.net.MpPhase
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.HoldemColors
@@ -32,6 +39,36 @@ class MainActivity : ComponentActivity() {
     private val mpVm: MultiplayerViewModel by viewModels()
     private val guestVm: GuestViewModel by viewModels()
 
+    /**
+     * 调试自动化钩子（仅 debug 包生效）：adb 无法注入点击的设备（如 HyperOS 拦截
+     * INJECT_EVENTS）上，用广播代替触屏操作驱动客人端出牌/发言/离开。
+     */
+    private val debugReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                "com.hfq.holdem.DEBUG_GUEST_ACT" -> {
+                    val action = when (intent.getStringExtra("act")) {
+                        "fold" -> Action.Fold
+                        "check" -> Action.Check
+                        "call" -> Action.Call
+                        "raise" -> Action.Raise(intent.getIntExtra("to", 0))
+                        else -> return
+                    }
+                    guestVm.act(action)
+                }
+                "com.hfq.holdem.DEBUG_GUEST_NEXT" -> guestVm.nextHand()
+                "com.hfq.holdem.DEBUG_GUEST_POKE" -> guestVm.pokeBot(intent.getIntExtra("seat", 1))
+                "com.hfq.holdem.DEBUG_GUEST_SPEAK" -> guestVm.speak(intent.getStringExtra("text").orEmpty())
+                "com.hfq.holdem.DEBUG_GUEST_LEAVE" -> guestVm.leave()
+                "com.hfq.holdem.DEBUG_HOST_SPEAK" -> vm.speak(intent.getStringExtra("text").orEmpty())
+            }
+        }
+    }
+
+    private val isDebug: Boolean by lazy {
+        (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -39,6 +76,27 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 三个 VM 立即创建：GuestViewModel/GameViewModel 都在 init 里把回调桥挂到 Mp 单例，
+        // 懒加载会让首条联机消息（welcome/start/state）在桥挂上之前到达而被丢弃。
+        guestVm.ensureBridge()
+        vm.registerAsHostBridge()
+        val autoJoin = intent?.getBooleanExtra("debug_auto_join", false) == true
+        if (isDebug) {
+            val filter = IntentFilter().apply {
+                addAction("com.hfq.holdem.DEBUG_GUEST_ACT")
+                addAction("com.hfq.holdem.DEBUG_GUEST_NEXT")
+                addAction("com.hfq.holdem.DEBUG_GUEST_POKE")
+                addAction("com.hfq.holdem.DEBUG_GUEST_SPEAK")
+                addAction("com.hfq.holdem.DEBUG_GUEST_LEAVE")
+                addAction("com.hfq.holdem.DEBUG_HOST_SPEAK")
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(debugReceiver, filter)
+            }
+        }
         setContent {
             HoldemTheme {
                 Surface(
@@ -51,6 +109,13 @@ class MainActivity : ComponentActivity() {
                     // 房主桥尽早挂上（幂等）：任何时候房主点「开始牌局」，引擎都能点火。
                     LaunchedEffect(Unit) {
                         vm.registerAsHostBridge()
+                    }
+                    // 调试自动加入：扫描并加入第一个可用房间，全程免点击。
+                    LaunchedEffect(Unit) {
+                        if (isDebug && autoJoin) {
+                            showMpHome = true
+                            mpVm.debugAutoJoin()
+                        }
                     }
                     LaunchedEffect(mpPhase) {
                         if (mpPhase != MpPhase.LOBBY) showMpHome = false
@@ -125,5 +190,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         vm.persistNow()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isDebug) runCatching { unregisterReceiver(debugReceiver) }
     }
 }

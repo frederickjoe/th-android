@@ -653,17 +653,16 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
     }
 
-    /** 真人在可以互动时发言，加入牌桌发言列表。 */
+    /**
+     * 真人发言（聊天）：任何时候都可以说，不用等轮到自己行动。
+     * 联机时即使没开垃圾话也能发言（相当于聊天）；单机仍跟随垃圾话开关。
+     */
     fun speak(text: String) {
         if (rewinding) return
-        if (!ui.trashTalkEnabled) return
         val e = engine ?: return
+        if (!ui.multiplayer && !ui.trashTalkEnabled) return
         val content = text.trim().replace('\n', ' ')
         if (content.isEmpty()) return
-        if (!canInteract()) {
-            showSpeechError("轮到你行动或本手结束时才能发言")
-            return
-        }
         speechError = null
         addSpeech(e.human, content.take(120), isHuman = true)
         refresh()
@@ -774,16 +773,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         speechList.addLast(speech)
         if (mpMode) {
             // 联机：房主本地产生的发言也要广播给客人；pokeSeat 决定气泡显示在谁的屏幕上。
+            // 人类发言的气泡对所有人生效，这里固定 -1，避免覆盖正在进行中的 poke 回执。
             Mp.get(getApplication()).broadcastSpeech(
                 seat = speech.seat,
                 name = speech.name,
                 avatar = speech.avatar,
                 text = speech.text,
                 isHuman = isHuman,
-                pokeSeat = pendingPokeRequester,
+                pokeSeat = if (isHuman) -1 else pendingPokeRequester,
             )
-            pendingPokeRequester = -1
+            if (!isHuman) pendingPokeRequester = -1
         }
+        // 人类发言：在说话人头像旁弹气泡（本机+所有客人都弹）。
+        if (isHuman) showBubble(speech)
         // 界面保留全部吐槽，不在这里截断；提示词窗口由 TalkPromptWindow 单独限制。
         talkTimeline.addLast(
             TalkEvent(

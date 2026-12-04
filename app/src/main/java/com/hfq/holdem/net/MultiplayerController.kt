@@ -256,6 +256,7 @@ class MultiplayerController(private val appContext: Context) {
         when (Protocol.typeOf(msg)) {
             Protocol.TYPE_ACTION -> {
                 if (_phase.value != MpPhase.HOST_GAME) return
+                Log.d("HoldemMp", "host recv action from seat=$seat: ${msg.optString("type")}")
                 val action = when (msg.optString("type")) {
                     "fold" -> Action.Fold
                     "check" -> Action.Check
@@ -363,6 +364,28 @@ class MultiplayerController(private val appContext: Context) {
         wifi?.connectTo(deviceAddress)
     }
 
+    /**
+     * 调试钩子：自动搜索并加入第一个可用房间/设备。
+     * 用于 adb 无法注入点击的设备（HyperOS 拦截 INJECT_EVENTS）做无人值守联机测试。
+     */
+    fun debugAutoJoin() {
+        scope.launch {
+            startDiscovery()
+            val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
+            while (android.os.SystemClock.elapsedRealtime() < deadline && !joining) {
+                val addr = _rooms.value.firstOrNull()?.deviceAddress
+                    ?: _peers.value.firstOrNull()?.deviceAddress
+                if (addr != null) {
+                    Log.d("HoldemMp", "debugAutoJoin -> $addr")
+                    joinRoom(addr)
+                    return@launch
+                }
+                kotlinx.coroutines.delay(1200)
+            }
+            if (!joining) Log.e("HoldemMp", "debugAutoJoin 超时：未发现任何对端")
+        }
+    }
+
     /** 已在扫描时续一轮发现，让新房间尽快出现、过期房间清掉。 */
     fun refreshRooms() {
         val w = wifi ?: return
@@ -411,9 +434,19 @@ class MultiplayerController(private val appContext: Context) {
                 joining = false
                 _phase.value = MpPhase.GUEST_WAITING
                 _mySeat.value = msg.optInt("seat", -1)
-                bridge?.onWelcome(_mySeat.value, msg.optJSONObject("room") ?: JSONObject())
+                val room = msg.optJSONObject("room") ?: JSONObject()
+                // 等待室展示不依赖 GuestViewModel：bridge 可能还没创建（懒加载 VM）。
+                _roomName.value = room.optString("name")
+                _seatList.value = newSeatUiList(room.optJSONArray("players") ?: JSONArray())
+                bridge?.onWelcome(_mySeat.value, room)
             }
-            Protocol.TYPE_ROOM -> bridge?.onRoomUpdate(msg.optJSONArray("players") ?: JSONArray())
+            Protocol.TYPE_ROOM -> {
+                val players = msg.optJSONArray("players") ?: JSONArray()
+                if (_phase.value == MpPhase.GUEST_WAITING) {
+                    _seatList.value = newSeatUiList(players)
+                }
+                bridge?.onRoomUpdate(players)
+            }
             Protocol.TYPE_START -> {
                 val seat = msg.optInt("seat", _mySeat.value)
                 _mySeat.value = seat
@@ -461,7 +494,7 @@ class MultiplayerController(private val appContext: Context) {
                 Protocol.roomPlayer(waitingGuests.size + 1 + i, "机器人", "🤖", isHost = false, isBot = true),
             )
         }
-        return JSONObject().put("players", players)
+        return JSONObject().put("name", _roomName.value).put("players", players)
     }
 
     private fun updateSeatList() {

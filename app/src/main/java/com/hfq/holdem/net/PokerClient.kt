@@ -1,7 +1,9 @@
 package com.hfq.holdem.net
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -29,6 +31,9 @@ class PokerClient(
     private var writer: BufferedWriter? = null
     private val closed = AtomicBoolean(false)
 
+    /** 待发送消息队列：socket 写入只能在后台线程做（主线程写会抛 NetworkOnMainThreadException）。 */
+    private val outgoing = Channel<String>(Channel.UNLIMITED)
+
     fun connect(address: InetAddress, name: String, avatar: String) {
         scope.launch(Dispatchers.IO) {
             try {
@@ -38,6 +43,7 @@ class PokerClient(
                 socket = sock
                 val w = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
                 writer = w
+                startWriterLoop()
                 // 第一条消息必须是 join，否则服务端会在超时后掐线。
                 if (!send(Protocol.join(name, avatar))) return@launch
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
@@ -55,19 +61,37 @@ class PokerClient(
         }
     }
 
+    /**
+     * 排队发送（任意线程可调用，按入队顺序写出）。
+     * 返回 false 仅表示连接已关闭；写入失败由读循环统一走 onDisconnected 清理。
+     */
     fun send(message: String): Boolean {
-        val w = writer ?: return false
-        return runCatching {
-            synchronized(w) {
-                w.write(message)
-                w.flush()
+        if (closed.get()) return false
+        return outgoing.trySend(message).isSuccess
+    }
+
+    /** 单写协程：按序消费队列，写失败即退出（读循环会随后发现断连）。 */
+    private fun startWriterLoop() {
+        scope.launch(Dispatchers.IO) {
+            for (msg in outgoing) {
+                val w = writer ?: break
+                val ok = runCatching {
+                    synchronized(w) {
+                        w.write(msg)
+                        w.flush()
+                    }
+                }.isSuccess
+                if (!ok) {
+                    Log.w("HoldemMp", "client write failed, dropping connection")
+                    break
+                }
             }
-            true
-        }.getOrDefault(false)
+        }
     }
 
     fun close() {
         closed.set(true)
+        outgoing.close()
         runCatching { socket?.close() }
         socket = null
         writer = null
