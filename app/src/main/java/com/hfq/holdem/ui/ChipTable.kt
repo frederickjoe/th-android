@@ -563,7 +563,8 @@ private fun DrawScope.drawFaceChip(
             style = TextStyle(
                 fontFamily = DisplaySerif,
                 fontWeight = FontWeight.Bold,
-                fontSize = (d * 0.40f).toSp(),
+                // 三位数（100/500）收一点字号，避免数字压到外圈花边。
+                fontSize = (d * if (chip.denom >= 100) 0.32f else 0.40f).toSp(),
                 color = Color(0xFF1A1A1A),
             ),
         )
