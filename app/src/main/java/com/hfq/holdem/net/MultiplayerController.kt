@@ -294,7 +294,14 @@ class MultiplayerController(private val appContext: Context) {
 
     /** 房主点「开始牌局」：锁定房间，把配置分发给所有客人，然后本机开局。 */
     fun hostStartGame(trashTalkEnabled: Boolean) {
-        if (_phase.value != MpPhase.HOST_WAITING) return
+        if (_phase.value != MpPhase.HOST_WAITING || roomLocked) return
+        // 房主端的引擎由 GameViewModel 驱动。离开过房间后这个桥一直有效，
+        // 不能再被 teardown 清空，否则第二次创建房间开局会卡在空牌桌。
+        val bridge = hostBridge
+        if (bridge == null) {
+            showError("联机组件未就绪，请返回大厅重新进入")
+            return
+        }
         val humans = synchronized(waitingGuests) { waitingGuests.toList() }
         if (humans.size + roomBots < 2) {
             showError("至少需要 2 名玩家（人类 + 机器人）才能开局")
@@ -342,10 +349,11 @@ class MultiplayerController(private val appContext: Context) {
                 )
             }
             scope.launch(Dispatchers.Main) {
-                hostBridge?.startMpGame(config, humans)
+                // 先把房主端引擎点亮，再切到牌桌，避免等待室和牌桌之间闪一帧空桌。
+                bridge.startMpGame(config, humans)
+                _phase.value = MpPhase.HOST_GAME
             }
         }
-        _phase.value = MpPhase.HOST_GAME
     }
 
     // ---------- 客人：搜索并加入 ----------
@@ -638,7 +646,8 @@ class MultiplayerController(private val appContext: Context) {
         roomLocked = false
         waitingGuests.clear()
         nextGuestSeat = 1
-        hostBridge = null
+        // 不要清空 hostBridge：房主端 GameViewModel 与 Activity 同生命周期，
+        // 清空后同一进程里再创建房间，开局会找不到引擎，卡在 0 人的空牌桌。
     }
 
     fun shutdown() {
