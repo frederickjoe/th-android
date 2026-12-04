@@ -51,6 +51,9 @@ import kotlin.random.Random
 private const val CHIP_SPOT_COUNT = 8
 private const val CHIP_SPOT_ANGLE_RAD = 0.30f
 
+/** 座位前筹码堆的缩放：底池和飞行中的正面筹码保持原尺寸。 */
+private const val SIDE_CHIP_SCALE = 0.72f
+
 /** 座位筹码堆的锚点（px）和底池筹码区（px），由牌桌布局计算后传进来。 */
 internal data class ChipLayout(
     val seatAnchors: Map<Int, Offset>,
@@ -448,8 +451,10 @@ internal class ChipTableState {
         pile.forEachIndexed { index, chip ->
             val column = index / 8
             val row = index % 8
+            // 锚点是整摞的底边：最下面一枚筹码的底边正好落在锚点上。
+            val halfHeight = chip.sizePx * SIDE_CHIP_SCALE * 0.30f / 2f
             chip.x = anchor.x + column * columnWidth + jitterX(chip.id)
-            chip.y = anchor.y - row * stepY + jitterY(chip.id)
+            chip.y = anchor.y - row * stepY - halfHeight + jitterY(chip.id)
         }
     }
 
@@ -574,7 +579,7 @@ private fun DrawScope.drawFaceChip(
 
 private fun DrawScope.drawSideChip(chip: Chip) {
     // 座位前的筹码堆整体缩小：底池和飞行中的正面筹码保持原尺寸。
-    val w = chip.sizePx * 0.72f
+    val w = chip.sizePx * SIDE_CHIP_SCALE
     val h = w * 0.30f
     val left = chip.x - w / 2f
     val top = chip.y - h / 2f

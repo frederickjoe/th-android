@@ -983,7 +983,6 @@ private fun TableArea(
             val cardGap = with(density) { 2.dp.toPx() }
             val topPad = with(density) { 2.dp.toPx() }
             val overlap = with(density) { 1.dp.toPx() }
-            val stackBelow = with(density) { 7.dp.toPx() }
             val anchors = ui.players.associate { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
                 val px = cxPx + rxPx * cos(angle).toFloat()
@@ -999,18 +998,19 @@ private fun TableArea(
                 val drop = if (player.isHuman) humanDropPx else 0f
                 val nudge = if (sin(angle) < -0.8) topNudgePx else 0f
                 val seatTop = py - h / 2f + shiftPx + drop + nudge
-                val avatarCy = seatTop + topPad + av / 2f
+                val rowH = maxOf(av, cw * 1.4f)
+            val avatarCy = seatTop + topPad + rowH / 2f
                 val avatarOnRight = cos(angle) > 0.05
                 val avatarCx = if (avatarOnRight) {
                     px + w / 2f - rowLeft - av / 2f
                 } else {
                     px - w / 2f + rowLeft + av / 2f
                 }
-                // 筹码堆的锚点是整摞的底部中心：贴在头像外侧，向内压住一点点。
+                // 筹码堆的锚点是整摞的底边中心：底边和头像底边对齐，贴在头像外侧并压住一点点。
                 val dirX = if (avatarOnRight) 1f else -1f
                 player.seat to Offset(
                     x = avatarCx + dirX * (av / 2f - overlap),
-                    y = avatarCy + stackBelow,
+                    y = avatarCy + av / 2f,
                 )
             }
             val halfWidth = with(density) { 84.dp.toPx() }
