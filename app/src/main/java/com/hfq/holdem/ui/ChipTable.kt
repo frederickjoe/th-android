@@ -1,0 +1,679 @@
+package com.hfq.holdem.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.hfq.holdem.engine.ChipAllocator
+import com.hfq.holdem.engine.ChipDenominations
+import kotlinx.coroutines.flow.first
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * 牌桌上的筹码实体层。
+ *
+ * 和网页版同一套模型：每一枚筹码都是一个持久实体（面额、坐标、正/侧视图），
+ * 底池筹码只通过「下注飞行」累积，结算时同一批实体逐枚飞向赢家，
+ * 不会按底池金额重新生成。这样下注、找零、退款、摊牌全程都是同一堆钱在动。
+ */
+
+/** 筹码边缘花纹：8 块色斑，每块 0.30 弧度，沿圆周均分。 */
+private const val CHIP_SPOT_COUNT = 8
+private const val CHIP_SPOT_ANGLE_RAD = 0.30f
+
+/** 座位筹码堆的锚点（px）和底池筹码区（px），由牌桌布局计算后传进来。 */
+internal data class ChipLayout(
+    val seatAnchors: Map<Int, Offset>,
+    val potZone: Rect,
+)
+
+/** 筹码面额配色：5 深灰、10 黑、20 蓝、50 绿、100 红、500 黄。 */
+private fun chipColor(value: Int): Color = when (value) {
+    500 -> Color(0xFFE1B12C)
+    100 -> Color(0xFFC0392B)
+    50 -> Color(0xFF2E9E5B)
+    20 -> Color(0xFF2E6FD9)
+    10 -> Color(0xFF222222)
+    else -> Color(0xFF4A4A4A)
+}
+
+/** 按比例向白色混合（提亮），正面和侧面的花纹共用。 */
+private fun lightenChip(base: Color, fraction: Float): Color = Color(
+    red = base.red + (1f - base.red) * fraction,
+    green = base.green + (1f - base.green) * fraction,
+    blue = base.blue + (1f - base.blue) * fraction,
+)
+
+/** 面额越大筹码越大，和网页版的比例一致。 */
+private fun faceSizeDp(denom: Int): Dp = when {
+    denom >= 500 -> 23.dp
+    denom >= 100 -> 22.dp
+    denom >= 50 -> 21.dp
+    denom >= 20 -> 20.dp
+    denom >= 10 -> 19.dp
+    else -> 18.dp
+}
+
+private class Chip(
+    val id: Long,
+    val denom: Int,
+    val sizePx: Float,
+    var x: Float,
+    var y: Float,
+    var side: Boolean,
+    val phaseRad: Float,
+)
+
+private class Flight(
+    val chip: Chip,
+    val startNanos: Long,
+    val delayNanos: Long,
+    val durationNanos: Long,
+    val fromX: Float,
+    val fromY: Float,
+    val toX: Float,
+    val toY: Float,
+    val arc: Float,
+    val onDone: (Chip) -> Unit,
+)
+
+internal class ChipTableState {
+    private var seq = 0L
+    private val pot = mutableListOf<Chip>()
+    private val flying = mutableListOf<Chip>()
+    private val piles = LinkedHashMap<Int, MutableList<Chip>>()
+    private val anims = mutableListOf<Flight>()
+    private var lastFlightId = 0L
+    private var hand = Int.MIN_VALUE
+    private var winFlying = false
+
+    /** 还在空中的筹码数：不为 0 时不做座位堆对账，避免把飞行中的钱算重。 */
+    var pending by mutableIntStateOf(0)
+        private set
+
+    /** 是否有飞行中的筹码，驱动逐帧动画循环。 */
+    var active by mutableStateOf(false)
+        private set
+
+    /** 重绘信号：飞行期间逐帧自增，只触发重绘不触发重组。 */
+    var tick by mutableIntStateOf(0)
+        private set
+
+    fun startHand(ui: GameUi, layout: ChipLayout, density: Density) {
+        if (ui.handNumber == hand) return
+        hand = ui.handNumber
+        pot.clear()
+        flying.clear()
+        anims.clear()
+        pending = 0
+        active = false
+        winFlying = false
+        // 座位筹码跨手保留：重建为「下注前」的整摞，盲注/下注再从堆里飞出去。
+        val seats = ui.players.map { it.seat }.toSet()
+        piles.keys.retainAll(seats)
+        ui.players.forEach { player ->
+            buildPile(player.seat, stackBeforeBets(player), layout, density)
+        }
+        tick++
+    }
+
+    fun consume(flights: List<ChipFlight>, ui: GameUi, layout: ChipLayout, density: Density) {
+        if (flights.isEmpty()) return
+        val fresh = flights.filter { it.id > lastFlightId }.sortedBy { it.id }
+        if (fresh.isEmpty()) return
+        lastFlightId = fresh.maxOf { it.id }
+        fresh.forEach { flight ->
+            when (flight.kind) {
+                ChipFlightKind.BET -> startBet(flight, ui, layout, density)
+                ChipFlightKind.REFUND -> startRefund(flight, layout, density)
+                ChipFlightKind.WIN -> startWin(flight, ui, layout, density)
+            }
+        }
+    }
+
+    /** 飞行全部落定后，把座位堆对齐到玩家当前筹码；恢复存档/时光机回退时重建底池。 */
+    fun reconcile(ui: GameUi, layout: ChipLayout, density: Density) {
+        if (pending > 0 || winFlying) return
+        val seats = ui.players.map { it.seat }.toSet()
+        piles.keys.retainAll(seats)
+        ui.players.forEach { player ->
+            val pile = piles[player.seat]
+            if (pile == null || pile.sumOf { it.denom } != player.chips) {
+                buildPile(player.seat, player.chips, layout, density)
+            } else {
+                layoutPile(player.seat, layout, density)
+            }
+        }
+        // 恢复存档 / 时光机回退后，桌面上的筹码实体可能和引擎对不上：
+        // 以引擎的底池金额为准重建，按真实入池顺序补齐，不重新组合。
+        val potSum = pot.sumOf { it.denom }
+        when {
+            ui.pot > 0 && potSum != ui.pot -> {
+                val stack = ui.potChipStack.ifEmpty {
+                    ChipDenominations.decompose(ui.pot).flatMap { (denom, count) ->
+                        List(count) { denom }
+                    }
+                }
+                seedPot(stack, layout, density)
+            }
+            ui.pot == 0 && pot.isNotEmpty() -> pot.clear()
+        }
+        tick++
+    }
+
+    fun step(nowNanos: Long) {
+        if (anims.isEmpty()) {
+            active = false
+            return
+        }
+        val done = mutableListOf<Flight>()
+        for (flight in anims) {
+            val elapsed = nowNanos - flight.startNanos - flight.delayNanos
+            if (elapsed < 0) continue
+            val t = (elapsed.toDouble() / flight.durationNanos).coerceIn(0.0, 1.0)
+            // 平滑起步、平滑落点，中间略快，接近网页版两段缓动的观感。
+            val e = t * t * (3.0 - 2.0 * t)
+            flight.chip.x = (flight.fromX + (flight.toX - flight.fromX) * e).toFloat()
+            flight.chip.y = (flight.fromY + (flight.toY - flight.fromY) * e -
+                sin(e * PI) * flight.arc).toFloat()
+            if (t >= 1.0) done += flight
+        }
+        if (done.isNotEmpty()) {
+            anims.removeAll(done)
+            done.forEach { flight ->
+                flight.chip.x = flight.toX
+                flight.chip.y = flight.toY
+                flight.onDone(flight.chip)
+            }
+        }
+        tick++
+        if (anims.isEmpty()) active = false
+    }
+
+    fun draw(scope: DrawScope, measurer: TextMeasurer, cache: MutableMap<Long, TextLayoutResult>) {
+        // 在绘制阶段读取 tick：飞行期间只触发重绘，不逐帧重组整个牌桌。
+        if (tick < 0) return
+        piles.values.forEach { pile -> pile.forEach { scope.drawSideChip(it) } }
+        pot.forEach { scope.drawFaceChip(it, measurer, cache) }
+        flying.forEach { scope.drawFaceChip(it, measurer, cache) }
+    }
+
+    private fun startBet(flight: ChipFlight, ui: GameUi, layout: ChipLayout, density: Density) {
+        val amount = flight.amount
+        if (amount <= 0) return
+        val pile = piles.getOrPut(flight.seat) { mutableListOf() }
+        if (pile.isEmpty()) {
+            val player = ui.players.firstOrNull { it.seat == flight.seat } ?: return
+            buildPile(flight.seat, stackBeforeBets(player), layout, density)
+        }
+        val taken = takeChips(flight.seat, pile, amount, layout, density)
+        if (taken.isEmpty()) return
+        val now = System.nanoTime()
+        val stagger = ChipFlightTiming.betStaggerMs(taken.size)
+        taken.forEachIndexed { index, chip ->
+            chip.side = false
+            flying += chip
+            val land = potLanding(chip.id, layout.potZone)
+            val arc = arcHeight(hypot(land.x - chip.x, land.y - chip.y), density) * arcSign(chip.id)
+            anims += Flight(
+                chip = chip,
+                startNanos = now,
+                delayNanos = index * stagger * 1_000_000L,
+                durationNanos = ChipFlightTiming.BET_FLY_MS * 1_000_000L,
+                fromX = chip.x,
+                fromY = chip.y,
+                toX = land.x,
+                toY = land.y,
+                arc = arc,
+            ) { done ->
+                flying.remove(done)
+                pot += done
+                finishFlight()
+            }
+            pending++
+        }
+        active = true
+    }
+
+    private fun startRefund(flight: ChipFlight, layout: ChipLayout, density: Density) {
+        val amount = flight.amount
+        if (amount <= 0) return
+        val anchor = layout.seatAnchors[flight.seat] ?: return
+        val pile = piles.getOrPut(flight.seat) { mutableListOf() }
+        val indices = ChipAllocator.takeIndices(pot.map { it.denom }, amount)
+        if (indices.isEmpty()) return
+        val indexSet = indices.toSet()
+        val taken = indices.map { pot[it] }
+        val left = pot.filterIndexed { index, _ -> index !in indexSet }
+        pot.clear()
+        pot += left
+        val now = System.nanoTime()
+        val stagger = ChipFlightTiming.betStaggerMs(taken.size)
+        taken.forEachIndexed { index, chip ->
+            chip.side = false
+            flying += chip
+            val land = scatterAround(chip.id, anchor, 26f * density.density, 11f * density.density)
+            val arc = arcHeight(hypot(land.x - chip.x, land.y - chip.y), density) * arcSign(chip.id)
+            anims += Flight(
+                chip = chip,
+                startNanos = now,
+                delayNanos = index * stagger * 1_000_000L,
+                durationNanos = ChipFlightTiming.BET_FLY_MS * 1_000_000L,
+                fromX = chip.x,
+                fromY = chip.y,
+                toX = land.x,
+                toY = land.y,
+                arc = arc,
+            ) { done ->
+                flying.remove(done)
+                done.side = true
+                pile += done
+                layoutPile(flight.seat, layout, density)
+                finishFlight()
+            }
+            pending++
+        }
+        active = true
+    }
+
+    private fun startWin(flight: ChipFlight, ui: GameUi, layout: ChipLayout, density: Density) {
+        if (winFlying) return
+        if (flight.winShares.isEmpty()) return
+        if (pot.isEmpty() && flight.potStack.isNotEmpty()) {
+            seedPot(flight.potStack, layout, density)
+        }
+        if (pot.isEmpty()) return
+        winFlying = true
+        val chips = pot.toList()
+        pot.clear()
+        val groups = ChipAllocator.allocateIndices(chips.map { it.denom }, flight.winShares)
+        val now = System.nanoTime()
+        val total = groups.values.sumOf { it.size }
+        val stagger = ChipFlightTiming.winStaggerMs(total)
+        var groupIndex = 0
+        groups.forEach { (seat, indices) ->
+            val anchor = layout.seatAnchors[seat]
+            if (anchor == null) {
+                // 座位已经不在桌上：筹码直接留在底池，避免凭空消失。
+                indices.forEach { pot += chips[it] }
+                return@forEach
+            }
+            val pile = piles.getOrPut(seat) { mutableListOf() }
+            val groupDelay = ChipFlightTiming.WIN_LEAD_MS +
+                groupIndex * ChipFlightTiming.WIN_GROUP_MS
+            indices.forEachIndexed { index, chipIndex ->
+                val chip = chips[chipIndex]
+                flying += chip
+                val land = scatterAround(
+                    chip.id,
+                    anchor,
+                    26f * density.density,
+                    11f * density.density,
+                )
+                val arc = arcHeight(hypot(land.x - chip.x, land.y - chip.y), density) *
+                    arcSign(chip.id)
+                anims += Flight(
+                    chip = chip,
+                    startNanos = now,
+                    delayNanos = (groupDelay + index * stagger) * 1_000_000L,
+                    durationNanos = ChipFlightTiming.WIN_FLY_MS * 1_000_000L,
+                    fromX = chip.x,
+                    fromY = chip.y,
+                    toX = land.x,
+                    toY = land.y,
+                    arc = arc,
+                ) { done ->
+                    flying.remove(done)
+                    done.side = true
+                    pile += done
+                    layoutPile(seat, layout, density)
+                    finishFlight()
+                }
+                pending++
+            }
+            groupIndex++
+        }
+        active = true
+    }
+
+    private fun finishFlight() {
+        pending = (pending - 1).coerceAtLeast(0)
+        if (pending == 0) winFlying = false
+    }
+
+    private fun seedPot(stack: List<Int>, layout: ChipLayout, density: Density) {
+        pot.clear()
+        stack.forEach { denom ->
+            val chip = newChip(denom, 0f, 0f, side = false, density)
+            val land = potLanding(chip.id, layout.potZone)
+            chip.x = land.x
+            chip.y = land.y
+            pot += chip
+        }
+        tick++
+    }
+
+    private fun buildPile(seat: Int, stack: Int, layout: ChipLayout, density: Density) {
+        val list = mutableListOf<Chip>()
+        ChipDenominations.decompose(stack.coerceAtLeast(0)).forEach { (denom, count) ->
+            repeat(count) {
+                list += newChip(denom, 0f, 0f, side = true, density)
+            }
+        }
+        piles[seat] = list
+        layoutPile(seat, layout, density)
+    }
+
+    /**
+     * 从座位堆里取 [amount]：优先精确面额；凑不出来时把超额筹码就地兑换成
+     * 「下注额 + 找零」，飞进底池的永远恰好等于下注额。
+     */
+    private fun takeChips(
+        seat: Int,
+        pile: MutableList<Chip>,
+        amount: Int,
+        layout: ChipLayout,
+        density: Density,
+    ): List<Chip> {
+        val indices = ChipAllocator.takeIndices(pile.map { it.denom }, amount)
+        if (indices.isEmpty()) return emptyList()
+        val indexSet = indices.toSet()
+        val taken = indices.map { pile[it] }
+        val takenSum = taken.sumOf { it.denom }
+        val left = pile.filterIndexed { index, _ -> index !in indexSet }
+        pile.clear()
+        pile += left
+        if (takenSum == amount) {
+            taken.forEach { it.side = false }
+            layoutPile(seat, layout, density)
+            return taken
+        }
+        // 找零：放回座位堆（侧视图），然后按下注额精确生成飞出去的筹码。
+        ChipDenominations.decompose((takenSum - amount).coerceAtLeast(0)).forEach { (denom, count) ->
+            repeat(count) {
+                pile += newChip(denom, 0f, 0f, side = true, density)
+            }
+        }
+        layoutPile(seat, layout, density)
+        val anchor = layout.seatAnchors[seat] ?: Offset.Zero
+        val flyingChips = mutableListOf<Chip>()
+        ChipDenominations.decompose(amount).forEach { (denom, count) ->
+            repeat(count) {
+                val chip = newChip(denom, 0f, 0f, side = false, density)
+                val point = scatterAround(chip.id, anchor, 20f * density.density, 8f * density.density)
+                chip.x = point.x
+                chip.y = point.y
+                flyingChips += chip
+            }
+        }
+        return flyingChips
+    }
+
+    private fun layoutPile(seat: Int, layout: ChipLayout, density: Density) {
+        val pile = piles[seat] ?: return
+        val anchor = layout.seatAnchors[seat] ?: return
+        pile.sortWith(compareByDescending<Chip> { it.denom }.thenBy { it.id })
+        val stepY = with(density) { 3.3.dp.toPx() }
+        val columnWidth = with(density) { 12.dp.toPx() }
+        pile.forEachIndexed { index, chip ->
+            val column = index / 8
+            val row = index % 8
+            chip.x = anchor.x + column * columnWidth + jitterX(chip.id)
+            chip.y = anchor.y - row * stepY + jitterY(chip.id)
+        }
+    }
+
+    private fun newChip(denom: Int, x: Float, y: Float, side: Boolean, density: Density): Chip {
+        val size = with(density) { faceSizeDp(denom).toPx() }
+        return Chip(
+            id = ++seq,
+            denom = denom,
+            sizePx = size,
+            x = x,
+            y = y,
+            side = side,
+            phaseRad = Random.nextFloat() * (2f * PI.toFloat() / CHIP_SPOT_COUNT),
+        )
+    }
+}
+
+@Composable
+internal fun ChipTableLayer(
+    ui: GameUi,
+    layout: ChipLayout,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val state = remember { ChipTableState() }
+    val measurer = rememberTextMeasurer()
+    val textCache = remember { mutableMapOf<Long, TextLayoutResult>() }
+    val latestUi by rememberUpdatedState(ui)
+    val latestLayout by rememberUpdatedState(layout)
+
+    LaunchedEffect(ui.handNumber) {
+        state.startHand(ui, latestLayout, density)
+    }
+    LaunchedEffect(ui.chipFlights) {
+        state.consume(ui.chipFlights, latestUi, latestLayout, density)
+    }
+    LaunchedEffect(ui, state.pending) {
+        if (state.pending == 0) state.reconcile(latestUi, latestLayout, density)
+    }
+    ChipFrameLoop(state)
+
+    Canvas(modifier) {
+        state.draw(this, measurer, textCache)
+    }
+}
+
+@Composable
+private fun ChipFrameLoop(state: ChipTableState) {
+    LaunchedEffect(state) {
+        while (true) {
+            snapshotFlow { state.active }.first { it }
+            while (state.active) {
+                withFrameNanos { now -> state.step(now) }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawFaceChip(
+    chip: Chip,
+    measurer: TextMeasurer,
+    cache: MutableMap<Long, TextLayoutResult>,
+) {
+    val d = chip.sizePx
+    val r = d / 2f
+    val center = Offset(chip.x, chip.y)
+    val base = chipColor(chip.denom)
+    val band = d * 0.17f
+    val spot = lightenChip(base, 0.55f)
+
+    drawCircle(color = base, radius = r, center = center)
+    // 边缘一圈花纹：8 块色斑沿圆周均布，每枚筹码有自己的转角。
+    val step = 360f / CHIP_SPOT_COUNT
+    val sweep = Math.toDegrees(CHIP_SPOT_ANGLE_RAD.toDouble()).toFloat()
+    val phaseDeg = Math.toDegrees(chip.phaseRad.toDouble()).toFloat()
+    for (index in 0 until CHIP_SPOT_COUNT) {
+        drawArc(
+            color = spot.copy(alpha = 0.78f),
+            startAngle = phaseDeg + index * step,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = Offset(center.x - r + band / 2f, center.y - r + band / 2f),
+            size = Size(d - band, d - band),
+            style = Stroke(width = band),
+        )
+    }
+    // 白芯放面额，外圈一道很淡的高光。
+    drawCircle(color = Color.White, radius = r * 0.62f, center = center)
+    drawCircle(
+        color = Color(0x22000000),
+        radius = r * 0.62f,
+        center = center,
+        style = Stroke(width = 0.6.dp.toPx()),
+    )
+    drawCircle(
+        color = Color(0x55FFFFFF),
+        radius = r - 0.5.dp.toPx(),
+        center = center,
+        style = Stroke(width = 1.dp.toPx()),
+    )
+
+    val key = chip.denom * 100_000L + d.toLong()
+    val text = cache.getOrPut(key) {
+        measurer.measure(
+            text = chip.denom.toString(),
+            style = TextStyle(
+                fontFamily = DisplaySerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = (d * 0.40f).toSp(),
+                color = Color(0xFF1A1A1A),
+            ),
+        )
+    }
+    drawText(
+        textLayoutResult = text,
+        topLeft = Offset(
+            center.x - text.size.width / 2f,
+            center.y - text.size.height / 2f,
+        ),
+    )
+}
+
+private fun DrawScope.drawSideChip(chip: Chip) {
+    // 座位前的筹码堆整体缩小：底池和飞行中的正面筹码保持原尺寸。
+    val w = chip.sizePx * 0.72f
+    val h = w * 0.30f
+    val left = chip.x - w / 2f
+    val top = chip.y - h / 2f
+    val base = chipColor(chip.denom)
+    val radius = CornerRadius(h / 2f)
+
+    drawRoundRect(
+        color = base,
+        topLeft = Offset(left, top),
+        size = Size(w, h),
+        cornerRadius = radius,
+    )
+    // 柱面：下半进入阴影，顶部受光。
+    drawRoundRect(
+        color = Color(0x4D000000),
+        topLeft = Offset(left, top + h * 0.45f),
+        size = Size(w, h * 0.55f),
+        cornerRadius = radius,
+    )
+    drawRoundRect(
+        color = Color(0x30FFFFFF),
+        topLeft = Offset(left, top),
+        size = Size(w, h * 0.34f),
+        cornerRadius = radius,
+    )
+    // 侧面花纹：圆周上的色块投影到侧视面，中间宽两边窄。
+    val spot = lightenChip(base, 0.55f)
+    val step = (2f * PI.toFloat() / CHIP_SPOT_COUNT)
+    for (index in 0 until CHIP_SPOT_COUNT) {
+        val theta = chip.phaseRad + index * step
+        val facing = sin(theta)
+        if (facing <= 0.05f) continue
+        val centerX = left + w / 2f + (w / 2f) * cos(theta)
+        // 投影到侧面后收窄一点，避免浅色条纹太宽、看起来像糖果棒。
+        val spotWidth = (w / 2f) * CHIP_SPOT_ANGLE_RAD * facing * 0.55f
+        drawRect(
+            color = spot.copy(alpha = 0.22f + 0.30f * facing),
+            topLeft = Offset(centerX - spotWidth / 2f, top),
+            size = Size(spotWidth.coerceAtLeast(0.6f), h),
+        )
+    }
+    // 深色滚边，区分每一片。
+    drawRoundRect(
+        color = Color(0xAA000000),
+        topLeft = Offset(left, top),
+        size = Size(w, h),
+        cornerRadius = radius,
+        style = Stroke(width = (h * 0.14f).coerceAtLeast(0.4.dp.toPx())),
+    )
+}
+
+/** 座位堆/飞行的落点：在目标点周围按筹码 id 稳定撒开，避免整把叠成一个点。 */
+private fun scatterAround(id: Long, anchor: Offset, jitterX: Float, jitterY: Float): Offset {
+    val a = pseudoRandom(id * 7 + 3)
+    val b = pseudoRandom(id * 13 + 5)
+    return Offset(
+        x = anchor.x + (a * 2f - 1f) * jitterX,
+        y = anchor.y + (b * 2f - 1f) * jitterY,
+    )
+}
+
+/** 底池落点：椭圆内近似均匀撒点，只由筹码 id 决定，重绘不会跳。 */
+private fun potLanding(id: Long, zone: Rect): Offset {
+    val radius = sqrt(pseudoRandom(id * 3 + 1))
+    val angle = pseudoRandom(id * 5 + 2) * (2f * PI.toFloat())
+    val rx = zone.width / 2f * 0.82f
+    val ry = zone.height / 2f * 0.80f
+    return Offset(
+        x = zone.center.x + rx * radius * cos(angle),
+        y = zone.center.y + ry * radius * sin(angle),
+    )
+}
+
+private fun pseudoRandom(seed: Long): Float {
+    var x = seed * 6364136223846793005L + 1442695040888963407L
+    x = x xor (x ushr 33)
+    x *= -49064778989728563L
+    x = x xor (x ushr 33)
+    return ((x ushr 40) and 0xFFFFFF).toFloat() / 0xFFFFFF.toFloat()
+}
+
+private fun arcHeight(length: Float, density: Density): Float {
+    val base = with(density) { 22.dp.toPx() }
+    val max = with(density) { 70.dp.toPx() }
+    return (base + length * 0.12f).coerceAtMost(max)
+}
+
+private fun arcSign(id: Long): Float = if (id and 1L == 0L) 1f else -1f
+
+private fun jitterX(id: Long): Float = (((id * 37) % 5) - 2).toFloat() * 0.9f
+
+private fun jitterY(id: Long): Float = (((id * 53) % 3) - 1).toFloat() * 0.6f
+
+/** 玩家在当前下注之前的整摞筹码：结算后筹码已含奖金，要减掉才能还原下注前的样子。 */
+private fun stackBeforeBets(player: PlayerUi): Int {
+    val before = if (player.winAmount > 0) {
+        player.chips - player.winAmount
+    } else {
+        player.chips + player.totalCommitted
+    }
+    return before.coerceAtLeast(0)
+}

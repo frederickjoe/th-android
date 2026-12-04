@@ -26,6 +26,7 @@ import com.hfq.holdem.net.Mp
 import com.hfq.holdem.net.MpHostBridge
 import com.hfq.holdem.net.RemoteHuman
 import com.hfq.holdem.ui.ChipFlight
+import com.hfq.holdem.ui.ChipFlightKind
 import com.hfq.holdem.ui.ChipFlightTiming
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.PlayerUi
@@ -228,15 +229,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private fun startHandInternal() {
         val e = engine ?: return
         val chipsBefore = e.players.map { it.chips }.toIntArray()
-        val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
-        val winsBefore = e.players.map { it.winAmount }.toIntArray()
         if (!e.startHand()) {
             evaluateEndState()
             refresh()
             return
         }
         chipFlights.clear()
-        recordChipFlights(e, committedBefore, winsBefore)
+        // 新手牌从 0 开始记投入：上手的 totalCommitted 不能拿来当基准，
+        // 否则盲注会被算成负数（退款），也不会从筹码堆里飞出去。
+        recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         chipsAtHandStart = chipsBefore
         lastRecordedHand = -1
         clearWinRate()
@@ -1066,28 +1067,50 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         actorSeat: Int? = null,
     ) {
         val planned = mutableListOf<ChipFlight>()
-        fun plan(fromSeat: Int, toSeat: Int, chips: Map<Int, Int>) {
-            if (chips.isNotEmpty()) {
-                planned += ChipFlight(++chipFlightId, fromSeat, toSeat, chips)
+        fun planBet(seat: Int, amount: Int) {
+            if (amount <= 0) return
+            planned += ChipFlight(
+                id = ++chipFlightId,
+                kind = ChipFlightKind.BET,
+                seat = seat,
+                amount = amount,
+                chipCount = ChipDenominations.decompose(amount).values.sum(),
+            )
+        }
+
+        // 超注退回：没被跟注的部分从底池飞回自己面前。
+        e.players.forEach { p ->
+            val refund = (committedBefore.getOrNull(p.seat) ?: 0) - p.totalCommitted
+            if (refund > 0) {
+                planned += ChipFlight(
+                    id = ++chipFlightId,
+                    kind = ChipFlightKind.REFUND,
+                    seat = p.seat,
+                    amount = refund,
+                    chipCount = ChipDenominations.decompose(refund).values.sum(),
+                )
             }
         }
 
         val winners = e.players.filter { p ->
             p.winAmount > (winsBefore.getOrNull(p.seat) ?: 0)
-        }.map { it.seat }
-
+        }
         if (winners.isNotEmpty()) {
-            // 结算：只飞底池里实际收到的筹码，从底池到每个赢家。
-            winners.forEach { seat -> plan(-1, seat, e.potChips.toMap()) }
+            // 结算：底池里那堆实体筹码按赢额分给赢家，不再重新生成。
+            planned += ChipFlight(
+                id = ++chipFlightId,
+                kind = ChipFlightKind.WIN,
+                chipCount = e.potChipStack.size,
+                potStack = e.potChipStack.toList(),
+                winShares = winners.associate { it.seat to it.winAmount },
+            )
         } else {
             e.players.forEach { p ->
                 // 下注动画只属于本次实际行动的人；开局盲注 actorSeat 为 null，
                 // 由投入差额自然筛出两个盲注位。
                 if (actorSeat == null || p.seat == actorSeat) {
                     val betDelta = p.totalCommitted - (committedBefore.getOrNull(p.seat) ?: 0)
-                    if (betDelta > 0) {
-                        plan(p.seat, -1, ChipDenominations.sample(betDelta))
-                    }
+                    planBet(p.seat, betDelta)
                 }
             }
         }
@@ -1103,14 +1126,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
      * 弃牌结束会在 applyAction 里直接记录，这里只处理还没有赢家动画的情况。
      */
     private fun recordWinFlightsIfNeeded(e: GameEngine) {
-        if (chipFlights.any { it.fromSeat < 0 }) return
+        if (chipFlights.any { it.kind == ChipFlightKind.WIN }) return
         val winners = e.players.filter { it.winAmount > 0 }
         if (winners.isEmpty() || e.potChips.isEmpty()) return
-        val chips = e.potChips.toMap()
         chipFlights.clear()
-        winners.forEach { p ->
-            chipFlights.addLast(ChipFlight(++chipFlightId, -1, p.seat, chips))
-        }
+        chipFlights.addLast(
+            ChipFlight(
+                id = ++chipFlightId,
+                kind = ChipFlightKind.WIN,
+                chipCount = e.potChipStack.size,
+                potStack = e.potChipStack.toList(),
+                winShares = winners.associate { it.seat to it.winAmount },
+            ),
+        )
         chipFlightsAt = SystemClock.elapsedRealtime()
     }
 
@@ -1121,9 +1149,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
      */
     private suspend fun awaitChipFlights() {
         if (chipFlights.isEmpty()) return
-        val isWin = chipFlights.any { it.fromSeat < 0 }
-        val maxChips = chipFlights.maxOf { it.chips.values.sum() }
-        val total = ChipFlightTiming.totalMs(isWin, maxChips)
+        val total = ChipFlightTiming.totalMs(chipFlights.toList())
         val remain = total - (SystemClock.elapsedRealtime() - chipFlightsAt)
         if (remain > 0) delay(remain)
     }
@@ -1220,6 +1246,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 winAmount = p.winAmount,
                 bestFive = p.bestFive?.toList() ?: emptyList(),
                 out = p.chips <= 0 && !p.inHand,
+                totalCommitted = p.totalCommitted,
             )
         }
 

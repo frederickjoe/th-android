@@ -16,6 +16,7 @@ import com.hfq.holdem.net.Mp
 import com.hfq.holdem.net.MpGuestBridge
 import com.hfq.holdem.net.MpSeats
 import com.hfq.holdem.ui.ChipFlight
+import com.hfq.holdem.ui.ChipFlightKind
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.PlayerUi
 import com.hfq.holdem.ui.Screen
@@ -120,10 +121,17 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         )
         val committedBefore = engine?.players?.map { it.totalCommitted }?.toIntArray()
         val winsBefore = engine?.players?.map { it.winAmount }?.toIntArray()
+        val prevHand = engine?.handNumber
         val e = (engine ?: GameEngine(config)).apply { restoreFrom(obj) }
         engine = e
         syncLog(e)
-        recordChipFlights(e, committedBefore, winsBefore)
+        // 新手牌从 0 开始记投入：上一手的 totalCommitted 不能当基准。
+        val newHand = prevHand != null && prevHand != e.handNumber
+        recordChipFlights(
+            e,
+            if (newHand) IntArray(e.players.size) else committedBefore,
+            if (newHand) IntArray(e.players.size) else winsBefore,
+        )
         refresh(e)
     }
 
@@ -284,27 +292,44 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         val cb = committedBefore ?: return
         val n = e.players.size
         val planned = mutableListOf<ChipFlight>()
+        // 超注退回：没被跟注的部分从底池飞回自己面前。
+        e.players.forEach { p ->
+            val refund = cb.getOrElse(p.seat) { 0 } - p.totalCommitted
+            if (refund > 0) {
+                planned += ChipFlight(
+                    id = ++chipFlightId,
+                    kind = ChipFlightKind.REFUND,
+                    seat = MpSeats.toLocal(p.seat, mySeat, n),
+                    amount = refund,
+                    chipCount = ChipDenominations.decompose(refund).values.sum(),
+                )
+            }
+        }
         val winners = e.players.filter { p ->
             winsBefore != null && p.winAmount > winsBefore.getOrElse(p.seat) { 0 }
         }
         if (winners.isNotEmpty()) {
-            val chips = e.potChips.toMap()
-            if (chips.isNotEmpty()) {
-                winners.forEach { p ->
-                    planned += ChipFlight(
-                        ++chipFlightId, -1, MpSeats.toLocal(p.seat, mySeat, n), chips,
-                    )
-                }
+            if (e.potChipStack.isNotEmpty()) {
+                planned += ChipFlight(
+                    id = ++chipFlightId,
+                    kind = ChipFlightKind.WIN,
+                    chipCount = e.potChipStack.size,
+                    potStack = e.potChipStack.toList(),
+                    winShares = winners.associate {
+                        MpSeats.toLocal(it.seat, mySeat, n) to it.winAmount
+                    },
+                )
             }
         } else {
             e.players.forEach { p ->
                 val betDelta = p.totalCommitted - cb.getOrElse(p.seat) { 0 }
                 if (betDelta > 0) {
                     planned += ChipFlight(
-                        ++chipFlightId,
-                        MpSeats.toLocal(p.seat, mySeat, n),
-                        -1,
-                        ChipDenominations.sample(betDelta),
+                        id = ++chipFlightId,
+                        kind = ChipFlightKind.BET,
+                        seat = MpSeats.toLocal(p.seat, mySeat, n),
+                        amount = betDelta,
+                        chipCount = ChipDenominations.decompose(betDelta).values.sum(),
                     )
                 }
             }
@@ -378,6 +403,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 winAmount = p.winAmount,
                 bestFive = p.bestFive?.toList() ?: emptyList(),
                 out = p.chips <= 0 && !p.inHand,
+                totalCommitted = p.totalCommitted,
             )
         }
 
