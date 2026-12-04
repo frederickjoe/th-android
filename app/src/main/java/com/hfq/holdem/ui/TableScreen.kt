@@ -798,9 +798,9 @@ private fun ChipFlightLayer(
                     to = to,
                     value = value,
                     color = color,
-                    // 筹码多时依次起飞，形成一条连续的钱流。
+                    // 筹码多时依次起飞，形成一条连续的钱流；枚数很多时自动压缩间隔。
                     delayMillis = if (isWin) {
-                        index * ChipFlightTiming.WIN_STAGGER_MS
+                        index * ChipFlightTiming.winStaggerMs(visuals.size)
                     } else {
                         index * ChipFlightTiming.BET_STAGGER_MS
                     },
@@ -829,12 +829,19 @@ private fun FlyingChip(
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (highlight) ChipFlightTiming.WIN_FLY_MS else ChipFlightTiming.BET_FLY_MS,
+            // 赢钱 = 展示段 + 飞行段，总时长明显放慢。
+            durationMillis = if (highlight) ChipFlightTiming.WIN_TOTAL_MS else ChipFlightTiming.BET_FLY_MS,
             // 赢钱筹码要等底池筹码堆先收掉再起飞。
             delayMillis = delayMillis + if (highlight) ChipFlightTiming.WIN_LEAD_MS else 0,
         ),
         label = "chipFly",
     )
+    // 展示段在总进度里的分界点（按时间占比）。
+    val showEnd = if (highlight) {
+        ChipFlightTiming.WIN_SHOW_MS.toFloat() / ChipFlightTiming.WIN_TOTAL_MS
+    } else {
+        1f
+    }
     val density = LocalDensity.current
     val sizePx = with(density) { chipSize.toPx() }
     // 每枚筹码的起飞点略微错开，避免整把筹码重叠成一个点。
@@ -845,21 +852,58 @@ private fun FlyingChip(
     val endX = to.x + jitterX * 0.5f
     val endY = to.y + jitterY * 0.5f
     val arcPx = with(density) { ((if (highlight) 30f else 20f) + index * 4f).dp.toPx() }
+    // 赢钱展示段：每枚从底池向自己的方向慢速散开，黄金角分布 + 距离错开，
+    // 一把筹码撒开的观感；展示结束停在原地，等飞入赢家。
+    val scatterX: Float
+    val scatterY: Float
+    if (highlight) {
+        val angle = Math.toRadians(index * 137.508 + 30.0)
+        val dist = with(density) { (22f + (index * 11) % 16).dp.toPx() }
+        scatterX = cos(angle).toFloat() * dist
+        scatterY = sin(angle).toFloat() * dist
+    } else {
+        scatterX = 0f
+        scatterY = 0f
+    }
     Box(
         Modifier
             // 进度只在 layer 阶段读取：动画期间只重绘这一层，不逐帧重组整个筹码。
             .graphicsLayer {
                 val p = progress
-                val x = startX + (endX - startX) * p
-                val y = startY + (endY - startY) * p - sin(p * Math.PI).toFloat() * arcPx
-                translationX = x - sizePx / 2f
-                translationY = y - sizePx / 2f
-                // 飞到后淡出，不停留在底池文字旁边。
                 alpha = when {
-                    p < 0.1f -> p / 0.1f
-                    p > 0.9f -> (1f - p) / 0.1f
+                    p < 0.08f -> p / 0.08f
+                    p > 0.92f -> (1f - p) / 0.08f
                     else -> 1f
                 }.coerceIn(0f, 1f)
+                if (!highlight) {
+                    // 下注：直线 + 弧顶，原有路径。
+                    val x = startX + (endX - startX) * p
+                    val y = startY + (endY - startY) * p - sin(p * Math.PI).toFloat() * arcPx
+                    translationX = x - sizePx / 2f
+                    translationY = y - sizePx / 2f
+                } else if (p <= showEnd) {
+                    // 展示段：慢速散开 + 微放大，在底池四周亮个相。
+                    val t = (p / showEnd).coerceIn(0f, 1f)
+                    val ease = 1f - (1f - t) * (1f - t) * (1f - t)
+                    translationX = (startX + scatterX * ease) - sizePx / 2f
+                    translationY = (startY + scatterY * ease) - sizePx / 2f
+                    val s = 1f + 0.14f * ease
+                    scaleX = s
+                    scaleY = s
+                } else {
+                    // 飞行段：从散开位置沿弧线汇入赢家，缩放收回。
+                    val t = ((p - showEnd) / (1f - showEnd)).coerceIn(0f, 1f)
+                    val ease = if (t < 0.5f) 2f * t * t else 1f - (2f - 2f * t) * (2f - 2f * t) / 2f
+                    val holdX = startX + scatterX
+                    val holdY = startY + scatterY
+                    val x = holdX + (endX - holdX) * ease
+                    val y = holdY + (endY - holdY) * ease - sin(ease * Math.PI).toFloat() * arcPx
+                    translationX = x - sizePx / 2f
+                    translationY = y - sizePx / 2f
+                    val s = 1.14f - 0.14f * ease
+                    scaleX = s
+                    scaleY = s
+                }
             }
             .size(chipSize),
         contentAlignment = Alignment.Center,

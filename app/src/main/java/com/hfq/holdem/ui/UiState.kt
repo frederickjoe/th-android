@@ -95,18 +95,34 @@ object ChipFlightTiming {
     const val BET_FLY_MS = 680
     /** 一批下注筹码依次起飞的间隔。 */
     const val BET_STAGGER_MS = 70
-    /** 单枚赢钱筹码的飞行时长。 */
-    const val WIN_FLY_MS = 900
     /** 一批赢钱筹码依次起飞的间隔。 */
-    const val WIN_STAGGER_MS = 24
+    const val WIN_STAGGER_MS = 40
     /** 赢钱筹码起飞前，等底池筹码堆先收掉的时间。 */
     const val WIN_LEAD_MS = 300
+    /** 赢钱展示段：从底池向四周慢速散开，把筹码亮给玩家看。 */
+    const val WIN_SHOW_MS = 520
+    /** 展示段结束后再沿弧线飞向赢家。 */
+    const val WIN_FLY_MS = 820
+    /** 单枚赢钱筹码的总时长。 */
+    const val WIN_TOTAL_MS = WIN_SHOW_MS + WIN_FLY_MS
+    /** 起飞间隔的展开上限：枚数特别多时压缩间隔，整批耗时可控。 */
+    const val WIN_MAX_SPREAD_MS = 600
+
+    /**
+     * 赢钱筹码依次起飞的间隔：小批固定 [WIN_STAGGER_MS]；
+     * 枚数很多时按 [WIN_MAX_SPREAD_MS] 压缩，整批不会拖成流水账。
+     */
+    fun winStaggerMs(chipCount: Int): Int {
+        val extra = (chipCount - 1).coerceAtLeast(0)
+        if (extra == 0) return 0
+        return minOf(WIN_STAGGER_MS, (WIN_MAX_SPREAD_MS + extra - 1) / extra)
+    }
 
     /** 一批飞行动画从开始到最后一枚淡出的总时长；[maxChipsPerFlight] 是单批最多的一批枚数。 */
     fun totalMs(isWin: Boolean, maxChipsPerFlight: Int): Long {
         val extra = (maxChipsPerFlight - 1).coerceAtLeast(0)
         return if (isWin) {
-            (WIN_LEAD_MS + extra * WIN_STAGGER_MS + WIN_FLY_MS).toLong()
+            (WIN_LEAD_MS + winStaggerMs(maxChipsPerFlight) * extra + WIN_TOTAL_MS).toLong()
         } else {
             (extra * BET_STAGGER_MS + BET_FLY_MS).toLong()
         }
