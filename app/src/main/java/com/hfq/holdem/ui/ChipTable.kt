@@ -163,6 +163,9 @@ internal class ChipTableState {
         if (flights.isEmpty()) return
         val fresh = flights.filter { it.id > lastFlightId }.sortedBy { it.id }
         if (fresh.isEmpty()) return
+        // 客人端快照可能把「最后几下注 + 结算」压在同一帧里到达。
+        // 结算/退款前先把还在空中的筹码立即落袋，保证按完整底池分钱。
+        if (pending > 0 && fresh.any { it.kind != ChipFlightKind.BET }) settleFlightsNow()
         lastFlightId = fresh.maxOf { it.id }
         fresh.forEach { flight ->
             when (flight.kind) {
@@ -324,6 +327,9 @@ internal class ChipTableState {
     private fun startWin(flight: ChipFlight, ui: GameUi, layout: ChipLayout, density: Density) {
         if (winFlying) return
         if (flight.winShares.isEmpty()) return
+        // 客人端快照可能把「最后一笔下注 + 结算」压在同一帧里到达，
+        // 此时底池里还有筹码在飞。先把它们立即落袋，保证按完整底池分钱。
+        if (pending > 0) settleFlightsNow()
         if (pot.isEmpty() && flight.potStack.isNotEmpty()) {
             seedPot(flight.potStack, layout, density)
         }
@@ -384,6 +390,18 @@ internal class ChipTableState {
     private fun finishFlight() {
         pending = (pending - 1).coerceAtLeast(0)
         if (pending == 0) winFlying = false
+    }
+
+    /** 把还在空中的筹码立即落位：结算前保证底池里是完整的钱。 */
+    private fun settleFlightsNow() {
+        if (anims.isEmpty()) return
+        val done = anims.toList()
+        anims.clear()
+        done.forEach { flight ->
+            flight.chip.x = flight.toX
+            flight.chip.y = flight.toY
+            flight.onDone(flight.chip)
+        }
     }
 
     private fun seedPot(stack: List<Int>, layout: ChipLayout, density: Density) {

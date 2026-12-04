@@ -170,6 +170,45 @@ class MpNetTest {
         assertEquals(engine.dealerSeat, mirror.dealerSeat)
     }
 
+    // ---------- 客人端筹码建模 ----------
+
+    @Test
+    fun `脱敏快照保留底池筹码与每位玩家的投入赢额`() {
+        val config = RoomConfig(
+            playerCount = 4,
+            startingChips = 1000,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = Difficulty.EASY,
+        )
+        val engine = GameEngine(config)
+        assertTrue(engine.startHand())
+        var guard = 0
+        while (engine.phase != Phase.HAND_OVER && guard++ < 2000) {
+            when (engine.phase) {
+                Phase.BETTING -> engine.applyAction(engine.toAct, Action.Call)
+                Phase.ADVANCE -> engine.advanceStreet()
+                else -> break
+            }
+        }
+        assertEquals("应打到摊牌结算", Phase.HAND_OVER, engine.phase)
+
+        // 每个客人拿到的快照都要能还原出同样的底池筹码、投入和赢额，
+        // 客人端筹码动画完全依赖这些字段。
+        for (viewer in 0 until config.playerCount) {
+            val mirror = GameEngine(config)
+            mirror.restoreFrom(JSONObject(EngineRedactor.forViewer(engine, viewer)))
+            assertEquals(engine.potChipStack, mirror.potChipStack)
+            assertEquals(engine.potChips, mirror.potChips)
+            for (i in 0 until config.playerCount) {
+                assertEquals(engine.players[i].totalCommitted, mirror.players[i].totalCommitted)
+                assertEquals(engine.players[i].winAmount, mirror.players[i].winAmount)
+                assertEquals(engine.players[i].chips, mirror.players[i].chips)
+            }
+            assertTrue("结算快照里应至少有一个赢家", mirror.players.any { it.winAmount > 0 })
+        }
+    }
+
     // ---------- MpSeats ----------
 
     @Test
