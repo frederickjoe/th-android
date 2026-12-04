@@ -23,6 +23,7 @@ import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.llm.TrashTalkStyle
 import com.hfq.holdem.ui.ChipFlight
+import com.hfq.holdem.ui.ChipFlightTiming
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.PlayerUi
 import com.hfq.holdem.ui.PlayerProfileUi
@@ -57,6 +58,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionLog = ArrayDeque<String>()
     private val talkTimeline = ArrayDeque<TalkEvent>()
     private val chipFlights = ArrayDeque<ChipFlight>()
+    /** 当前这批筹码起飞（写入 ui）的时刻，用于计算动画还剩多久播完。 */
+    private var chipFlightsAt = 0L
     private var chipFlightId = 0L
     private var loggedHand = -1
     private var loggedLines = 0
@@ -166,6 +169,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 when (e.phase) {
                     Phase.HAND_OVER -> {
                         thinkingSeat = -1
+                        // 全弃牌结束时最后一下下注的飞行刚起飞，先让它落进底池，
+                        // 再播「底池 → 赢家」，两段动画不互相打断。
+                        awaitChipFlights()
                         recordHandIfNeeded()
                         // 摊牌是在 advanceStreet() 里结算的，不会走 applyAction 的飞行记录，
                         // 这里补上「底池 → 赢家」的动画。
@@ -183,6 +189,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
 
                     Phase.ADVANCE -> {
                         thinkingSeat = -1
+                        // 等上一批筹码落袋再发牌，公共牌出现时桌面上没有还在飞的钱。
+                        awaitChipFlights()
                         refresh()
                         delay(800)
                         if (!isActive) return@launch
@@ -205,6 +213,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                             refresh(forcePersist = true)
                             return@launch
                         }
+                        // 上一批筹码还在飞时先等它落袋：这一批的 applyAction 会
+                        // 把上一批从界面上直接顶掉，bot 的钱不能凭空消失。
+                        awaitChipFlights()
                         thinkingSeat = seat
                         refresh()
                         val action = withContext(Dispatchers.Default) { b.decide(e, seat) }
@@ -870,6 +881,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (planned.isEmpty()) return
         chipFlights.clear()
         planned.takeLast(12).forEach { chipFlights.addLast(it) }
+        chipFlightsAt = SystemClock.elapsedRealtime()
     }
 
     /**
@@ -885,6 +897,21 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         winners.forEach { p ->
             chipFlights.addLast(ChipFlight(++chipFlightId, -1, p.seat, chips))
         }
+        chipFlightsAt = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * 等当前这批筹码飞完再继续。
+     * 下一批筹码生成时会把上一批直接从界面上顶掉（recordChipFlights 先 clear），
+     * 所以 bot 行动、发牌、结算前先等动画收尾，飞行的钱不会被凭空打断。
+     */
+    private suspend fun awaitChipFlights() {
+        if (chipFlights.isEmpty()) return
+        val isWin = chipFlights.any { it.fromSeat < 0 }
+        val maxChips = chipFlights.maxOf { it.chips.values.sum() }
+        val total = ChipFlightTiming.totalMs(isWin, maxChips)
+        val remain = total - (SystemClock.elapsedRealtime() - chipFlightsAt)
+        if (remain > 0) delay(remain)
     }
 
     /** 恢复存档/时光机后，按界面日志最后一行对齐引擎日志游标。 */

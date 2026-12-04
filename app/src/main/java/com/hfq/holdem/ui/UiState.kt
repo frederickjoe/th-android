@@ -86,6 +86,33 @@ data class ChipFlight(
     val chips: Map<Int, Int>,
 )
 
+/**
+ * 飞行筹码的动画时序：UI 绘制和 ViewModel 的「等动画播完再行动」共用，
+ * 改这里一处，飞行速度和游戏节奏自动保持同步。
+ */
+object ChipFlightTiming {
+    /** 单枚下注筹码的飞行时长。 */
+    const val BET_FLY_MS = 680
+    /** 一批下注筹码依次起飞的间隔。 */
+    const val BET_STAGGER_MS = 70
+    /** 单枚赢钱筹码的飞行时长。 */
+    const val WIN_FLY_MS = 900
+    /** 一批赢钱筹码依次起飞的间隔。 */
+    const val WIN_STAGGER_MS = 24
+    /** 赢钱筹码起飞前，等底池筹码堆先收掉的时间。 */
+    const val WIN_LEAD_MS = 300
+
+    /** 一批飞行动画从开始到最后一枚淡出的总时长；[maxChipsPerFlight] 是单批最多的一批枚数。 */
+    fun totalMs(isWin: Boolean, maxChipsPerFlight: Int): Long {
+        val extra = (maxChipsPerFlight - 1).coerceAtLeast(0)
+        return if (isWin) {
+            (WIN_LEAD_MS + extra * WIN_STAGGER_MS + WIN_FLY_MS).toLong()
+        } else {
+            (extra * BET_STAGGER_MS + BET_FLY_MS).toLong()
+        }
+    }
+}
+
 data class GameUi(
     val screen: Screen = Screen.LOBBY,
     val config: RoomConfig = RoomConfig(),

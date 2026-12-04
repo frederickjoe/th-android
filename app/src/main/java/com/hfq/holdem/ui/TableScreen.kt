@@ -799,7 +799,11 @@ private fun ChipFlightLayer(
                     value = value,
                     color = color,
                     // 筹码多时依次起飞，形成一条连续的钱流。
-                    delayMillis = if (isWin) index * 20 else index * 45,
+                    delayMillis = if (isWin) {
+                        index * ChipFlightTiming.WIN_STAGGER_MS
+                    } else {
+                        index * ChipFlightTiming.BET_STAGGER_MS
+                    },
                     index = index,
                     highlight = isWin,
                     chipSize = flySize,
@@ -825,9 +829,9 @@ private fun FlyingChip(
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
         animationSpec = tween(
-            durationMillis = if (highlight) 680 else 460,
+            durationMillis = if (highlight) ChipFlightTiming.WIN_FLY_MS else ChipFlightTiming.BET_FLY_MS,
             // 赢钱筹码要等底池筹码堆先收掉再起飞。
-            delayMillis = delayMillis + if (highlight) 300 else 0,
+            delayMillis = delayMillis + if (highlight) ChipFlightTiming.WIN_LEAD_MS else 0,
         ),
         label = "chipFly",
     )
