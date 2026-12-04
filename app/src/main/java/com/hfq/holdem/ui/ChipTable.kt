@@ -131,9 +131,13 @@ internal class ChipTableState {
     var tick by mutableIntStateOf(0)
         private set
 
+    /** 当前桌的最小筹码面额（跟着小盲走；小盲没有对应面额时退回 5）。 */
+    private var minChip = 5
+
     fun startHand(ui: GameUi, layout: ChipLayout, density: Density) {
         if (ui.handNumber == hand) return
         hand = ui.handNumber
+        minChip = ChipDenominations.minChipFor(ui.config.smallBlind)
         pot.clear()
         flying.clear()
         anims.clear()
@@ -182,6 +186,7 @@ internal class ChipTableState {
         // 还有动画没被消费（例如刚开局的盲注）时先别动筹码堆，
         // 否则会赶在动画把筹码取走之前先按当前余额重建，盲注被扣两次。
         if (ui.chipFlights.any { it.id > lastFlightId }) return
+        minChip = ChipDenominations.minChipFor(ui.config.smallBlind)
         val seats = ui.players.map { it.seat }.toSet()
         piles.keys.retainAll(seats)
         ui.players.forEach { player ->
@@ -418,8 +423,9 @@ internal class ChipTableState {
 
     private fun buildPile(seat: Int, stack: Int, layout: ChipLayout, density: Density) {
         val list = mutableListOf<Chip>()
-        // 初始/重建筹码堆用「每个面额都有一点」的分配，不整摞都是 500。
-        ChipDenominations.spread(stack.coerceAtLeast(0)).forEach { (denom, count) ->
+        // 初始/重建筹码堆用「每个面额都有一点」的分配，不整摞都是 500；
+        // 最小面额跟着小盲走，避免攒下永远花不出去的 5。
+        ChipDenominations.spread(stack.coerceAtLeast(0), minChip).forEach { (denom, count) ->
             repeat(count) {
                 list += newChip(denom, 0f, 0f, side = true, density)
             }
@@ -497,7 +503,7 @@ internal class ChipTableState {
     private fun colorUp(pile: MutableList<Chip>, density: Density) {
         val total = pile.sumOf { it.denom }
         val rebuilt = mutableListOf<Chip>()
-        ChipDenominations.decompose(total).forEach { (denom, count) ->
+        ChipDenominations.decomposeMin(total, minChip).forEach { (denom, count) ->
             repeat(count) { rebuilt += newChip(denom, 0f, 0f, side = true, density) }
         }
         pile.clear()

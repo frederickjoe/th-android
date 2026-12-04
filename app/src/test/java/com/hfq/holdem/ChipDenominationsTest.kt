@@ -60,6 +60,42 @@ class ChipDenominationsTest {
     }
 
     @Test
+    fun spreadRespectsSmallBlindMinimum() {
+        // 小盲 10：初始筹码堆里不应该再有 5。
+        for (amount in listOf(500, 1000, 2000, 5000)) {
+            val chips = ChipDenominations.spread(amount, ChipDenominations.minChipFor(10))
+            assertEquals(amount, ChipDenominations.total(chips))
+            assertTrue("小盲 10 时不应出现 5：$chips", (chips[5] ?: 0) == 0)
+        }
+        // 小盲 50：只用 50/100/500。
+        val sb50 = ChipDenominations.spread(1000, ChipDenominations.minChipFor(50))
+        assertEquals(1000, ChipDenominations.total(sb50))
+        assertTrue(sb50.keys.all { it >= 50 })
+    }
+
+    @Test
+    fun minChipFallsBackToFiveWhenSmallBlindHasNoChip() {
+        // 25 没有对应面额，只能靠 5/10/20 凑，最小面额仍是 5。
+        assertEquals(5, ChipDenominations.minChipFor(25))
+        assertEquals(10, ChipDenominations.minChipFor(10))
+        assertEquals(5, ChipDenominations.minChipFor(5))
+        assertEquals(50, ChipDenominations.minChipFor(50))
+        val chips = ChipDenominations.spread(1000, ChipDenominations.minChipFor(25))
+        assertEquals(1000, ChipDenominations.total(chips))
+        assertTrue("小盲 25 时需要 5 来凑 25：$chips", (chips[5] ?: 0) > 0)
+    }
+
+    @Test
+    fun decomposeMinKeepsAmountExact() {
+        val sb10 = ChipDenominations.decomposeMin(1000, 10)
+        assertEquals(1000, ChipDenominations.total(sb10))
+        assertEquals(0, sb10[5] ?: 0)
+        // 无法用 >=50 凑整时退回完整面额，总额不能少。
+        val odd = ChipDenominations.decomposeMin(975, 50)
+        assertEquals(975, ChipDenominations.total(odd))
+    }
+
+    @Test
     fun spreadKeepsAmountExactForCommonStacks() {
         for (amount in listOf(500, 1000, 2000, 5000)) {
             val chips = ChipDenominations.spread(amount)
