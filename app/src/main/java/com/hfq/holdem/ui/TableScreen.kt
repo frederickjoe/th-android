@@ -97,6 +97,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @Composable
 fun TableScreen(
@@ -786,6 +787,7 @@ private fun ChipFlightLayer(
         val visuals = if (isWin) chipVisualsAll(flight.chips) else chipVisualsFor(flight.chips)
         val flySize = when {
             !isWin -> 24.dp
+            visuals.size > 60 -> 17.dp
             visuals.size > 30 -> 20.dp
             visuals.size > 14 -> 24.dp
             else -> 28.dp
@@ -805,6 +807,7 @@ private fun ChipFlightLayer(
                         index * ChipFlightTiming.BET_STAGGER_MS
                     },
                     index = index,
+                    chipCount = visuals.size,
                     highlight = isWin,
                     chipSize = flySize,
                 )
@@ -821,6 +824,7 @@ private fun FlyingChip(
     color: Color,
     delayMillis: Int,
     index: Int,
+    chipCount: Int = 1,
     highlight: Boolean = false,
     chipSize: Dp = if (highlight) 28.dp else 24.dp,
 ) {
@@ -849,18 +853,29 @@ private fun FlyingChip(
     val jitterY = with(density) { (((index * 53) % 9) - 4).dp.toPx() }
     val startX = from.x + jitterX
     val startY = from.y + jitterY
-    val endX = to.x + jitterX * 0.5f
-    val endY = to.y + jitterY * 0.5f
-    val arcPx = with(density) { ((if (highlight) 30f else 20f) + index * 4f).dp.toPx() }
-    // 赢钱展示段：每枚从底池向自己的方向慢速散开，黄金角分布 + 距离错开，
-    // 一把筹码撒开的观感；展示结束停在原地，等飞入赢家。
+    // 赢钱筹码的落点在头像周围撒开一点，避免几十枚全叠在同一点互相挡住。
+    val arriveJitter = if (highlight) 1.6f else 0.5f
+    val endX = to.x + jitterX * arriveJitter
+    val endY = to.y + jitterY * arriveJitter
+    // 弧顶逐枚错开形成扇形钱流；封顶避免筹码多时弧线飞出桌面上边。
+    val arcDp = ((if (highlight) 30f else 20f) + index * 4f)
+        .coerceAtMost(if (highlight) 84f else 64f)
+    val arcPx = with(density) { arcDp.dp.toPx() }
+    // 赢钱展示段：向日葵螺旋散开（r = base + c·√i，θ = i·黄金角）。
+    // 间距均匀、外圈半径随枚数自动增长，底池再大每枚也能单独露脸，
+    // 不会埋在前排筹码后面；y 方向压扁贴合椭圆桌面。展示结束停在原地等飞入赢家。
     val scatterX: Float
     val scatterY: Float
     if (highlight) {
+        val basePx = with(density) { 14.dp.toPx() }
+        val maxPx = with(density) { 56.dp.toPx() }
+        val stepPx = with(density) { 9.dp.toPx() }
+        val c = if (chipCount <= 1) 0f
+        else minOf(stepPx, (maxPx - basePx) / sqrt((chipCount - 1).toFloat()))
         val angle = Math.toRadians(index * 137.508 + 30.0)
-        val dist = with(density) { (22f + (index * 11) % 16).dp.toPx() }
+        val dist = basePx + c * sqrt(index.toFloat())
         scatterX = cos(angle).toFloat() * dist
-        scatterY = sin(angle).toFloat() * dist
+        scatterY = sin(angle).toFloat() * dist * 0.78f
     } else {
         scatterX = 0f
         scatterY = 0f
