@@ -1386,7 +1386,13 @@ private fun ActionLogPanel(
                         .heightIn(max = 230.dp),
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                 ) {
-                    items(lines) { line ->
+                    items(lines.size) { index ->
+                        val line = lines[index]
+                        // 手与手之间的空行分隔符：渲染成近一行的间隔，不吃行高。
+                        if (line.isEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            return@items
+                        }
                         val isHandStart = line.startsWith("第 ") && line.contains("手开始")
                         val isWin = line.contains("赢得")
                         val isDeal = line.contains("底牌 ") ||
@@ -2331,8 +2337,8 @@ private fun LogLines(ui: GameUi) {
         verticalArrangement = Arrangement.Center,
     ) {
         val showWarning = ui.isHumanTurn && !ui.canRaise
-        // 68dp 高度能放下 4 行；需要显示提示时让出一行。
-        val lines = ui.log.takeLast(if (showWarning) 3 else 4)
+        // 68dp 高度能放下 4 行；需要显示提示时让出一行。空行分隔符不占这里的位置。
+        val lines = ui.log.filter { it.isNotEmpty() }.takeLast(if (showWarning) 3 else 4)
             .ifEmpty { listOf(ui.message) }
         lines.forEach { line ->
             Text(

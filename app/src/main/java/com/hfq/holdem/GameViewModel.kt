@@ -914,9 +914,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (remain > 0) delay(remain)
     }
 
-    /** 恢复存档/时光机后，按界面日志最后一行对齐引擎日志游标。 */
+    /** 恢复存档/时光机后，按界面日志最后一行对齐引擎日志游标（空行分隔符不参与对齐）。 */
     private fun alignLogCursor(e: GameEngine) {
-        val last = sessionLog.lastOrNull()
+        val last = sessionLog.lastOrNull { it.isNotEmpty() }
         lastSyncedLogLine = if (last == null) {
             null
         } else {
@@ -930,6 +930,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (e.handNumber != loggedHand) {
             loggedHand = e.handNumber
             lastSyncedLogLine = null
+            // 每手之间空一行，让日志按手分段；空行不进垃圾话时间线。
+            if (sessionLog.isNotEmpty() && sessionLog.lastOrNull() != "") {
+                sessionLog.addLast("")
+            }
         }
         val log = e.log
         if (log.isEmpty()) return
@@ -1135,8 +1139,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         if (saved.timeline.isNotEmpty()) {
             talkTimeline.addAll(saved.timeline.filterNot { !it.isSpeech && it.text.contains(" 底牌 ") })
         } else {
-            // 旧存档没有时间线：先恢复动作，再把留存发言补在末尾。
-            saved.sessionLog.filterNot { it.contains(" 底牌 ") }
+            // 旧存档没有时间线：先恢复动作（空行分隔符不进时间线），再把留存发言补在末尾。
+            saved.sessionLog.filterNot { it.isBlank() || it.contains(" 底牌 ") }
                 .forEach { talkTimeline.addLast(TalkEvent(0, it)) }
             saved.speeches.forEach {
                 talkTimeline.addLast(
