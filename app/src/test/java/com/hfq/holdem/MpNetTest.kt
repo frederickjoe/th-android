@@ -111,7 +111,7 @@ class MpNetTest {
     }
 
     @Test
-    fun `非摊牌时其他玩家的底牌被清空而自己的保留`() {
+    fun `非摊牌时其他玩家的底牌被哨兵牌背替代而自己的保留`() {
         val engine = GameEngine(
             RoomConfig(playerCount = 3, bigBlind = 20, difficulty = Difficulty.EASY),
         )
@@ -125,14 +125,20 @@ class MpNetTest {
         for (i in 0 until players.length()) {
             val p = players.getJSONObject(i)
             if (p.optInt("seat") != 1) {
-                assertEquals(0, p.optJSONArray("hole")?.length() ?: 0)
+                // 非本人：底牌只能是 -1 哨兵（画牌背用），绝不能出现真实牌值（>=0）。
+                val hole = p.optJSONArray("hole") ?: org.json.JSONArray()
+                for (j in 0 until hole.length()) {
+                    assertTrue("他人底牌应被哨兵替代", hole.optInt(j) < 0)
+                }
             }
         }
-        // 自己的底牌保留
+        // 自己的底牌保留真牌
         val me = (0 until players.length())
             .map { players.getJSONObject(it) }
             .first { it.optInt("seat") == 1 }
-        assertEquals(2, me.optJSONArray("hole")?.length() ?: 0)
+        val mine = me.optJSONArray("hole") ?: org.json.JSONArray()
+        assertEquals(2, mine.length())
+        assertTrue(mine.optInt(0) >= 0 && mine.optInt(1) >= 0)
     }
 
     @Test
@@ -221,13 +227,14 @@ class MpNetTest {
         val forGuest2 = EngineRedactor.forViewer(engine, 2)
         assertNotEquals(forGuest1, forGuest2)
 
-        // 每份快照里只有对应收件人有底牌（未摊牌）
+        // 每份快照里只有对应收件人有真实底牌（未摊牌；他人位置是 -1 哨兵牌背）
         listOf(forGuest1 to 1, forGuest2 to 2).forEach { (json, seat) ->
             val players = JSONObject(json).getJSONArray("players")
-            val withHole = (0 until players.length()).count { i ->
-                (players.getJSONObject(i).optJSONArray("hole")?.length() ?: 0) > 0
+            val withRealHole = (0 until players.length()).count { i ->
+                val hole = players.getJSONObject(i).optJSONArray("hole") ?: org.json.JSONArray()
+                (0 until hole.length()).any { hole.optInt(it) >= 0 }
             }
-            assertEquals("只有收件人 $seat 自己带底牌", 1, withHole)
+            assertEquals("只有收件人 $seat 自己带真底牌", 1, withRealHole)
         }
     }
 }

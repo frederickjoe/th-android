@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,6 +99,7 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
 
 @Composable
 fun TableScreen(
@@ -139,6 +141,7 @@ fun TableScreen(
                     onBotTalk = onBotTalk,
                     onShowProfile = { showProfile = true },
                     onRewind = onRewind,
+                    onTurnTimeout = { onAction(Action.Fold) },
                 )
             }
             ActionPanel(
@@ -973,6 +976,7 @@ private fun TableArea(
     onBotTalk: (Int) -> Unit,
     onShowProfile: () -> Unit,
     onRewind: (Int) -> Unit,
+    onTurnTimeout: () -> Unit,
 ) {
     var trayExpanded by remember { mutableStateOf(false) }
     var logExpanded by remember { mutableStateOf(false) }
@@ -1092,6 +1096,15 @@ private fun TableArea(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 8.dp, bottom = 6.dp),
+        )
+
+        // 联机行动倒计时：轮到自己时出现在右下角（联机无时光机，此处空闲），超时自动弃牌。
+        TurnCountdownRing(
+            ui = ui,
+            onTimeout = onTurnTimeout,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 10.dp, bottom = 10.dp),
         )
 
         if (ui.timeMachineEnabled) {
@@ -1468,6 +1481,60 @@ private fun ActionLogPanel(
                 }
             }
         }
+    }
+}
+
+/** 联机行动倒计时秒数。 */
+private const val TURN_SECONDS = 30
+
+/**
+ * 联机行动倒计时：轮到自己时在右下角显示 30 秒圆环，归零自动弃牌。
+ * 只在联机且轮到自己时渲染（联机无时光机，右下角空闲）；单机不受限。
+ * 超时触发的弃牌走正常出牌通道，若那一刻其实已轮到别人，
+ * VM 的合法性检查会自动忽略这次弃牌。
+ */
+@Composable
+private fun TurnCountdownRing(
+    ui: GameUi,
+    onTimeout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!ui.multiplayer || !ui.isHumanTurn || ui.gameOver) return
+    var remaining by remember { mutableIntStateOf(TURN_SECONDS) }
+    LaunchedEffect(ui.isHumanTurn, ui.handNumber, ui.board.size) {
+        remaining = TURN_SECONDS
+        while (remaining > 0) {
+            delay(1_000)
+            remaining--
+        }
+        onTimeout()
+    }
+    val danger = remaining <= 5
+    Box(modifier.size(46.dp)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 4.dp.toPx()
+            drawArc(
+                color = Color.White.copy(alpha = 0.14f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = if (danger) Color(0xFFFF6B5E) else HoldemColors.Gold,
+                startAngle = -90f,
+                sweepAngle = 360f * (remaining.toFloat() / TURN_SECONDS),
+                useCenter = false,
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            text = "$remaining",
+            color = if (danger) Color(0xFFFF6B5E) else HoldemColors.Gold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

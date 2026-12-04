@@ -27,7 +27,16 @@ object EngineRedactor {
             } else {
                 p.put("isHuman", false)
                 val revealed = engine.showdownReveal && !p.optBoolean("folded")
-                if (!revealed) p.put("hole", JSONArray())
+                if (!revealed) {
+                    // 底牌内容保密，但保留「手里有两张牌」的形状（-1 哨兵），
+                    // 客人端据此画牌背；直接清空会导致不渲染任何牌。
+                    val n = p.optJSONArray("hole")?.length() ?: 0
+                    if (n > 0) {
+                        val backs = JSONArray()
+                        repeat(n) { backs.put(-1) }
+                        p.put("hole", backs)
+                    }
+                }
             }
         }
 

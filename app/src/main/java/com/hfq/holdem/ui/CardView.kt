@@ -2,6 +2,7 @@ package com.hfq.holdem.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -66,58 +67,30 @@ private fun CardFace(card: Int, width: Dp) {
     val ink = if (CardUtil.isRed(card)) HoldemColors.Heart else HoldemColors.Ink
     val rank = CardUtil.rankLabel(card)
     val suit = CardUtil.suitSymbol(card)
-    val small = width.value < 30f
-    if (small) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = width * 0.03f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.size(width * 0.05f))
-            Text(
-                text = rank,
-                color = ink,
-                fontFamily = DisplaySerif,
-                fontSize = (width.value * 0.42f).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (width.value * 0.44f).sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = suit,
-                color = ink,
-                fontSize = (width.value * 0.48f).sp,
-                lineHeight = (width.value * 0.50f).sp,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
-        }
-    } else {
-        Box(Modifier.fillMaxSize().padding(horizontal = width * 0.09f, vertical = width * 0.05f)) {
-            Column {
-                Text(
-                    text = rank,
-                    color = ink,
-                    fontFamily = DisplaySerif,
-                    fontSize = (width.value * 0.36f).sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = (width.value * 0.38f).sp,
-                )
-                Text(
-                    text = suit,
-                    color = ink,
-                    fontSize = (width.value * 0.30f).sp,
-                    lineHeight = (width.value * 0.32f).sp,
-                )
-            }
-            Text(
-                text = suit,
-                color = ink,
-                fontSize = (width.value * 0.52f).sp,
-                lineHeight = (width.value * 0.54f).sp,
-                modifier = Modifier.align(Alignment.BottomEnd),
-            )
-        }
+    // 统一居中布局：rank 上、花色下。小尺寸牌不放角标+大花色两套符号，避免拥挤。
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = width * 0.03f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = rank,
+            color = ink,
+            fontFamily = DisplaySerif,
+            fontSize = (width.value * 0.42f).sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = (width.value * 0.44f).sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = suit,
+            color = ink,
+            fontSize = (width.value * 0.46f).sp,
+            lineHeight = (width.value * 0.48f).sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
