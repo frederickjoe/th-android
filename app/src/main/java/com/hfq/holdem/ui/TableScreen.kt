@@ -892,11 +892,11 @@ private fun FlyingChip(
                 )
             }
             drawCircle(color = Color.White, radius = d * 0.34f, center = center)
-            // 滚边最后画，压在条纹外缘上，与侧视的画法一致。
+            // 滚边最后画，压在条纹外缘上，与侧视的画法一致；赢钱筹码不加金边。
             drawCircle(
-                color = if (highlight) HoldemColors.Gold else Color(0x66FFFFFF),
-                radius = r - (if (highlight) 0.75.dp.toPx() else 0.5.dp.toPx()),
-                style = Stroke(width = if (highlight) 1.5.dp.toPx() else 1.dp.toPx()),
+                color = Color(0x66FFFFFF),
+                radius = r - 0.5.dp.toPx(),
+                style = Stroke(width = 1.dp.toPx()),
             )
         }
         Text(
