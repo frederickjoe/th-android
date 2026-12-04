@@ -148,16 +148,9 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         speechList.addLast(speech)
         speechError = null
         pokeTimeoutJob?.cancel()
-        if (!isHuman && pokeSeat == mySeat) {
-            // 自己戳出来的吐槽：清掉等待圈，在头像旁弹气泡。
-            speechBusySeat = -1
-            showBubble(speech)
-        } else if (isHuman) {
-            // 人类发言（自己或房主）：在说话人头像旁弹气泡。
-            showBubble(speech)
-        } else if (speechBusySeat == localSeat) {
-            speechBusySeat = -1
-        }
+        // 等待圈该清就清；所有发言（人类聊天、机器人吐槽）都在说话人头像旁弹气泡。
+        if (speechBusySeat == localSeat) speechBusySeat = -1
+        showBubble(speech)
         refresh(e)
     }
 
