@@ -646,8 +646,8 @@ private fun scatterAround(id: Long, anchor: Offset, jitterX: Float, jitterY: Flo
 private fun potLanding(id: Long, zone: Rect): Offset {
     val radius = sqrt(pseudoRandom(id * 3 + 1))
     val angle = pseudoRandom(id * 5 + 2) * (2f * PI.toFloat())
-    val rx = zone.width / 2f * 0.82f
-    val ry = zone.height / 2f * 0.80f
+    val rx = zone.width / 2f * 0.88f
+    val ry = zone.height / 2f * 0.86f
     return Offset(
         x = zone.center.x + rx * radius * cos(angle),
         y = zone.center.y + ry * radius * sin(angle),

@@ -982,7 +982,7 @@ private fun TableArea(
             val rowSpacingHuman = with(density) { 4.dp.toPx() }
             val cardGap = with(density) { 2.dp.toPx() }
             val topPad = with(density) { 2.dp.toPx() }
-            val overlap = with(density) { 1.dp.toPx() }
+            val edgeGap = with(density) { 5.dp.toPx() }
             val anchors = ui.players.associate { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
                 val px = cxPx + rxPx * cos(angle).toFloat()
@@ -1006,21 +1006,22 @@ private fun TableArea(
                 } else {
                     px - w / 2f + rowLeft + av / 2f
                 }
-                // 筹码堆的锚点是整摞的底边中心：底边和头像底边对齐，贴在头像外侧并压住一点点。
+                // 筹码堆的锚点是整摞的底边中心：底边和头像底边对齐，放在头像外侧，
+                // 只让大面额筹码压到头像边缘一点点。
                 val dirX = if (avatarOnRight) 1f else -1f
                 player.seat to Offset(
-                    x = avatarCx + dirX * (av / 2f - overlap),
+                    x = avatarCx + dirX * (av / 2f + edgeGap),
                     y = avatarCy + av / 2f,
                 )
             }
-            val halfWidth = with(density) { 84.dp.toPx() }
+            val halfWidth = with(density) { 112.dp.toPx() }
             ChipLayout(
                 seatAnchors = anchors,
                 potZone = Rect(
                     left = cxPx - halfWidth,
-                    top = cyPx - with(density) { 62.dp.toPx() },
+                    top = cyPx - with(density) { 72.dp.toPx() },
                     right = cxPx + halfWidth,
-                    bottom = cyPx - with(density) { 20.dp.toPx() },
+                    bottom = cyPx - with(density) { 16.dp.toPx() },
                 ),
             )
         }
