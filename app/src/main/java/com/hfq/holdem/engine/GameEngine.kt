@@ -297,6 +297,9 @@ class GameEngine(
         if (p.chips == 0) p.allIn = true
         p.lastAction = "盲注 $pay"
         p.hasActed = false
+        // 盲注入池即全下的玩家不会再有行动日志，这里补一条，否则结算时
+        // 「短码只赢一小份」看起来像分池分错了。
+        if (p.allIn) addLog("${p.name} 盲注 $pay 全下")
     }
 
     fun minRaiseToFor(seat: Int): Int {
