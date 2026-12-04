@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Log
 import android.net.MacAddress
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
@@ -74,13 +75,16 @@ class WifiDirectController(
     val peersFlow: StateFlow<List<P2pPeer>> = _peersFlow
 
     private val peerListListener = WifiP2pManager.PeerListListener { peers ->
-        _peersFlow.value = peers.deviceList.map { d ->
+        val list = peers.deviceList.map { d ->
             P2pPeer(
                 deviceAddress = d.deviceAddress,
                 deviceName = d.deviceName.ifBlank { "未命名设备" },
                 status = d.status,
             )
         }
+        Log.d(TAG, "peers=${list.map { "${it.deviceName}(${it.status})" }}")
+        _peersFlow.value = list
+        listener.onPeersChanged(list)
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -91,6 +95,7 @@ class WifiDirectController(
                         WifiP2pManager.EXTRA_WIFI_STATE,
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED,
                     ) == WifiP2pManager.WIFI_P2P_STATE_ENABLED
+                    Log.d(TAG, "p2p state: enabled=$enabled")
                     listener.onP2pEnabled(enabled)
                     if (!enabled) {
                         rooms.clear()
@@ -109,6 +114,7 @@ class WifiDirectController(
                         WifiP2pManager.EXTRA_NETWORK_INFO,
                     )
                     val connected = networkInfo?.isConnected == true
+                    Log.d(TAG, "p2p conn: formed=${info?.groupFormed} owner=${info?.isGroupOwner} ownerAddr=${info?.groupOwnerAddress} connected=$connected")
                     if (connected && info != null && info.groupFormed) {
                         listener.onGroupReady(info)
                     } else if (!connected) {
@@ -125,6 +131,7 @@ class WifiDirectController(
             registrationType: String,
             sourceDevice: WifiP2pDevice,
         ) {
+            Log.d(TAG, "svc available: $instanceName / $registrationType from ${sourceDevice.deviceName}")
             // 房间详情在 TXT 记录回调里到齐；这里记住是「我们的服务类型」的来源设备。
             seenDevices[sourceDevice.deviceAddress] = instanceName
         }
@@ -136,6 +143,7 @@ class WifiDirectController(
             txtRecord: Map<String, String>,
             sourceDevice: WifiP2pDevice,
         ) {
+            Log.d(TAG, "txt record: $txtRecord from ${sourceDevice.deviceName}")
             val room = P2pRoom(
                 deviceAddress = sourceDevice.deviceAddress,
                 roomName = txtRecord["n"].orEmpty().ifEmpty { "牌局" },
@@ -209,12 +217,15 @@ class WifiDirectController(
         val instance = "holdem" + (roomName.hashCode().toUInt() and 0xFFFFu)
         currentInstanceName = instance
         val serviceInfo = WifiP2pDnsSdServiceInfo.newInstance(instance, SERVICE_TYPE, currentTxt)
+        Log.d(TAG, "advertise room: instance=$instance txt=$currentTxt")
         mgr.addLocalService(ch, serviceInfo, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                Log.d(TAG, "addLocalService OK")
                 advertising = true
             }
 
             override fun onFailure(reason: Int) {
+                Log.e(TAG, "addLocalService FAIL $reason")
                 listener.onError("房间广播失败（${reasonText(reason)}）")
             }
         })
@@ -281,18 +292,23 @@ class WifiDirectController(
             ch,
             WifiP2pDnsSdServiceRequest.newInstance(),
             object : WifiP2pManager.ActionListener {
-                override fun onSuccess() = Unit
+                override fun onSuccess() {
+                    Log.d(TAG, "addServiceRequest OK")
+                }
                 override fun onFailure(reason: Int) {
+                    Log.e(TAG, "addServiceRequest FAIL $reason")
                     listener.onError("无法发起房间搜索（${reasonText(reason)}）")
                 }
             },
         )
         mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
+                Log.d(TAG, "discoverPeers OK")
                 discovering = true
             }
 
             override fun onFailure(reason: Int) {
+                Log.e(TAG, "discoverPeers FAIL $reason")
                 listener.onError("搜索失败（${reasonText(reason)}），请确认已开启定位服务")
             }
         })
@@ -357,9 +373,13 @@ class WifiDirectController(
     fun createGroup() {
         val mgr = manager ?: return
         val ch = channel ?: return
+        Log.d(TAG, "createGroup requested")
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() = Unit
+            override fun onSuccess() {
+                Log.d(TAG, "createGroup OK")
+            }
             override fun onFailure(reason: Int) {
+                Log.e(TAG, "createGroup FAIL $reason")
                 listener.onError("创建房间失败（${reasonText(reason)}），请先在系统设置里断开旧的直连组")
             }
         })
@@ -370,6 +390,7 @@ class WifiDirectController(
     }
 
     companion object {
+        private const val TAG = "HoldemP2p"
         const val SERVICE_TYPE = "_holdem._tcp."
         /** 房主 TCP 端口。 */
         const val GAME_PORT = 48231

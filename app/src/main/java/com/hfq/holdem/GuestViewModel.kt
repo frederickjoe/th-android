@@ -109,7 +109,15 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
 
     override fun onState(engineJson: String) {
         if (ui.screen != Screen.GAME) return
-        val obj = runCatching { JSONObject(engineJson) }.getOrNull() ?: return
+        val obj = runCatching { JSONObject(engineJson) }.getOrNull()
+        if (obj == null) {
+            android.util.Log.e("HoldemMp", "state parse FAILED, len=${engineJson.length}")
+            return
+        }
+        android.util.Log.d(
+            "HoldemMp",
+            "state ok: hand=${obj.optInt("handNumber")} seats=${obj.optJSONArray("players")?.length()}",
+        )
         val committedBefore = engine?.players?.map { it.totalCommitted }?.toIntArray()
         val winsBefore = engine?.players?.map { it.winAmount }?.toIntArray()
         val e = (engine ?: GameEngine(config)).apply { restoreFrom(obj) }

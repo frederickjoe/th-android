@@ -2,6 +2,7 @@ package com.hfq.holdem.net
 
 import android.content.Context
 import android.net.wifi.p2p.WifiP2pDevice
+import android.util.Log
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.RoomConfig
@@ -403,6 +404,7 @@ class MultiplayerController(private val appContext: Context) {
 
     private fun handleHostMessage(msg: JSONObject) {
         val bridge = guestBridge
+        Log.d("HoldemMp", "guest recv: ${Protocol.typeOf(msg)}")
         when (Protocol.typeOf(msg)) {
             Protocol.TYPE_WELCOME -> {
                 // 真正加入成功：这时才进等待室。

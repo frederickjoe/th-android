@@ -48,9 +48,11 @@ class MainActivity : ComponentActivity() {
                     val mpPhase by mpVm.phase.collectAsState()
                     var showMpHome by rememberSaveable { mutableStateOf(false) }
 
-                    // 房主进等待室时挂上房主桥，点「开始牌局」由 MultiplayerController 回调开局。
+                    // 房主桥尽早挂上（幂等）：任何时候房主点「开始牌局」，引擎都能点火。
+                    LaunchedEffect(Unit) {
+                        vm.registerAsHostBridge()
+                    }
                     LaunchedEffect(mpPhase) {
-                        if (mpPhase == MpPhase.HOST_WAITING) vm.registerAsHostBridge()
                         if (mpPhase != MpPhase.LOBBY) showMpHome = false
                     }
 
