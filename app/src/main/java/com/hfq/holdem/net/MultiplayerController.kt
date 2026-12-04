@@ -106,6 +106,8 @@ class MultiplayerController(private val appContext: Context) {
     private var clientConnected = false
     /** 客人已点了某个房间、正在等 P2P 连接建立（此阶段 phase 仍是 LOBBY）。 */
     private var joining = false
+    /** 房间代号：每次创建/解散都自增，用来拦住「已经被取消的开局」迟到点火。 */
+    private var roomEpoch = 0
 
     /** 扫描期间的定期重新发现循环（DNS-SD 发现窗口可能错过新 advertise 的房间）。 */
     private var discoveryLoopJob: kotlinx.coroutines.Job? = null
@@ -199,6 +201,7 @@ class MultiplayerController(private val appContext: Context) {
         waitingGuests.clear()
         nextGuestSeat = 1
         roomLocked = false
+        roomEpoch++
 
         server = PokerServer(scope, serverCallbacks)
         _phase.value = MpPhase.HOST_WAITING
@@ -308,6 +311,7 @@ class MultiplayerController(private val appContext: Context) {
             return
         }
         roomLocked = true
+        val epoch = roomEpoch
         wifi?.stopAdvertising()
         val humansTotal = humans.size + 1
         val config = RoomConfig(
@@ -343,13 +347,17 @@ class MultiplayerController(private val appContext: Context) {
             // 每个客人收到带自己座位的 start；发送完成后才在主线程点火开局，
             // 保证 start 在 socket 上排在第一份快照之前（客人 onStartGame 会建 UI）。
             humans.forEach { h ->
+                if (epoch != roomEpoch) return@launch
                 server?.send(
                     h.seat,
                     Protocol.start(h.seat, configJson, playersJson, trashTalkEnabled),
                 )
             }
             scope.launch(Dispatchers.Main) {
-                // 先把房主端引擎点亮，再切到牌桌，避免等待室和牌桌之间闪一帧空桌。
+                // 发送期间用户可能已经离开等待室 / 又开了新房间：
+                // 这时不要再点火，否则会被硬拉回牌桌。先把房主端引擎点亮，
+                // 再切到牌桌，避免等待室和牌桌之间闪一帧空桌。
+                if (epoch != roomEpoch || _phase.value != MpPhase.HOST_WAITING) return@launch
                 bridge.startMpGame(config, humans)
                 _phase.value = MpPhase.HOST_GAME
             }
@@ -644,6 +652,7 @@ class MultiplayerController(private val appContext: Context) {
         wifi?.stopAdvertising()
         wifi?.removeGroup()
         roomLocked = false
+        roomEpoch++
         waitingGuests.clear()
         nextGuestSeat = 1
         // 不要清空 hostBridge：房主端 GameViewModel 与 Activity 同生命周期，

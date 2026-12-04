@@ -158,7 +158,8 @@ class MainActivity : ComponentActivity() {
                         MpPhase.LOBBY -> {
                             when {
                                 // 单机对局：大厅点「开始牌局」后 engine 在本地跑，界面切牌桌。
-                                vm.ui.screen == Screen.GAME -> TableScreen(
+                                // 多一个 players 非空判断：任何残留的「空牌桌」状态都不展示。
+                                vm.ui.screen == Screen.GAME && vm.ui.players.isNotEmpty() -> TableScreen(
                                     ui = vm.ui,
                                     onAction = vm::act,
                                     onNextHand = vm::nextHandNow,
