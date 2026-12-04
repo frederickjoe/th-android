@@ -183,7 +183,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 letterSpacing = 5.sp,
             )
             Text(
-                text = "离线单机 · 与机器人同桌竞技",
+                text = "离线单机 · WiFi 直连联机",
                 color = HoldemColors.TextSecondary,
                 fontSize = 11.sp,
                 letterSpacing = 1.sp,

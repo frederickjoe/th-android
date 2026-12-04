@@ -6,7 +6,7 @@
 
 ## 1. 项目速览
 
-- 纯离线 Android 德州扑克：1 名真人 + 1~8 个机器人。
+- 纯离线 Android 德州扑克：1 名真人 + 1~8 个机器人；另支持 WiFi Direct 面对面联机（局域网内，无需互联网）。
 - Kotlin + Jetpack Compose + Material3，单 Activity，竖屏。
 - 包名：`com.hfq.holdem`
 - 版本：`versionCode = 2`，`versionName = 2.0`
@@ -163,9 +163,14 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 | `GameStateStore.kt` | `saved_game_v1` 存档读写 |
 | `TimeMachinePoint.kt` | 内存中的时光机快照结构 |
 | `ui/TableScreen.kt` | 牌桌、座位、气泡、日志、吐槽、时光机、发言弹窗 |
+| `ui/ChipTable.kt` | 筹码实体层：座位筹码堆、下注取钱找零、底池散落、结算逐枚飞向赢家 |
 | `ui/LobbyScreen.kt` | 大厅、昵称/头像、高级设置 |
 | `ui/LlmSettingsDialog.kt` | 显示胜率/时光机/垃圾话/LLM 配置 |
+| `ui/MultiplayerScreens.kt` | 联机创建/加入房间、等待室 |
+| `engine/ChipDenominations.kt` | 面额拆分；初始筹码堆按面额分散分配（`spread`） |
+| `engine/ChipAllocator.kt` | 底池筹码分配与从筹码堆取钱（纯函数，单测覆盖） |
 | `llm/LlmService.kt` | OpenAI 兼容请求；按思考模式添加 `thinking.type` / `enable_thinking` / `reasoning_effort` |
+| `net/` | WiFi Direct 联机：协议、房主服务器、客人客户端、快照脱敏、座位旋转 |
 
 ### 4.1 存档与 SharedPreferences
 
