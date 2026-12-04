@@ -95,6 +95,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.CardUtil
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -881,70 +882,6 @@ private fun TableArea(
             )
         }
 
-        ui.bubbleSpeech?.let { speech ->
-            val player = ui.players.firstOrNull { it.seat == speech.seat }
-            if (player != null) {
-                val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-                val px = cx + rx * cos(angle).toFloat()
-                val py = cy + ry * sin(angle).toFloat()
-                val seatH = if (player.isHuman) 86.dp else 80.dp
-                val seatW = if (player.isHuman) 100.dp else 88.dp
-                val avatarSize = if (player.isHuman) 32.dp else 27.dp
-                val cardWidth = if (player.isHuman) 26.dp else 22.dp
-                val cardHeight = cardWidth * 1.4f
-                val cardsWidth = cardWidth * 2 + 2.dp
-                val rowSpacing = if (player.isHuman) 4.dp else 3.dp
-                val rowWidth = avatarSize + rowSpacing + cardsWidth
-                val rowLeft = (seatW - rowWidth) * 0.5f
-                val rowHeight = maxOf(avatarSize, cardHeight)
-                val seatLeft = px - seatW / 2
-                val avatarOnRight = cos(angle) > 0.05
-                val avatarCenterX = if (avatarOnRight) {
-                    seatLeft + rowLeft + cardsWidth + rowSpacing + avatarSize * 0.5f
-                } else {
-                    seatLeft + rowLeft + avatarSize * 0.5f
-                }
-                val seatDrop = if (player.isHuman) 40.dp else 0.dp
-                val topNudge = if (sin(angle) < -0.8) 12.dp else 0.dp
-                val seatTop = py - seatH / 2 + seatShift + seatDrop + topNudge
-                val avatarTop = seatTop + 2.dp + (rowHeight - avatarSize) * 0.5f
-                val avatarBottom = avatarTop + avatarSize
-                val bubbleW = 176.dp
-                val fallbackBubbleH = 76.dp
-                val bubbleH = if (bubbleHeightPx > 0) {
-                    with(LocalDensity.current) { bubbleHeightPx.toDp() }
-                } else {
-                    fallbackBubbleH
-                }
-                val placeAbove = sin(angle) >= 0.0
-                val rawX = px - bubbleW / 2
-                val maxX = (w - bubbleW - 4.dp).coerceAtLeast(4.dp)
-                val rawY = if (placeAbove) {
-                    // 气泡在头像上方：尖角贴住头像顶边。
-                    avatarTop - bubbleH - 5.dp
-                } else {
-                    // 气泡在头像下方：盖住名字/筹码，尖角贴住头像底边。
-                    avatarBottom + 5.dp
-                }
-                val maxY = (h - bubbleH - 4.dp).coerceAtLeast(4.dp)
-                val bubbleLeft = rawX.coerceIn(4.dp, maxX)
-                // 气泡的尖角必须水平对齐到头像中心，而不是永远在气泡正中。
-                val tailCenter = (avatarCenterX - bubbleLeft)
-                    .coerceIn(14.dp, bubbleW - 14.dp)
-                SpeechBubble(
-                    speech = speech,
-                    above = placeAbove,
-                    tailOffset = tailCenter - 5.dp,
-                    modifier = Modifier
-                        .offset(
-                            x = bubbleLeft,
-                            y = rawY.coerceIn(4.dp, maxY),
-                        )
-                        .onSizeChanged { bubbleHeightPx = it.height },
-                )
-            }
-        }
-
         // 筹码层放在最上层：座位筹码堆、底池筹码、飞行动画都在这里统一绘制。
         val density = LocalDensity.current
         val cxPx = with(density) { cx.toPx() }
@@ -1008,14 +945,22 @@ private fun TableArea(
                 } else {
                     px - w / 2f + rowLeft + av / 2f
                 }
-                // 筹码堆的锚点是整摞的底边中心：底边和头像底边对齐，放在头像外侧，
-                // 只让大面额筹码压到头像边缘一点点。新摞朝远离头像的一侧叠。
-                val dirX = if (avatarOnRight) 1f else -1f
-                anchors[player.seat] = Offset(
-                    x = avatarCx + dirX * (av / 2f + edgeGap),
-                    y = avatarCy + av / 2f,
-                )
-                directions[player.seat] = dirX.toInt()
+                // 靠近屏幕左右边缘的座位，筹码堆叠在头顶（底边贴头像上沿），
+                // 新摞从头像朝手牌方向排；其余座位仍放在手牌对面、与头像底边对齐。
+                val cardsDir = if (avatarOnRight) -1 else 1
+                if (abs(cos(angle)) > 0.8) {
+                    anchors[player.seat] = Offset(
+                        x = avatarCx,
+                        y = avatarCy - av / 2f + with(density) { 2.dp.toPx() },
+                    )
+                    directions[player.seat] = cardsDir
+                } else {
+                    anchors[player.seat] = Offset(
+                        x = avatarCx + cardsDir * -(av / 2f + edgeGap),
+                        y = avatarCy + av / 2f,
+                    )
+                    directions[player.seat] = -cardsDir
+                }
             }
             val halfWidth = with(density) { 112.dp.toPx() }
             ChipLayout(
@@ -1034,6 +979,70 @@ private fun TableArea(
             layout = chipLayout,
             modifier = Modifier.fillMaxSize(),
         )
+
+        ui.bubbleSpeech?.let { speech ->
+            val player = ui.players.firstOrNull { it.seat == speech.seat }
+            if (player != null) {
+                val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
+                val px = cx + rx * cos(angle).toFloat()
+                val py = cy + ry * sin(angle).toFloat()
+                val seatH = if (player.isHuman) 86.dp else 80.dp
+                val seatW = if (player.isHuman) 100.dp else 88.dp
+                val avatarSize = if (player.isHuman) 32.dp else 27.dp
+                val cardWidth = if (player.isHuman) 26.dp else 22.dp
+                val cardHeight = cardWidth * 1.4f
+                val cardsWidth = cardWidth * 2 + 2.dp
+                val rowSpacing = if (player.isHuman) 4.dp else 3.dp
+                val rowWidth = avatarSize + rowSpacing + cardsWidth
+                val rowLeft = (seatW - rowWidth) * 0.5f
+                val rowHeight = maxOf(avatarSize, cardHeight)
+                val seatLeft = px - seatW / 2
+                val avatarOnRight = cos(angle) > 0.05
+                val avatarCenterX = if (avatarOnRight) {
+                    seatLeft + rowLeft + cardsWidth + rowSpacing + avatarSize * 0.5f
+                } else {
+                    seatLeft + rowLeft + avatarSize * 0.5f
+                }
+                val seatDrop = if (player.isHuman) 40.dp else 0.dp
+                val topNudge = if (sin(angle) < -0.8) 12.dp else 0.dp
+                val seatTop = py - seatH / 2 + seatShift + seatDrop + topNudge
+                val avatarTop = seatTop + 2.dp + (rowHeight - avatarSize) * 0.5f
+                val avatarBottom = avatarTop + avatarSize
+                val bubbleW = 176.dp
+                val fallbackBubbleH = 76.dp
+                val bubbleH = if (bubbleHeightPx > 0) {
+                    with(LocalDensity.current) { bubbleHeightPx.toDp() }
+                } else {
+                    fallbackBubbleH
+                }
+                val placeAbove = sin(angle) >= 0.0
+                val rawX = px - bubbleW / 2
+                val maxX = (w - bubbleW - 4.dp).coerceAtLeast(4.dp)
+                val rawY = if (placeAbove) {
+                    // 气泡在头像上方：尖角贴住头像顶边。
+                    avatarTop - bubbleH - 5.dp
+                } else {
+                    // 气泡在头像下方：盖住名字/筹码，尖角贴住头像底边。
+                    avatarBottom + 5.dp
+                }
+                val maxY = (h - bubbleH - 4.dp).coerceAtLeast(4.dp)
+                val bubbleLeft = rawX.coerceIn(4.dp, maxX)
+                // 气泡的尖角必须水平对齐到头像中心，而不是永远在气泡正中。
+                val tailCenter = (avatarCenterX - bubbleLeft)
+                    .coerceIn(14.dp, bubbleW - 14.dp)
+                SpeechBubble(
+                    speech = speech,
+                    above = placeAbove,
+                    tailOffset = tailCenter - 5.dp,
+                    modifier = Modifier
+                        .offset(
+                            x = bubbleLeft,
+                            y = rawY.coerceIn(4.dp, maxY),
+                        )
+                        .onSizeChanged { bubbleHeightPx = it.height },
+                )
+            }
+        }
     }
 
     if (showTimeMachine) {
@@ -1882,9 +1891,12 @@ private fun CenterContent(
         val boardCardWidth = when {
             ui.players.size >= 8 -> 35.dp
             ui.players.size <= 4 -> 31.dp
+            // 5 人桌左右两侧的座位最靠近屏幕边缘，公共牌要用小一号，
+            // 否则会压住两边玩家的手牌。
+            ui.players.size == 5 -> 33.dp
             else -> 38.dp
         }
-        val boardGap = if (ui.players.size >= 8 || ui.players.size <= 4) 3.dp else 4.dp
+        val boardGap = if (ui.players.size >= 8 || ui.players.size <= 5) 3.dp else 4.dp
         Row(horizontalArrangement = Arrangement.spacedBy(boardGap)) {
             repeat(5) { index ->
                 val card = ui.board.getOrNull(index)

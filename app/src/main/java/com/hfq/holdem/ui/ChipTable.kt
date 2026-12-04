@@ -61,7 +61,7 @@ private const val MAX_PILE_CHIPS = ROWS_PER_COLUMN * MAX_COLUMNS
 /** 座位筹码堆的锚点（px）和底池筹码区（px），由牌桌布局计算后传进来。 */
 internal data class ChipLayout(
     val seatAnchors: Map<Int, Offset>,
-    /** 每个座位的筹码堆向哪边加新摞：+1 向右，-1 向左。 */
+    /** 每个座位新摞的叠放方向（朝手牌一侧）：+1 向右，-1 向左。 */
     val seatDirections: Map<Int, Int>,
     val potZone: Rect,
 )
