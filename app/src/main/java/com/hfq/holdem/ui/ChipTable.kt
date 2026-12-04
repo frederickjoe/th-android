@@ -54,7 +54,7 @@ private const val CHIP_SPOT_ANGLE_RAD = 0.30f
 private const val SIDE_CHIP_SCALE = 0.72f
 
 /** 每摞最多几枚、最多几摞；超过就把小筹码兑成大面额。 */
-private const val ROWS_PER_COLUMN = 12
+private const val ROWS_PER_COLUMN = 10
 private const val MAX_COLUMNS = 3
 private const val MAX_PILE_CHIPS = ROWS_PER_COLUMN * MAX_COLUMNS
 
