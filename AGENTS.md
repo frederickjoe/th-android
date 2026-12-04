@@ -11,7 +11,7 @@
 - 包名：`com.hfq.holdem`
 - 版本：`versionCode = 2`，`versionName = 2.0`
 - `minSdk = 24`，`targetSdk = 35`，`compileSdk = 35`
-- 入口：`com.hfq.holdem/.MainActivity`
+- 入口：`com.hfq.holdem/.MainActivity`（`launchMode=singleTask`，全局只保留一个实例/任务，避免从旧任务退回时看到残留牌局）
 - 仅“垃圾话”功能会访问 LLM 服务；牌局本身完全离线。
 
 核心不变量：
