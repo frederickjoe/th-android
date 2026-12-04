@@ -53,9 +53,16 @@ private const val CHIP_SPOT_ANGLE_RAD = 0.30f
 /** 座位前筹码堆的缩放：底池和飞行中的正面筹码保持原尺寸。 */
 private const val SIDE_CHIP_SCALE = 0.72f
 
+/** 每摞最多几枚、最多几摞；超过就把小筹码兑成大面额。 */
+private const val ROWS_PER_COLUMN = 8
+private const val MAX_COLUMNS = 3
+private const val MAX_PILE_CHIPS = ROWS_PER_COLUMN * MAX_COLUMNS
+
 /** 座位筹码堆的锚点（px）和底池筹码区（px），由牌桌布局计算后传进来。 */
 internal data class ChipLayout(
     val seatAnchors: Map<Int, Offset>,
+    /** 每个座位的筹码堆向哪边加新摞：+1 向右，-1 向左。 */
+    val seatDirections: Map<Int, Int>,
     val potZone: Rect,
 )
 
@@ -450,17 +457,32 @@ internal class ChipTableState {
     private fun layoutPile(seat: Int, layout: ChipLayout, density: Density) {
         val pile = piles[seat] ?: return
         val anchor = layout.seatAnchors[seat] ?: return
+        // 超过 3 摞就把零散小筹码兑成大面额，保证筹码堆不会越摆越宽。
+        if (pile.size > MAX_PILE_CHIPS) colorUp(pile, density)
         pile.sortWith(compareByDescending<Chip> { it.denom }.thenBy { it.id })
         val stepY = with(density) { 3.3.dp.toPx() }
-        val columnWidth = with(density) { 12.dp.toPx() }
+        // 摞与摞之间多压一点，屏幕边缘的座位也放得下。
+        val columnWidth = with(density) { 8.dp.toPx() }
+        val dir = (layout.seatDirections[seat] ?: 1).toFloat()
         pile.forEachIndexed { index, chip ->
-            val column = index / 8
-            val row = index % 8
+            val column = index / ROWS_PER_COLUMN
+            val row = index % ROWS_PER_COLUMN
             // 锚点是整摞的底边：最下面一枚筹码的底边正好落在锚点上。
             val halfHeight = chip.sizePx * SIDE_CHIP_SCALE * 0.30f / 2f
-            chip.x = anchor.x + column * columnWidth + jitterX(chip.id)
+            chip.x = anchor.x + dir * column * columnWidth + jitterX(chip.id)
             chip.y = anchor.y - row * stepY - halfHeight + jitterY(chip.id)
         }
+    }
+
+    /** 把一堆零散筹码兑成大面额：总额不变，枚数大幅减少（仅用于超过 3 摞时）。 */
+    private fun colorUp(pile: MutableList<Chip>, density: Density) {
+        val total = pile.sumOf { it.denom }
+        val rebuilt = mutableListOf<Chip>()
+        ChipDenominations.decompose(total).forEach { (denom, count) ->
+            repeat(count) { rebuilt += newChip(denom, 0f, 0f, side = true, density) }
+        }
+        pile.clear()
+        pile += rebuilt
     }
 
     private fun newChip(denom: Int, x: Float, y: Float, side: Boolean, density: Density): Chip {

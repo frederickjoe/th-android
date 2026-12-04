@@ -983,7 +983,9 @@ private fun TableArea(
             val cardGap = with(density) { 2.dp.toPx() }
             val topPad = with(density) { 2.dp.toPx() }
             val edgeGap = with(density) { 5.dp.toPx() }
-            val anchors = ui.players.associate { player ->
+            val anchors = mutableMapOf<Int, Offset>()
+            val directions = mutableMapOf<Int, Int>()
+            ui.players.forEach { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
                 val px = cxPx + rxPx * cos(angle).toFloat()
                 val py = cyPx + ryPx * sin(angle).toFloat()
@@ -999,7 +1001,7 @@ private fun TableArea(
                 val nudge = if (sin(angle) < -0.8) topNudgePx else 0f
                 val seatTop = py - h / 2f + shiftPx + drop + nudge
                 val rowH = maxOf(av, cw * 1.4f)
-            val avatarCy = seatTop + topPad + rowH / 2f
+                val avatarCy = seatTop + topPad + rowH / 2f
                 val avatarOnRight = cos(angle) > 0.05
                 val avatarCx = if (avatarOnRight) {
                     px + w / 2f - rowLeft - av / 2f
@@ -1007,16 +1009,18 @@ private fun TableArea(
                     px - w / 2f + rowLeft + av / 2f
                 }
                 // 筹码堆的锚点是整摞的底边中心：底边和头像底边对齐，放在头像外侧，
-                // 只让大面额筹码压到头像边缘一点点。
+                // 只让大面额筹码压到头像边缘一点点。新摞朝远离头像的一侧叠。
                 val dirX = if (avatarOnRight) 1f else -1f
-                player.seat to Offset(
+                anchors[player.seat] = Offset(
                     x = avatarCx + dirX * (av / 2f + edgeGap),
                     y = avatarCy + av / 2f,
                 )
+                directions[player.seat] = dirX.toInt()
             }
             val halfWidth = with(density) { 112.dp.toPx() }
             ChipLayout(
                 seatAnchors = anchors,
+                seatDirections = directions,
                 potZone = Rect(
                     left = cxPx - halfWidth,
                     top = cyPx - with(density) { 72.dp.toPx() },
