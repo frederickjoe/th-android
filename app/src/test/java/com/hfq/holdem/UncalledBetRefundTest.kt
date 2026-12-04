@@ -148,4 +148,35 @@ class UncalledBetRefundTest {
         // 筹码守恒：5×1000 + 200。
         assertEquals(5200, e.players.sumOf { it.chips })
     }
+
+    /**
+     * 场景三：退回未跟注部分时不得整堆重排底池筹码。
+     * 翻前 6 人各投入 20（小盲是两枚 10，其余是五枚 20），河牌下注 500 无人跟、全弃。
+     * 退回的 500 正好是账本里那枚 500 筹码：底池剩下的必须还是原来积累的
+     * {10×2, 20×5}，而不是把 120 重新贪心拆分出的 {20×6}。
+     */
+    @Test
+    fun foldWin_potLedgerKeepsAccumulatedChips() {
+        val engine = GameEngine(config(), seed = 42L)
+        assertTrue(engine.startHand())
+        callPreflop(engine)
+        engine.advanceStreet() // 翻牌
+        checkStreet(engine)
+        engine.advanceStreet() // 转牌
+        checkStreet(engine)
+        engine.advanceStreet() // 河牌
+
+        val bettor = engine.toAct
+        assertTrue(engine.applyAction(bettor, Action.Raise(500)))
+        var guard = 0
+        while (engine.phase == Phase.BETTING && guard++ < 200) {
+            assertTrue(engine.applyAction(engine.toAct, Action.Fold))
+        }
+        assertEquals(Phase.HAND_OVER, engine.phase)
+
+        // 桌面上看着积累起来的那堆筹码原样保留，赢钱动画飞的就是它。
+        assertEquals(mapOf(10 to 2, 20 to 5), engine.potChips)
+        assertEquals(120, ChipDenominations.total(engine.potChips))
+        assertEquals(7, engine.potChipStack.size)
+    }
 }

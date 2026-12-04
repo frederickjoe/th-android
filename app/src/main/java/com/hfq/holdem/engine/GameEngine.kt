@@ -426,9 +426,8 @@ class GameEngine(
     }
 
     /**
-     * 退还未跟注或恢复存档时按每位玩家的本手投入重建。
-     * 退回的金额不一定能由底池里现有的筹码原样拆出，只能重排；
-     * 保证「筹码总额 == 底池金额」。
+     * 按每位玩家的本手投入重建底池筹码。仅用于旧存档恢复（没有入池顺序字段）
+     * 和取款兜底：退回/重排无法精确进行时，保证「筹码总额 == 底池金额」。
      */
     private fun rebuildPotChips() {
         potChips.clear()
@@ -523,8 +522,68 @@ class GameEngine(
             top.chips += refund
             top.totalCommitted -= refund
             top.streetBet = (top.streetBet - refund).coerceAtLeast(0)
-            rebuildPotChips()
+            removePotChips(refund)
         }
+    }
+
+    /**
+     * 从底池账本里取回 [refund]（未跟注部分退回下注者）。
+     * 尽量原样拿走底池里已有的筹码：先试大面额整额取回——退回的通常就是
+     * 刚才那笔超额下注本身；凑不齐再从小面额逐枚拿、拿最小一枚找零。
+     * 只动退款涉及的几枚，摊牌时飞向赢家的仍是桌面上看着积累起来的那堆筹码。
+     */
+    private fun removePotChips(refund: Int) {
+        val plan = takePlan(refund, smallestFirst = false, allowChange = false)
+            ?: takePlan(refund, smallestFirst = true, allowChange = true)
+        if (plan == null) {
+            // 理论上到不了（退款必然不超过底池总额）：兜底保证总额一致。
+            rebuildPotChips()
+            return
+        }
+        plan.removed.forEach { (value, count) -> repeat(count) { takeFromPot(value) } }
+        plan.change.forEach { (value, count) ->
+            ChipDenominations.add(potChips, mapOf(value to count))
+            repeat(count) { potChipStack += value }
+        }
+    }
+
+    private class RefundPlan(
+        val removed: MutableMap<Int, Int>,
+        val change: Map<Int, Int> = emptyMap(),
+    )
+
+    /** 在账本副本上模拟取款，不直接改底池；[smallestFirst] 从小面额拿，[allowChange] 允许拿一枚找零。 */
+    private fun takePlan(refund: Int, smallestFirst: Boolean, allowChange: Boolean): RefundPlan? {
+        val scratch = LinkedHashMap(potChips)
+        val order = if (smallestFirst) ChipDenominations.VALUES.reversed() else ChipDenominations.VALUES.toList()
+        val removed = linkedMapOf<Int, Int>()
+        var rest = refund
+        for (value in order) {
+            while (rest >= value && (scratch[value] ?: 0) > 0) {
+                scratch[value] = scratch[value]!! - 1
+                if (scratch[value] == 0) scratch.remove(value)
+                removed[value] = (removed[value] ?: 0) + 1
+                rest -= value
+            }
+        }
+        if (rest > 0) {
+            if (!allowChange) return null
+            // 剩余筹码面额都比 rest 大：拿最小的一枚找零，尽量少动原有筹码。
+            val cover = ChipDenominations.VALUES.reversed().firstOrNull { (scratch[it] ?: 0) > 0 }
+                ?: return null
+            scratch[cover] = scratch[cover]!! - 1
+            if (scratch[cover] == 0) scratch.remove(cover)
+            removed[cover] = (removed[cover] ?: 0) + 1
+            val change = cover - rest
+            return if (change > 0) RefundPlan(removed, ChipDenominations.decompose(change)) else RefundPlan(removed)
+        }
+        return RefundPlan(removed)
+    }
+
+    private fun takeFromPot(value: Int) {
+        ChipDenominations.remove(potChips, mapOf(value to 1))
+        val i = potChipStack.lastIndexOf(value)
+        if (i >= 0) potChipStack.removeAt(i)
     }
 
     private fun finishByFold() {
