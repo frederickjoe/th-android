@@ -1,6 +1,7 @@
 package com.hfq.holdem.net
 
 import android.content.Context
+import android.net.wifi.p2p.WifiP2pDevice
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.RoomConfig
@@ -87,6 +88,10 @@ class MultiplayerController(private val appContext: Context) {
     private val _rooms = MutableStateFlow<List<P2pRoom>>(emptyList())
     val rooms: StateFlow<List<P2pRoom>> = _rooms
 
+    /** 客人端：搜到的对端设备（房间广播收不到时的兜底入口）。 */
+    private val _peers = MutableStateFlow<List<P2pPeer>>(emptyList())
+    val peers: StateFlow<List<P2pPeer>> = _peers
+
     // 房间参数（创建时确定）
     private var roomSeats = 6
     private var roomBots = 2
@@ -126,6 +131,10 @@ class MultiplayerController(private val appContext: Context) {
 
             override fun onRoomsChanged(rooms: List<P2pRoom>) {
                 _rooms.value = rooms
+            }
+
+            override fun onPeersChanged(peers: List<P2pPeer>) {
+                _peers.value = peers.filter { it.status == WifiP2pDevice.AVAILABLE || it.status == WifiP2pDevice.INVITED }
             }
 
             override fun onGroupReady(info: android.net.wifi.p2p.WifiP2pInfo) {

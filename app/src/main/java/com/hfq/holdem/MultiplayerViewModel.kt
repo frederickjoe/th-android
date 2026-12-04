@@ -21,6 +21,7 @@ class MultiplayerViewModel(app: Application) : AndroidViewModel(app) {
     val error = mp.error
     val mySeat = mp.mySeat
     val rooms = mp.rooms
+    val peers = mp.peers
 
     fun createRoom(
         roomName: String,

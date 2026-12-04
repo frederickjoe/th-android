@@ -30,6 +30,13 @@ data class P2pRoom(
     val lastSeenMs: Long = 0,
 )
 
+/** 搜索到的 WiFi Direct 对端设备：即使房间广播收不到，也能看到对方手机并直接加入。 */
+data class P2pPeer(
+    val deviceAddress: String,
+    val deviceName: String,
+    val status: Int,
+)
+
 /**
  * WiFi Direct（P2P）封装：房主建组并用 DNS-SD 广播房间；客人搜服务、连组。
  * 建组成功后房主是 Group Owner，客人在 onGroupReady 里拿到 Owner 地址去连 TCP。
@@ -43,6 +50,8 @@ class WifiDirectController(
         fun onP2pEnabled(enabled: Boolean)
         /** 客人端：搜到的房间列表更新。 */
         fun onRoomsChanged(rooms: List<P2pRoom>)
+        /** 客人端：搜到的对端设备列表更新。 */
+        fun onPeersChanged(peers: List<P2pPeer>)
         /** P2P 组就绪：房主 isOwner=true；客人带 groupOwnerAddress 去连 socket。 */
         fun onGroupReady(info: WifiP2pInfo)
         fun onGroupDissolved()
@@ -61,6 +70,19 @@ class WifiDirectController(
     private val _roomsFlow = MutableStateFlow<List<P2pRoom>>(emptyList())
     val roomsFlow: StateFlow<List<P2pRoom>> = _roomsFlow
 
+    private val _peersFlow = MutableStateFlow<List<P2pPeer>>(emptyList())
+    val peersFlow: StateFlow<List<P2pPeer>> = _peersFlow
+
+    private val peerListListener = WifiP2pManager.PeerListListener { peers ->
+        _peersFlow.value = peers.deviceList.map { d ->
+            P2pPeer(
+                deviceAddress = d.deviceAddress,
+                deviceName = d.deviceName.ifBlank { "未命名设备" },
+                status = d.status,
+            )
+        }
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
@@ -76,8 +98,10 @@ class WifiDirectController(
                     }
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
-                    // 服务发现模式下，房间信息走 DNS-SD 回调，这里只在发现期间保持刷新。
-                    if (discovering) refreshDiscovery()
+                    // 拉取最新对端列表：即使 DNS-SD 房间广播收不到，设备也在这里出现。
+                    if (discovering) {
+                        runCatching { manager?.requestPeers(channel, peerListListener) }
+                    }
                 }
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
                     val info = intent.getParcelableExtra<WifiP2pInfo>(WifiP2pManager.EXTRA_WIFI_P2P_INFO)
@@ -188,11 +212,10 @@ class WifiDirectController(
         mgr.addLocalService(ch, serviceInfo, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
                 advertising = true
-                mgr.discoverPeers(ch, null)
             }
 
             override fun onFailure(reason: Int) {
-                listener.onError("房间广播失败（错误码 $reason）")
+                listener.onError("房间广播失败（${reasonText(reason)}）")
             }
         })
     }
@@ -244,13 +267,15 @@ class WifiDirectController(
     // ---------- 客人：搜索房间 ----------
 
     @SuppressLint("MissingPermission")
-    fun startDiscovery() {
-        val mgr = manager ?: return
+    fun startDiscovery() {        val mgr = manager ?: return
         val ch = channel ?: return
         if (discovering) return
         rooms.clear()
         _roomsFlow.value = emptyList()
+        _peersFlow.value = emptyList()
         seenDevices.clear()
+        // 清掉残留的旧直连组（上次异常退出可能留下），否则可能无法发现/加入新组。
+        runCatching { mgr.removeGroup(ch, null) }
         mgr.setDnsSdResponseListeners(ch, serviceListener, txtListener)
         mgr.addServiceRequest(
             ch,
@@ -258,7 +283,7 @@ class WifiDirectController(
             object : WifiP2pManager.ActionListener {
                 override fun onSuccess() = Unit
                 override fun onFailure(reason: Int) {
-                    listener.onError("无法发起房间搜索（错误码 $reason）")
+                    listener.onError("无法发起房间搜索（${reasonText(reason)}）")
                 }
             },
         )
@@ -268,7 +293,7 @@ class WifiDirectController(
             }
 
             override fun onFailure(reason: Int) {
-                listener.onError("搜索失败（错误码 $reason），请确认已开启定位服务")
+                listener.onError("搜索失败（${reasonText(reason)}），请确认已开启定位服务")
             }
         })
     }
@@ -283,6 +308,7 @@ class WifiDirectController(
         runCatching { manager?.clearServiceRequests(channel, null) }
         rooms.clear()
         _roomsFlow.value = emptyList()
+        _peersFlow.value = emptyList()
     }
 
     /** 是否正在扫描房间。 */
@@ -323,7 +349,7 @@ class WifiDirectController(
         mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() = Unit
             override fun onFailure(reason: Int) {
-                listener.onError("连接失败（错误码 $reason）")
+                listener.onError("连接失败（${reasonText(reason)}），请稍后重试")
             }
         })
     }
@@ -334,7 +360,7 @@ class WifiDirectController(
         mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() = Unit
             override fun onFailure(reason: Int) {
-                listener.onError("创建房间失败（错误码 $reason），请先在系统设置里断开旧的直连组")
+                listener.onError("创建房间失败（${reasonText(reason)}），请先在系统设置里断开旧的直连组")
             }
         })
     }
@@ -349,5 +375,14 @@ class WifiDirectController(
         const val GAME_PORT = 48231
         /** 房间广播超过这个时长没有刷新就从列表里清掉。 */
         private const val ROOM_STALE_MS = 60_000L
+
+        /** 把 WifiP2pManager 的失败码翻译成人话。 */
+        fun reasonText(reason: Int): String = when (reason) {
+            0 -> "内部错误"
+            1 -> "设备不支持 P2P"
+            2 -> "系统繁忙，稍后再试"
+            3 -> "缺少定位权限"
+            else -> "错误码 $reason"
+        }
     }
 }

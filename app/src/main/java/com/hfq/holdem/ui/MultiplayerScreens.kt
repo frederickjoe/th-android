@@ -92,7 +92,25 @@ fun MultiplayerHomeScreen(
     }
     val difficulty = Difficulty.values().firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
     val rooms by vm.rooms.collectAsState()
+    val peers by vm.peers.collectAsState()
     val error by vm.error.collectAsState()
+
+    // 房间广播 + 裸设备合并：DNS-SD 收不到时，对方手机也会以设备名出现，同样可点。
+    val joinEntries = remember(rooms, peers) {
+        val seen = mutableSetOf<String>()
+        buildList {
+            rooms.forEach { r ->
+                if (seen.add(r.deviceAddress)) {
+                    add(Triple(r.deviceAddress, r.roomName, "房主 ${r.hostName} · ${r.humansJoined + r.bots}/${r.seats} 人"))
+                }
+            }
+            peers.forEach { p ->
+                if (seen.add(p.deviceAddress)) {
+                    add(Triple(p.deviceAddress, p.deviceName, "WiFi Direct 设备 · 点按尝试加入"))
+                }
+            }
+        }
+    }
 
     BackHandler {
         if (vm.phase.value != com.hfq.holdem.net.MpPhase.LOBBY) {
@@ -368,22 +386,22 @@ fun MultiplayerHomeScreen(
                         fontSize = 10.sp,
                     )
 
-                    if (rooms.isEmpty()) {
+                    if (joinEntries.isEmpty()) {
                         Text(
-                            text = "未发现房间，试试让房主刷新，或点上面的按钮重新搜索",
+                            text = "未发现房间。请确认：房主停在等待室、双方 WLAN 已打开、定位服务已开启、两台手机离得够近。等几秒会自动重扫。",
                             color = HoldemColors.TextSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 10.dp),
                         )
                     } else {
-                        rooms.forEach { room ->
+                        joinEntries.forEach { (addr, title, subtitle) ->
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(HoldemColors.PanelLight)
                                     .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
-                                    .clickable { vm.joinRoom(room.deviceAddress) }
+                                    .clickable { vm.joinRoom(addr) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -391,13 +409,13 @@ fun MultiplayerHomeScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        text = room.roomName,
+                                        text = title,
                                         color = HoldemColors.TextPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = "房主 ${room.hostName} · ${room.humansJoined + room.bots}/${room.seats} 人",
+                                        text = subtitle,
                                         color = HoldemColors.TextSecondary,
                                         fontSize = 11.sp,
                                     )
