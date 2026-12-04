@@ -2,6 +2,7 @@ package com.hfq.holdem
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,6 +60,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
     private var chipFlightId = 0L
     private var loggedHand = -1
     private var loggedLines = 0
+    // 存档限流：记录上次落盘时刻，高频刷新时不每次都序列化整局 JSON。
+    private var lastPersistElapsed = 0L
     // 引擎日志是滚动窗口（最多 24 条），不能只靠 size 判断是否有新行。
     private var lastSyncedLogLine: String? = null
     private var chipsAtHandStart = IntArray(0)
@@ -108,6 +111,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         timeMachineEnabled = loadTimeMachineEnabled()
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
+        // 新的一局第一次刷新就落盘，不受上一局留下的限流时钟影响。
+        lastPersistElapsed = 0L
         val newEngine = GameEngine(config)
         engine = newEngine
         brain = BotBrain(config.difficulty)
@@ -171,7 +176,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                         // 展示摊牌结果，稍作停顿后判断是否终局；不再自动开始下一手。
                         delay(2200)
                         evaluateEndState()
-                        refresh()
+                        // 一手结束是等待点，之后可能长时间没有事件，存档要立即落盘。
+                        refresh(forcePersist = true)
                         return@launch
                     }
 
@@ -195,7 +201,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                             thinkingSeat = -1
                             captureTimeMachinePoint(e)
                             startWinRate(e)
-                            refresh()
+                            // 轮到真人是停等点，之后可能长时间没有事件，存档要立即落盘。
+                            refresh(forcePersist = true)
                             return@launch
                         }
                         thinkingSeat = seat
@@ -229,7 +236,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             e.applyAction(0, action)
             recordChipFlights(e, committedBefore, winsBefore, actorSeat = 0)
             thinkingSeat = -1
-            refresh()
+            refresh(forcePersist = true)
             drive()
         }
     }
@@ -398,7 +405,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
                 while (timeMachinePoints.size > index + 1) timeMachinePoints.removeLast()
 
                 ui = ui.copy(gameOver = false, humanBusted = false, spectating = false, gameOverText = "")
-                refresh()
+                refresh(forcePersist = true)
                 drive()
             } finally {
                 if (epoch == gameEpoch) rewinding = false
@@ -926,7 +933,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         while (talkTimeline.size > TALK_TIMELINE_LIMIT) talkTimeline.removeFirst()
     }
 
-    private fun refresh() {
+    private fun refresh(forcePersist: Boolean = false) {
         val e = engine
         if (e == null) {
             ui = ui.copy(screen = Screen.LOBBY)
@@ -1036,17 +1043,24 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
             bubbleSpeech = bubbleSpeech,
             humanProfile = humanProfile,
         )
-        persistGame()
+        persistGame(force = forcePersist)
     }
 
     /** 供 Activity 在退到后台时立即落盘。 */
     fun persistNow() {
-        persistGame()
+        persistGame(force = true)
     }
 
-    private fun persistGame() {
+    private fun persistGame(force: Boolean = false) {
         val e = engine ?: return
         if (ui.screen != Screen.GAME) return
+        // 刷新非常频繁（每个机器人动作、每个街道推进 tick 都会刷新），
+        // 整局 JSON 序列化不便宜，限流到最快每秒一次；
+        // 轮到真人、本手结束、真人行动、时光机回退这些关键时刻走 force 立即落盘，
+        // 退到后台的 persistNow() 也是 force，保证杀进程前存档尽量新。
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastPersistElapsed < PERSIST_MIN_INTERVAL_MS) return
+        lastPersistElapsed = now
         GameStateStore.save(
             getApplication(),
             SavedGame(
@@ -1136,7 +1150,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         )
         refresh()
         evaluateEndState()
-        refresh()
+        refresh(forcePersist = true)
         drive()
     }
 
@@ -1195,5 +1209,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app) {
         const val TALK_QUEUE_LIMIT = 3
         const val TIME_MACHINE_LIMIT = 80
         const val BUBBLE_DURATION_MS = 5000L
+        /** 存档限流：两次落盘之间的最小间隔。 */
+        const val PERSIST_MIN_INTERVAL_MS = 1_000L
     }
 }
