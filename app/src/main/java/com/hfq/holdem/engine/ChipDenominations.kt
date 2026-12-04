@@ -4,8 +4,33 @@ package com.hfq.holdem.engine
 object ChipDenominations {
     val VALUES = intArrayOf(500, 100, 50, 20, 10, 5)
 
+    /** 初始筹码堆打底用的面额：各放一枚。 */
+    private val SEED_VALUES = intArrayOf(100, 50, 20, 10, 5)
+
     /** 把金额精确拆成筹码，优先用大面额；金额是 5 的倍数时一定拆得尽。 */
     fun decompose(amount: Int): Map<Int, Int> = decomposeCapped(amount, Int.MAX_VALUE)
+
+    /**
+     * 初始筹码堆的面额分配：每个面额都露一点，避免整摞只有 500。
+     * 先各放一枚小面额打底，剩下的用大面额补齐，总额精确等于 [amount]。
+     */
+    fun spread(amount: Int): Map<Int, Int> {
+        val rest0 = amount.coerceAtLeast(0)
+        if (rest0 < SEED_VALUES.sum()) return decompose(rest0)
+        val result = linkedMapOf<Int, Int>()
+        var rest = rest0
+        for (value in SEED_VALUES) {
+            result[value] = 1
+            rest -= value
+        }
+        for (value in VALUES) {
+            while (rest >= value) {
+                result[value] = (result[value] ?: 0) + 1
+                rest -= value
+            }
+        }
+        return result
+    }
 
     /** 动画示意用：只取最多 [maxChips] 枚，不保证金额精确。 */
     fun sample(amount: Int, maxChips: Int = 4): Map<Int, Int> = decomposeCapped(amount, maxChips)

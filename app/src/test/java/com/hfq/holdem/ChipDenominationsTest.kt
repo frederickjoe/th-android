@@ -48,4 +48,28 @@ class ChipDenominationsTest {
         assertEquals(100, ChipDenominations.total(pot))
         assertEquals(mapOf(100 to 1), pot)
     }
+
+    @Test
+    fun spreadInitialStackUsesEveryDenomination() {
+        val chips = ChipDenominations.spread(1000)
+        assertEquals(1000, ChipDenominations.total(chips))
+        // 1000 不要再是两枚 500，而是各面额都有。
+        assertTrue("应至少覆盖 5 个面额：$chips", chips.size >= 5)
+        assertEquals(1, chips[500])
+        assertTrue(chips.values.sum() > 4)
+    }
+
+    @Test
+    fun spreadKeepsAmountExactForCommonStacks() {
+        for (amount in listOf(500, 1000, 2000, 5000)) {
+            val chips = ChipDenominations.spread(amount)
+            assertEquals("$amount 拆分后总额必须一致：$chips", amount, ChipDenominations.total(chips))
+        }
+    }
+
+    @Test
+    fun spreadFallsBackForTinyStacks() {
+        assertEquals(40, ChipDenominations.total(ChipDenominations.spread(40)))
+        assertEquals(5, ChipDenominations.total(ChipDenominations.spread(5)))
+    }
 }

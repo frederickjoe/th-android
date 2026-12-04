@@ -400,7 +400,8 @@ internal class ChipTableState {
 
     private fun buildPile(seat: Int, stack: Int, layout: ChipLayout, density: Density) {
         val list = mutableListOf<Chip>()
-        ChipDenominations.decompose(stack.coerceAtLeast(0)).forEach { (denom, count) ->
+        // 初始/重建筹码堆用「每个面额都有一点」的分配，不整摞都是 500。
+        ChipDenominations.spread(stack.coerceAtLeast(0)).forEach { (denom, count) ->
             repeat(count) {
                 list += newChip(denom, 0f, 0f, side = true, density)
             }
