@@ -348,7 +348,7 @@ fun MultiplayerHomeScreen(
                         )
                     }
                     Text(
-                        text = "创建后你的手机会成为热点，朋友在同一间屋里搜索即可加入",
+                        text = "朋友在同一间屋即可搜索加入",
                         color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                         fontSize = 10.sp,
                     )
@@ -366,7 +366,7 @@ fun MultiplayerHomeScreen(
                 ) {
                     if (!locationEnabled) {
                         Text(
-                            text = "⚠ 请先打开系统定位服务（WiFi Direct 搜索需要定位权限）",
+                            text = "⚠ 请先打开系统定位服务，否则搜不到房间",
                             color = Color(0xFFFFD54F),
                             fontSize = 12.sp,
                         )
