@@ -840,49 +840,8 @@ private fun TableArea(
                 .offset(y = cy - h * 0.5f - 4.dp),
         )
 
-        SpeechTray(
-            ui = ui,
-            expanded = trayExpanded,
-            onToggle = { trayExpanded = !trayExpanded },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 8.dp, top = 0.dp),
-        )
-
-        ActionLogPanel(
-            lines = ui.log,
-            handNumber = ui.handNumber,
-            expanded = logExpanded,
-            onToggle = { logExpanded = !logExpanded },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 8.dp, bottom = 6.dp),
-        )
-
-        // 联机行动倒计时：轮到自己时出现在右下角（联机无时光机，此处空闲），超时自动弃牌。
-        TurnCountdownRing(
-            ui = ui,
-            onTimeout = onTurnTimeout,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 10.dp, bottom = 10.dp),
-        )
-
-        if (ui.timeMachineEnabled) {
-            TimeMachineButton(
-                pointCount = ui.timeMachinePoints.size,
-                onClick = {
-                    // 打开时冻结列表，避免机器人在背后行动时列表插入新行导致误点。
-                    timeMachinePoints = ui.timeMachinePoints
-                    showTimeMachine = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 6.dp),
-            )
-        }
-
-        // 筹码层放在最上层：座位筹码堆、底池筹码、飞行动画都在这里统一绘制。
+        // 筹码层：座位筹码堆、底池筹码、飞行动画。画在座位和公共牌之上，
+        // 但排在日志/吐槽面板之下，面板永远不会被筹码盖住。
         val density = LocalDensity.current
         val cxPx = with(density) { cx.toPx() }
         val cyPx = with(density) { cy.toPx() }
@@ -979,6 +938,48 @@ private fun TableArea(
             layout = chipLayout,
             modifier = Modifier.fillMaxSize(),
         )
+
+        SpeechTray(
+            ui = ui,
+            expanded = trayExpanded,
+            onToggle = { trayExpanded = !trayExpanded },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 8.dp, top = 0.dp),
+        )
+
+        ActionLogPanel(
+            lines = ui.log,
+            handNumber = ui.handNumber,
+            expanded = logExpanded,
+            onToggle = { logExpanded = !logExpanded },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, bottom = 6.dp),
+        )
+
+        // 联机行动倒计时：轮到自己时出现在右下角（联机无时光机，此处空闲），超时自动弃牌。
+        TurnCountdownRing(
+            ui = ui,
+            onTimeout = onTurnTimeout,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 10.dp, bottom = 10.dp),
+        )
+
+        if (ui.timeMachineEnabled) {
+            TimeMachineButton(
+                pointCount = ui.timeMachinePoints.size,
+                onClick = {
+                    // 打开时冻结列表，避免机器人在背后行动时列表插入新行导致误点。
+                    timeMachinePoints = ui.timeMachinePoints
+                    showTimeMachine = true
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 6.dp),
+            )
+        }
 
         ui.bubbleSpeech?.let { speech ->
             val player = ui.players.firstOrNull { it.seat == speech.seat }
