@@ -74,9 +74,9 @@ $BUILD_TOOLS/apksigner sign \
   --ks-key-alias androiddebugkey \
   --ks-pass pass:android \
   --key-pass pass:android \
-  --out TexasHoldem-1.0.apk \
+  --out TexasHoldem-2.0.apk \
   app-release-aligned.apk
-$BUILD_TOOLS/apksigner verify --verbose TexasHoldem-1.0.apk
+$BUILD_TOOLS/apksigner verify --verbose TexasHoldem-2.0.apk
 ```
 
 ## 配置

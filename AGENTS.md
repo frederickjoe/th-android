@@ -9,7 +9,7 @@
 - 纯离线 Android 德州扑克：1 名真人 + 1~8 个机器人。
 - Kotlin + Jetpack Compose + Material3，单 Activity，竖屏。
 - 包名：`com.hfq.holdem`
-- 版本：`versionCode = 1`，`versionName = 1.0`
+- 版本：`versionCode = 2`，`versionName = 2.0`
 - `minSdk = 24`，`targetSdk = 35`，`compileSdk = 35`
 - 入口：`com.hfq.holdem/.MainActivity`
 - 仅“垃圾话”功能会访问 LLM 服务；牌局本身完全离线。
@@ -117,11 +117,11 @@ $BUILD_TOOLS/apksigner sign \
   --ks-key-alias androiddebugkey \
   --ks-pass pass:android \
   --key-pass pass:android \
-  --out TexasHoldem-1.0.apk \
+  --out TexasHoldem-2.0.apk \
   app-release-aligned.apk
 
-$BUILD_TOOLS/apksigner verify --verbose TexasHoldem-1.0.apk | head -3
-md5sum TexasHoldem-1.0.apk
+$BUILD_TOOLS/apksigner verify --verbose TexasHoldem-2.0.apk | head -3
+md5sum TexasHoldem-2.0.apk
 ```
 
 预期签名结果：
@@ -290,7 +290,7 @@ adb devices -l
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 
 # Release（已签名）
-adb install -r -g app/build/outputs/apk/release/TexasHoldem-1.0.apk
+adb install -r -g app/build/outputs/apk/release/TexasHoldem-2.0.apk
 ```
 
 规则：
