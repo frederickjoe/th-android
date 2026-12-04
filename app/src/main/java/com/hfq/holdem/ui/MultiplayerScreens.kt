@@ -584,9 +584,15 @@ private fun SeatRowMp(s: MpSeatUi) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        if (s.isHost) TagMp("房主", HoldemColors.Gold)
-        if (s.isBot) TagMp("机器人", Color(0xFF90A4AE))
-        if (s.isMe) TagMp("我", Color(0xFF66BB6A))
+        // 多个标签（房主/机器人/我）之间留 6dp 间距，避免贴在一起。
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (s.isHost) TagMp("房主", HoldemColors.Gold)
+            if (s.isBot) TagMp("机器人", Color(0xFF90A4AE))
+            if (s.isMe) TagMp("我", Color(0xFF66BB6A))
+        }
     }
 }
 

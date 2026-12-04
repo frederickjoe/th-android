@@ -68,14 +68,21 @@ private fun CardFace(card: Int, width: Dp) {
     val rank = CardUtil.rankLabel(card)
     val suit = CardUtil.suitSymbol(card)
     // 统一布局：rank 左上角，花色只保留一个、靠下放置（真扑克样式且不拥挤）。
-    Box(Modifier.fillMaxSize().padding(width * 0.07f)) {
+    Box(
+        Modifier.fillMaxSize().padding(
+            start = width * 0.07f,
+            top = width * 0.03f,
+            end = width * 0.07f,
+            bottom = width * 0.07f,
+        ),
+    ) {
         Text(
             text = rank,
             color = ink,
             fontFamily = DisplaySerif,
             fontSize = (width.value * 0.38f).sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = (width.value * 0.40f).sp,
+            lineHeight = (width.value * 0.36f).sp,
             maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart),
         )
