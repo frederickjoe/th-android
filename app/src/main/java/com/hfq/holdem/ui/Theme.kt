@@ -6,9 +6,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.hfq.holdem.R
+
+/** 牌面点数与筹码面额共用的衬线字体：打包的 Noto Serif Bold（SIL OFL 1.1 许可），数字与大写字母等高。 */
+val DisplaySerif = FontFamily(Font(R.font.display_serif, FontWeight.Bold))
 
 object HoldemColors {
     val Gold = Color(0xFFEBCB83)

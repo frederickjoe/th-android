@@ -949,7 +949,9 @@ private fun FlyingChip(
             maxLines = 1,
             softWrap = false,
             style = TextStyle(
-                fontSize = (chipSize.value * 0.32f).sp,
+                // 筹码面额用衬线数字，更像真实筹码上的雕版数字；其他数字不受影响。
+                fontFamily = DisplaySerif,
+                fontSize = (chipSize.value * 0.36f).sp,
                 fontWeight = FontWeight.Bold,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),

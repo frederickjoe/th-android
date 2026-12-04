@@ -76,6 +76,7 @@ private fun CardFace(card: Int, width: Dp) {
             Text(
                 text = rank,
                 color = ink,
+                fontFamily = DisplaySerif,
                 fontSize = (width.value * 0.42f).sp,
                 fontWeight = FontWeight.Bold,
                 lineHeight = (width.value * 0.44f).sp,
@@ -97,6 +98,7 @@ private fun CardFace(card: Int, width: Dp) {
                 Text(
                     text = rank,
                     color = ink,
+                    fontFamily = DisplaySerif,
                     fontSize = (width.value * 0.36f).sp,
                     fontWeight = FontWeight.Bold,
                     lineHeight = (width.value * 0.38f).sp,
