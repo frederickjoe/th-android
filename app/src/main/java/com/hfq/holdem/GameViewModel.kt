@@ -280,7 +280,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                         refresh()
                         delay(800)
                         if (!isActive) return@launch
+                        // 摊牌会在 advanceStreet 里直接结算：同时可能退回没人跟的下注。
+                        // 把「退回 + 底池 → 赢家」一起记录并放进同一次刷新，
+                        // 否则中间状态会先被对账逻辑按下注后的余额重建，赢家筹码凭空出现。
+                        val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
+                        val winsBefore = e.players.map { it.winAmount }.toIntArray()
                         e.advanceStreet()
+                        if (e.phase == Phase.HAND_OVER) {
+                            recordChipFlights(e, committedBefore, winsBefore)
+                        }
                         refresh()
                     }
 
@@ -425,6 +433,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         chipsAtHandStart = chipsBefore
+        // 和开局一致：新手牌的盲注从座位筹码堆飞进底池，
+        // 否则这一手会先按「没扣盲注」的余额刷新，再被对账逻辑改回去。
+        chipFlights.clear()
+        recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
         brain?.onHandStarted(e)
@@ -448,6 +460,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         chipsAtHandStart = chipsBefore
+        // 观战续局同样要记录盲注飞行，保持筹码堆和底池对账。
+        chipFlights.clear()
+        recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
         brain?.onHandStarted(e)
@@ -475,6 +490,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         chipsAtHandStart = chipsBefore
+        // 借钱后重新入局，也要把盲注从筹码堆飞进底池。
+        chipFlights.clear()
+        recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
         brain?.onHandStarted(e)

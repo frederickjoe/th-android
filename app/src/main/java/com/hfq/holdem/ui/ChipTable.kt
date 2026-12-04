@@ -133,11 +133,21 @@ internal class ChipTableState {
         pending = 0
         active = false
         winFlying = false
-        // 座位筹码跨手保留：重建为「下注前」的整摞，盲注/下注再从堆里飞出去。
+        // 座位筹码跨手保留：上一手赢来的筹码实体继续留在堆里，
+        // 只有和「下注前应有的整摞」对不上时才重建（首次载入、恢复存档等）。
         val seats = ui.players.map { it.seat }.toSet()
         piles.keys.retainAll(seats)
         ui.players.forEach { player ->
-            buildPile(player.seat, stackBeforeBets(player), layout, density)
+            val want = stackBeforeBets(player)
+            val pile = piles[player.seat]
+            val sum = pile?.sumOf { it.denom } ?: -1
+            // 盲注动画可能已经把盲注从堆里拿走了（sum == chips），也可能还没开始
+            // （sum == chips + committed）；两种都保留，避免同一笔盲注被扣两次。
+            if (pile == null || (sum != want && sum != player.chips)) {
+                buildPile(player.seat, want, layout, density)
+            } else {
+                layoutPile(player.seat, layout, density)
+            }
         }
         tick++
     }
@@ -159,6 +169,9 @@ internal class ChipTableState {
     /** 飞行全部落定后，把座位堆对齐到玩家当前筹码；恢复存档/时光机回退时重建底池。 */
     fun reconcile(ui: GameUi, layout: ChipLayout, density: Density) {
         if (pending > 0 || winFlying) return
+        // 还有动画没被消费（例如刚开局的盲注）时先别动筹码堆，
+        // 否则会赶在动画把筹码取走之前先按当前余额重建，盲注被扣两次。
+        if (ui.chipFlights.any { it.id > lastFlightId }) return
         val seats = ui.players.map { it.seat }.toSet()
         piles.keys.retainAll(seats)
         ui.players.forEach { player ->
