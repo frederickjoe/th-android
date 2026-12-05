@@ -78,7 +78,7 @@ class ChipAllocatorTest {
     }
 
     @Test
-    fun `win animation waits for the pot lead in`() {
+    fun `win animation keeps the pot display pause`() {
         val flight = ChipFlight(
             id = 1,
             kind = ChipFlightKind.WIN,

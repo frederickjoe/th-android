@@ -116,7 +116,7 @@ object ChipFlightTiming {
     const val BET_MAX_STAGGER_MS = 45
     /** 起飞间隔的展开上限：枚数多时压缩间隔，整批耗时不超过这个量级。 */
     const val BET_SPREAD_MS = 400
-    /** 赢钱筹码起飞前，先让底池筹码在桌面上停一下。 */
+    /** 赢钱筹码起飞前，先让底池筹码在桌面上停一下（不改变绘制顺序）。 */
     const val WIN_LEAD_MS = 900
     /** 单枚赢钱筹码的飞行时长。 */
     const val WIN_FLY_MS = 1250

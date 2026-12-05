@@ -332,9 +332,8 @@ internal class ChipTableState {
     private fun startWin(flight: ChipFlight, ui: GameUi, layout: ChipLayout, density: Density) {
         if (winFlying) return
         if (flight.winShares.isEmpty()) return
-        // 不要在这里强制落袋：同一批里刚起飞的退款筹码还在空中，
-        // 强行落袋会让退款和剩余底池筹码瞬间传送、看起来像重排。
-        // 客人端合帧快照的兜底在 consume() 里、批量处理之前做。
+        // 客人端合帧快照的兜底在 consume() 里、批量处理之前做；
+        // 这里不再强制落袋，否则会把同一批刚起飞的退款筹码也瞬间传送。
         if (pot.isEmpty() && flight.potStack.isNotEmpty()) {
             seedPot(flight.potStack, layout, density)
         }
@@ -343,51 +342,63 @@ internal class ChipTableState {
         val chips = pot.toList()
         pot.clear()
         val groups = ChipAllocator.allocateIndices(chips.map { it.denom }, flight.winShares)
-        val now = System.nanoTime()
         val total = groups.values.sumOf { it.size }
         val stagger = ChipFlightTiming.winStaggerMs(total)
-        var groupIndex = 0
+        // 每个筹码归谁、在组内的起飞序号。加入 flying 的顺序沿用底池原来的顺序，
+        // 绘制层序（前后遮挡）保持不变，筹码就是原位直接飞走。
+        val owner = HashMap<Int, Int>()
+        val orderInGroup = HashMap<Int, Int>()
+        val groupIndex = HashMap<Int, Int>()
+        var gi = 0
         groups.forEach { (seat, indices) ->
-            val anchor = layout.seatAnchors[seat]
-            if (anchor == null) {
-                // 座位已经不在桌上：筹码直接留在底池，避免凭空消失。
-                indices.forEach { pot += chips[it] }
-                return@forEach
+            groupIndex[seat] = gi++
+            indices.forEachIndexed { order, chipIndex ->
+                owner[chipIndex] = seat
+                orderInGroup[chipIndex] = order
+            }
+        }
+        val now = System.nanoTime()
+        chips.forEachIndexed { chipIndex, chip ->
+            val seat = owner[chipIndex] ?: run {
+                pot += chip
+                return@forEachIndexed
+            }
+            val anchor = layout.seatAnchors[seat] ?: run {
+                // 座位已经不在桌上：筹码留在底池，避免凭空消失。
+                pot += chip
+                return@forEachIndexed
             }
             val pile = piles.getOrPut(seat) { mutableListOf() }
-            val groupDelay = ChipFlightTiming.WIN_LEAD_MS +
-                groupIndex * ChipFlightTiming.WIN_GROUP_MS
-            indices.forEachIndexed { index, chipIndex ->
-                val chip = chips[chipIndex]
-                flying += chip
-                val land = scatterAround(
-                    chip.id,
-                    anchor,
-                    26f * density.density,
-                    11f * density.density,
-                )
-                val arc = arcHeight(hypot(land.x - chip.x, land.y - chip.y), density) *
-                    arcSign(chip.id)
-                anims += Flight(
-                    chip = chip,
-                    startNanos = now,
-                    delayNanos = (groupDelay + index * stagger) * 1_000_000L,
-                    durationNanos = ChipFlightTiming.WIN_FLY_MS * 1_000_000L,
-                    fromX = chip.x,
-                    fromY = chip.y,
-                    toX = land.x,
-                    toY = land.y,
-                    arc = arc,
-                ) { done ->
-                    flying.remove(done)
-                    done.side = true
-                    pile += done
-                    layoutPile(seat, layout, density)
-                    finishFlight()
-                }
-                pending++
+            val delayMs = ChipFlightTiming.WIN_LEAD_MS +
+                ChipFlightTiming.WIN_GROUP_MS * (groupIndex[seat] ?: 0) +
+                (orderInGroup[chipIndex] ?: 0) * stagger
+            val land = scatterAround(
+                chip.id,
+                anchor,
+                26f * density.density,
+                11f * density.density,
+            )
+            val arc = arcHeight(hypot(land.x - chip.x, land.y - chip.y), density) *
+                arcSign(chip.id)
+            flying += chip
+            anims += Flight(
+                chip = chip,
+                startNanos = now,
+                delayNanos = delayMs * 1_000_000L,
+                durationNanos = ChipFlightTiming.WIN_FLY_MS * 1_000_000L,
+                fromX = chip.x,
+                fromY = chip.y,
+                toX = land.x,
+                toY = land.y,
+                arc = arc,
+            ) { done ->
+                flying.remove(done)
+                done.side = true
+                pile += done
+                layoutPile(seat, layout, density)
+                finishFlight()
             }
-            groupIndex++
+            pending++
         }
         active = true
     }
