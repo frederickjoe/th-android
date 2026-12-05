@@ -739,11 +739,11 @@ private fun nineSeatDrop(seat: Int, playerCount: Int): Dp =
     if (playerCount == 9 && (seat == 3 || seat == 6)) 16.dp else 0.dp
 
 /**
- * 8 人桌从玩家（自己算 1）顺时针数第 2、8 个座位稍微向外挪，
- * 给外侧的四摞筹码留空间。
+ * 8 人桌从玩家（自己算 1）顺时针数第 2/4/6/8 个斜角座位往桌内收一点，
+ * 给外侧的筹码堆留出空间。
  */
-private fun eightSeatOutward(seat: Int, playerCount: Int): Dp =
-    if (playerCount == 8 && (seat == 1 || seat == 7)) 12.dp else 0.dp
+private fun eightSeatInward(seat: Int, playerCount: Int): Dp =
+    if (playerCount == 8 && (seat == 1 || seat == 3 || seat == 5 || seat == 7)) 12.dp else 0.dp
 
 @Composable
 private fun TableArea(
@@ -819,9 +819,9 @@ private fun TableArea(
         val seatShift = 16.dp
         ui.players.forEach { player ->
             val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-            val outward = eightSeatOutward(player.seat, seatCount)
-            val px = cx + rx * cos(angle).toFloat() + outward * cos(angle).toFloat()
-            val py = cy + ry * sin(angle).toFloat() + outward * sin(angle).toFloat()
+            val inward = eightSeatInward(player.seat, seatCount)
+            val px = cx + rx * cos(angle).toFloat() - inward * cos(angle).toFloat()
+            val py = cy + ry * sin(angle).toFloat() - inward * sin(angle).toFloat()
             val seatW = if (player.isHuman) 100.dp else 88.dp
             val seatH = if (player.isHuman) 86.dp else 80.dp
             // 真人座位稍微下移，避免整体看起来偏高。
@@ -899,11 +899,11 @@ private fun TableArea(
             val directions = mutableMapOf<Int, Int>()
             ui.players.forEach { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
-                val outPx = with(density) {
-                    eightSeatOutward(player.seat, flightSeatCount).toPx()
+                val inPx = with(density) {
+                    eightSeatInward(player.seat, flightSeatCount).toPx()
                 }
-                val px = cxPx + rxPx * cos(angle).toFloat() + outPx * cos(angle).toFloat()
-                val py = cyPx + ryPx * sin(angle).toFloat() + outPx * sin(angle).toFloat()
+                val px = cxPx + rxPx * cos(angle).toFloat() - inPx * cos(angle).toFloat()
+                val py = cyPx + ryPx * sin(angle).toFloat() - inPx * sin(angle).toFloat()
                 val w = if (player.isHuman) seatWHuman else seatW
                 val h = if (player.isHuman) seatHHuman else seatH
                 val av = if (player.isHuman) avatarSizeHuman else avatarSize
@@ -1008,9 +1008,9 @@ private fun TableArea(
             val player = ui.players.firstOrNull { it.seat == speech.seat }
             if (player != null) {
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-                val outward = eightSeatOutward(player.seat, seatCount)
-                val px = cx + rx * cos(angle).toFloat() + outward * cos(angle).toFloat()
-                val py = cy + ry * sin(angle).toFloat() + outward * sin(angle).toFloat()
+                val inward = eightSeatInward(player.seat, seatCount)
+                val px = cx + rx * cos(angle).toFloat() - inward * cos(angle).toFloat()
+                val py = cy + ry * sin(angle).toFloat() - inward * sin(angle).toFloat()
                 val seatH = if (player.isHuman) 86.dp else 80.dp
                 val seatW = if (player.isHuman) 100.dp else 88.dp
                 val avatarSize = if (player.isHuman) 32.dp else 27.dp
