@@ -55,7 +55,7 @@ private const val SIDE_CHIP_SCALE = 0.72f
 
 /** 每摞最多几枚、最多几摞；超过就把小筹码兑成大面额。 */
 private const val ROWS_PER_COLUMN = 10
-private const val MAX_COLUMNS = 3
+private const val MAX_COLUMNS = 4
 private const val MAX_PILE_CHIPS = ROWS_PER_COLUMN * MAX_COLUMNS
 
 /** 座位筹码堆的锚点（px）和底池筹码区（px），由牌桌布局计算后传进来。 */
@@ -66,8 +66,9 @@ internal data class ChipLayout(
     val potZone: Rect,
 )
 
-/** 筹码面额配色：5 深灰、10 黑、20 蓝、50 绿、100 红、500 黄。 */
+/** 筹码面额配色：5 深灰、10 黑、20 蓝、50 绿、100 红、500 黄、1000 紫。 */
 private fun chipColor(value: Int): Color = when (value) {
+    1000 -> Color(0xFF8E44AD)
     500 -> Color(0xFFE1B12C)
     100 -> Color(0xFFC0392B)
     50 -> Color(0xFF2E9E5B)
@@ -493,7 +494,7 @@ internal class ChipTableState {
     private fun layoutPile(seat: Int, layout: ChipLayout, density: Density) {
         val pile = piles[seat] ?: return
         val anchor = layout.seatAnchors[seat] ?: return
-        // 超过 3 摞就把零散小筹码兑成大面额，保证筹码堆不会越摆越宽。
+        // 超过 4 摞就把零散小筹码兑成大面额，保证筹码堆不会越摆越宽。
         if (pile.size > MAX_PILE_CHIPS) colorUp(pile, density)
         pile.sortWith(compareByDescending<Chip> { it.denom }.thenBy { it.id })
         val stepY = with(density) { 3.3.dp.toPx() }
@@ -510,11 +511,14 @@ internal class ChipTableState {
         }
     }
 
-    /** 把一堆零散筹码兑成大面额：总额不变，枚数大幅减少（仅用于超过 3 摞时）。 */
+    /** 把一堆零散筹码兑成大面额：总额不变，枚数大幅减少（仅用于超过 4 摞时）。 */
     private fun colorUp(pile: MutableList<Chip>, density: Density) {
         val total = pile.sumOf { it.denom }
+        val target = ChipDenominations.decomposeMin(total, minChip)
+        // 面额已经到顶、兑完还是这么多枚时保持原样：否则每次行动都会重建筹码堆。
+        if (target.values.sum() >= pile.size) return
         val rebuilt = mutableListOf<Chip>()
-        ChipDenominations.decomposeMin(total, minChip).forEach { (denom, count) ->
+        target.forEach { (denom, count) ->
             repeat(count) { rebuilt += newChip(denom, 0f, 0f, side = true, density) }
         }
         pile.clear()
@@ -626,8 +630,12 @@ private fun DrawScope.drawFaceChip(
             style = TextStyle(
                 fontFamily = DisplaySerif,
                 fontWeight = FontWeight.Bold,
-                // 三位数（100/500）收一点字号，避免数字压到外圈花边。
-                fontSize = (d * if (chip.denom >= 100) 0.32f else 0.40f).toSp(),
+                // 三位数（100/500/1000）收字号，避免数字压到外圈花边。
+                fontSize = (d * when {
+                    chip.denom >= 1000 -> 0.25f
+                    chip.denom >= 100 -> 0.32f
+                    else -> 0.40f
+                }).toSp(),
                 color = Color(0xFF1A1A1A),
             ),
         )

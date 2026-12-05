@@ -1,8 +1,8 @@
 package com.hfq.holdem.engine
 
-/** 筹码面额体系：5 / 10 / 20 / 50 / 100 / 500。颜色由 UI 按面额映射。 */
+/** 筹码面额体系：5 / 10 / 20 / 50 / 100 / 500 / 1000。颜色由 UI 按面额映射。 */
 object ChipDenominations {
-    val VALUES = intArrayOf(500, 100, 50, 20, 10, 5)
+    val VALUES = intArrayOf(1000, 500, 100, 50, 20, 10, 5)
 
     /** 初始筹码堆打底用的面额：各放一枚。 */
     private val SEED_VALUES = intArrayOf(100, 50, 20, 10, 5)

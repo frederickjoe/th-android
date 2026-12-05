@@ -15,13 +15,15 @@ class ChipDenominationsTest {
         assertEquals(mapOf(100 to 2), ChipDenominations.decompose(200))
         assertEquals(mapOf(500 to 1), ChipDenominations.decompose(500))
         assertEquals(mapOf(500 to 1, 100 to 1), ChipDenominations.decompose(600))
+        assertEquals(mapOf(1000 to 1), ChipDenominations.decompose(1000))
     }
 
     @Test
     fun decomposeKeepsExactAmount() {
         val chips = ChipDenominations.decompose(1500)
         assertEquals(1500, ChipDenominations.total(chips))
-        assertEquals(3, chips.values.sum())
+        // 1500 = 1000 + 500，两枚。
+        assertEquals(2, chips.values.sum())
 
         // 2010 以前会被 4 枚上限截成 2000，少掉 10。
         val odd = ChipDenominations.decompose(2010)
@@ -83,6 +85,15 @@ class ChipDenominationsTest {
         val chips = ChipDenominations.spread(1000, ChipDenominations.minChipFor(25))
         assertEquals(1000, ChipDenominations.total(chips))
         assertTrue("小盲 25 时需要 5 来凑 25：$chips", (chips[5] ?: 0) > 0)
+    }
+
+    @Test
+    fun largeStacksUseThousandsAndCanBeCompacted() {
+        // 20,000 = 20 枚 1000，兑完不超过 4 摞 x 10 枚。
+        val big = ChipDenominations.decomposeMin(20000, 10)
+        assertEquals(20000, ChipDenominations.total(big))
+        assertTrue(big.values.sum() <= 40)
+        assertTrue((big[1000] ?: 0) >= 20)
     }
 
     @Test
