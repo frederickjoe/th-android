@@ -782,6 +782,17 @@ private fun TableArea(
             showEndEffect = true
         }
     }
+    // 多人桌自己输光不会立刻终局（可以观战/再借），单独补一次「输光」特效。
+    var showBustEffect by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.humanBusted, ui.gameOver, chipsFlying.value) {
+        if (ui.humanBusted && !ui.gameOver && !chipsFlying.value) {
+            showBustEffect = true
+            delay(3000)
+            showBustEffect = false
+        } else if (!ui.humanBusted) {
+            showBustEffect = false
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
@@ -1111,6 +1122,11 @@ private fun TableArea(
         if (showEndEffect) {
             GameOverEffect(
                 victory = !ui.humanBusted,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else if (showBustEffect) {
+            GameOverEffect(
+                victory = false,
                 modifier = Modifier.matchParentSize(),
             )
         }
