@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -97,6 +98,8 @@ private class Chip(
     val phaseRad: Float,
     /** 侧视筹码的叠放方向（+1 右 / -1 左），阴影朝后一摞投。 */
     var shadowDir: Float = 1f,
+    /** 筹码在第几摞（0 是最靠近头像的一摞，没有更后面的摞可投影）。 */
+    var column: Int = 0,
 )
 
 private class Flight(
@@ -507,6 +510,7 @@ internal class ChipTableState {
             val column = index / ROWS_PER_COLUMN
             val row = index % ROWS_PER_COLUMN
             chip.shadowDir = dir
+            chip.column = column
             // 锚点是整摞的底边：最下面一枚筹码的底边正好落在锚点上。
             val halfHeight = chip.sizePx * SIDE_CHIP_SCALE * 0.30f / 2f
             chip.x = anchor.x + dir * column * columnWidth + jitterX(chip.id)
@@ -595,19 +599,16 @@ private fun DrawScope.drawFaceChip(
     val band = d * 0.17f
     val spot = lightenChip(base, 0.55f)
 
-    // 投影：光源在左上，阴影落向右下；两层让边缘看起来软一点。
-    val shadowCenter = Offset(
-        center.x + 0.9.dp.toPx(),
-        center.y + 1.3.dp.toPx(),
+    // 牌桌灯光在正上方：底池筹码的阴影基本居中，只留一圈很淡的接触阴影。
+    val shadowCenter = Offset(center.x, center.y + 0.4.dp.toPx())
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.08f),
+        radius = r * 1.20f,
+        center = shadowCenter,
     )
     drawCircle(
-        color = Color.Black.copy(alpha = 0.10f),
-        radius = r * 1.16f,
-        center = Offset(shadowCenter.x + 0.5.dp.toPx(), shadowCenter.y + 0.6.dp.toPx()),
-    )
-    drawCircle(
-        color = Color.Black.copy(alpha = 0.20f),
-        radius = r * 1.04f,
+        color = Color.Black.copy(alpha = 0.16f),
+        radius = r * 1.05f,
         center = shadowCenter,
     )
 
@@ -677,21 +678,34 @@ private fun DrawScope.drawSideChip(chip: Chip) {
     val base = chipColor(chip.denom)
     val radius = CornerRadius(h / 2f)
 
-    // 阴影：向下压住下面一枚，横向朝后一摞投（前面的摞给后面的摞留影子）。
-    val dx = -chip.shadowDir * 0.9.dp.toPx()
-    val dy = 1.1.dp.toPx()
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.10f),
-        topLeft = Offset(left + dx * 1.7f, top + dy * 1.7f),
-        size = Size(w + 1.dp.toPx(), h + 0.8.dp.toPx()),
-        cornerRadius = radius,
-    )
-    drawRoundRect(
-        color = Color.Black.copy(alpha = 0.20f),
-        topLeft = Offset(left + dx, top + dy),
-        size = Size(w, h),
-        cornerRadius = radius,
-    )
+    // 筹码堆是放在桌面上的：不向下投到桌面，只让前面的摞把影子投到后面的摞上。
+    // 最靠近头像的一摞后面没有筹码，不画阴影（否则会在桌面上留一条暗边）。
+    if (chip.column > 0) {
+        // 从前一摞的背光边向后渐隐，看起来是整摞压在后面那摞上。
+        val spread = 4.5.dp.toPx()
+        val shadow = Color.Black.copy(alpha = 0.48f)
+        if (chip.shadowDir > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, shadow),
+                    startX = left - spread,
+                    endX = left,
+                ),
+                topLeft = Offset(left - spread, top),
+                size = Size(spread, h),
+            )
+        } else {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(shadow, Color.Transparent),
+                    startX = left + w,
+                    endX = left + w + spread,
+                ),
+                topLeft = Offset(left + w, top),
+                size = Size(spread, h),
+            )
+        }
+    }
 
     drawRoundRect(
         color = base,
