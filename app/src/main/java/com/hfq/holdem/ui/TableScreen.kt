@@ -3,10 +3,12 @@ package com.hfq.holdem.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -69,10 +71,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
@@ -102,6 +106,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun TableScreen(
@@ -767,6 +772,16 @@ private fun TableArea(
     var bubbleHeightPx by remember(ui.bubbleSpeech?.seat, ui.bubbleSpeech?.text) {
         mutableIntStateOf(0)
     }
+    // 终局特效要等筹码飞行播完再出现。
+    val chipsFlying = remember { mutableStateOf(false) }
+    var showEndEffect by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.gameOver, chipsFlying.value) {
+        if (!ui.gameOver) {
+            showEndEffect = false
+        } else if (!chipsFlying.value) {
+            showEndEffect = true
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
@@ -975,6 +990,7 @@ private fun TableArea(
             ui = ui,
             layout = chipLayout,
             modifier = Modifier.fillMaxSize(),
+            onFlyingChanged = { chipsFlying.value = it },
         )
 
         SpeechTray(
@@ -1086,6 +1102,14 @@ private fun TableArea(
                         .onSizeChanged { bubbleHeightPx = it.height },
                 )
             }
+        }
+
+        // 输光 / 胜利的强效果：等筹码全部落定后再出现，覆盖整个牌桌区域。
+        if (showEndEffect) {
+            GameOverEffect(
+                victory = !ui.humanBusted,
+                modifier = Modifier.matchParentSize(),
+            )
         }
     }
 
@@ -2489,6 +2513,150 @@ private fun SpectatorPanel(
                 onClick = onRebuy,
             )
         }
+    }
+}
+
+private data class ConfettiPiece(
+    val x: Float,
+    val delay: Float,
+    val speed: Float,
+    val size: Float,
+    val color: Color,
+    val drift: Float,
+    val spin: Float,
+)
+
+/**
+ * 终局特效：胜利时金色闪光 + 彩带雨 + 「🏆 胜利」弹入；
+ * 输光时红色暗角 + 屏幕震动 + 「输光」砸下。
+ */
+@Composable
+private fun GameOverEffect(victory: Boolean, modifier: Modifier = Modifier) {
+    val stamp = remember { Animatable(0f) }
+    val time = remember { Animatable(0f) }
+    val shake = remember { Animatable(0f) }
+    val pulse = rememberInfiniteTransition(label = "gameover")
+    val glow by pulse.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+        label = "glow",
+    )
+    LaunchedEffect(victory) {
+        stamp.snapTo(0f)
+        time.snapTo(0f)
+        shake.snapTo(0f)
+        if (victory) {
+            launch { stamp.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 360f)) }
+            time.animateTo(1f, tween(2600))
+        } else {
+            launch { stamp.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 520f)) }
+            launch {
+                shake.animateTo(
+                    0f,
+                    keyframes {
+                        durationMillis = 700
+                        0f at 0
+                        16f at 60
+                        -13f at 130
+                        10f at 200
+                        -7f at 280
+                        4f at 360
+                        -2f at 450
+                        0f at 700
+                    },
+                )
+            }
+        }
+    }
+    val confetti = remember(victory) {
+        if (!victory) {
+            emptyList()
+        } else {
+            val r = java.util.Random(20261205)
+            val colors = listOf(
+                Color(0xFFEBCB83),
+                Color(0xFFE74C3C),
+                Color(0xFF2E9E5B),
+                Color(0xFF2E6FD9),
+                Color(0xFF8E44AD),
+                Color.White,
+            )
+            List(80) {
+                ConfettiPiece(
+                    x = r.nextFloat(),
+                    delay = r.nextFloat() * 1.0f,
+                    speed = 0.6f + r.nextFloat() * 0.9f,
+                    size = 6f + r.nextFloat() * 9f,
+                    color = colors[r.nextInt(colors.size)],
+                    drift = (r.nextFloat() - 0.5f) * 0.32f,
+                    spin = 1f + r.nextFloat() * 2.5f,
+                )
+            }
+        }
+    }
+    val density = LocalDensity.current
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (victory) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            HoldemColors.Gold.copy(alpha = 0.28f * glow),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = size.maxDimension * 0.72f,
+                    ),
+                    radius = size.maxDimension * 0.72f,
+                )
+                val t = time.value
+                confetti.forEach { p ->
+                    val local = ((t - p.delay) / 1.0f * p.speed).coerceIn(0f, 1.6f)
+                    if (local <= 0f) return@forEach
+                    val px = p.x * size.width + p.drift * size.width * local
+                    val py = -30f + local * (size.height + 60f)
+                    rotate(degrees = local * 360f * p.spin, pivot = Offset(px, py)) {
+                        drawRect(
+                            color = p.color,
+                            topLeft = Offset(px - p.size / 2f, py - p.size / 4f),
+                            size = Size(p.size, p.size / 2f),
+                        )
+                    }
+                }
+            } else {
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFF3A0000).copy(alpha = 0.30f + 0.38f * glow),
+                        ),
+                        center = center,
+                        radius = size.maxDimension * 0.78f,
+                    ),
+                )
+            }
+        }
+        val scale = 0.55f + 0.45f * stamp.value
+        Text(
+            text = if (victory) "🏆 胜利" else "输光",
+            color = if (victory) Color(0xFFFFE9B0) else Color(0xFFFF6B5E),
+            fontSize = 46.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 6.sp,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = if (victory) HoldemColors.Gold else Color(0xFF7A0000),
+                    blurRadius = if (victory) 26f else 18f,
+                ),
+            ),
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = shake.value * density.density
+                alpha = stamp.value
+            },
+        )
     }
 }
 

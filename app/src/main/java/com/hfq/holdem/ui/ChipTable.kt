@@ -613,6 +613,7 @@ internal fun ChipTableLayer(
     ui: GameUi,
     layout: ChipLayout,
     modifier: Modifier = Modifier,
+    onFlyingChanged: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val state = remember { ChipTableState() }
@@ -620,6 +621,13 @@ internal fun ChipTableLayer(
     val textCache = remember { mutableMapOf<Long, TextLayoutResult>() }
     val latestUi by rememberUpdatedState(ui)
     val latestLayout by rememberUpdatedState(layout)
+    val latestOnFlying by rememberUpdatedState(onFlyingChanged)
+
+    // 给上层（终局特效）一个「现在还有筹码在飞」的信号。
+    LaunchedEffect(state) {
+        snapshotFlow { state.active || state.pending > 0 }
+            .collect { latestOnFlying(it) }
+    }
 
     LaunchedEffect(ui.handNumber) {
         state.startHand(ui, latestLayout, density)
