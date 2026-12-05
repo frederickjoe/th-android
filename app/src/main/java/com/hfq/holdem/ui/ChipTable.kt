@@ -95,6 +95,8 @@ private class Chip(
     var y: Float,
     var side: Boolean,
     val phaseRad: Float,
+    /** 侧视筹码的叠放方向（+1 右 / -1 左），阴影朝后一摞投。 */
+    var shadowDir: Float = 1f,
 )
 
 private class Flight(
@@ -504,6 +506,7 @@ internal class ChipTableState {
         pile.forEachIndexed { index, chip ->
             val column = index / ROWS_PER_COLUMN
             val row = index % ROWS_PER_COLUMN
+            chip.shadowDir = dir
             // 锚点是整摞的底边：最下面一枚筹码的底边正好落在锚点上。
             val halfHeight = chip.sizePx * SIDE_CHIP_SCALE * 0.30f / 2f
             chip.x = anchor.x + dir * column * columnWidth + jitterX(chip.id)
@@ -592,6 +595,22 @@ private fun DrawScope.drawFaceChip(
     val band = d * 0.17f
     val spot = lightenChip(base, 0.55f)
 
+    // 投影：光源在左上，阴影落向右下；两层让边缘看起来软一点。
+    val shadowCenter = Offset(
+        center.x + 0.9.dp.toPx(),
+        center.y + 1.3.dp.toPx(),
+    )
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.10f),
+        radius = r * 1.16f,
+        center = Offset(shadowCenter.x + 0.5.dp.toPx(), shadowCenter.y + 0.6.dp.toPx()),
+    )
+    drawCircle(
+        color = Color.Black.copy(alpha = 0.20f),
+        radius = r * 1.04f,
+        center = shadowCenter,
+    )
+
     drawCircle(color = base, radius = r, center = center)
     // 边缘一圈花纹：8 块色斑沿圆周均布，每枚筹码有自己的转角。
     val step = 360f / CHIP_SPOT_COUNT
@@ -657,6 +676,22 @@ private fun DrawScope.drawSideChip(chip: Chip) {
     val top = chip.y - h / 2f
     val base = chipColor(chip.denom)
     val radius = CornerRadius(h / 2f)
+
+    // 阴影：向下压住下面一枚，横向朝后一摞投（前面的摞给后面的摞留影子）。
+    val dx = -chip.shadowDir * 0.9.dp.toPx()
+    val dy = 1.1.dp.toPx()
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.10f),
+        topLeft = Offset(left + dx * 1.7f, top + dy * 1.7f),
+        size = Size(w + 1.dp.toPx(), h + 0.8.dp.toPx()),
+        cornerRadius = radius,
+    )
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.20f),
+        topLeft = Offset(left + dx, top + dy),
+        size = Size(w, h),
+        cornerRadius = radius,
+    )
 
     drawRoundRect(
         color = base,
