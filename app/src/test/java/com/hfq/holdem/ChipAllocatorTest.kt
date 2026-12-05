@@ -102,4 +102,129 @@ class ChipAllocatorTest {
         val betTotal = ChipFlightTiming.totalMs(listOf(bet))
         assertTrue(betTotal <= ChipFlightTiming.BET_FLY_MS)
     }
+
+    // ---------- planExchange ----------
+
+    private fun assertPlanKeepsMoney(stack: List<Int>, plan: ChipAllocator.TakePlan, amount: Int) {
+        val reuseSet = plan.reuse.toSet()
+        val destroySet = plan.destroy.toSet()
+        assertTrue("reuse/destroy 不能重叠", reuseSet.intersect(destroySet).isEmpty())
+        assertEquals(
+            "复用金额 + 差额必须等于取款额",
+            amount,
+            plan.reuseSum(stack) + plan.shortfall,
+        )
+        assertEquals(
+            "销毁金额 - 找零必须等于差额",
+            plan.shortfall,
+            plan.destroySum(stack) - plan.changeSum(),
+        )
+    }
+
+    @Test
+    fun `plan exact denomination reuses entities`() {
+        val stack = listOf(500, 100, 50, 20, 5)
+        val plan = ChipAllocator.planExchange(stack, 150)
+        assertEquals(listOf(1, 2), plan.reuse)
+        assertTrue(plan.destroy.isEmpty())
+        assertTrue(plan.change.isEmpty())
+        assertEquals(0, plan.shortfall)
+    }
+
+    @Test
+    fun `plan finds arbitrary exact combination`() {
+        val stack = listOf(50, 20, 20, 20)
+        val plan = ChipAllocator.planExchange(stack, 60)
+        assertEquals(60, plan.reuseSum(stack))
+        assertEquals(3, plan.reuse.size)
+        assertEquals(0, plan.shortfall)
+    }
+
+    @Test
+    fun `plan exchanges only the shortfall`() {
+        val stack = listOf(100, 20, 20, 20)
+        val plan = ChipAllocator.planExchange(stack, 70)
+        assertEquals(60, plan.reuseSum(stack))
+        assertEquals(3, plan.reuse.size)
+        assertEquals(listOf(0), plan.destroy)
+        assertEquals(10, plan.shortfall)
+        assertEquals(mapOf(50 to 1, 20 to 2), plan.change)
+        assertPlanKeepsMoney(stack, plan, 70)
+    }
+
+    @Test
+    fun `plan keeps money for random stacks`() {
+        val random = kotlin.random.Random(20261205)
+        repeat(300) {
+            val size = random.nextInt(0, 12)
+            val stack = List(size) {
+                ChipDenominations.VALUES[random.nextInt(ChipDenominations.VALUES.size)]
+            }
+            val total = stack.sum()
+            if (total < 5) return@repeat
+            // 引擎里的金额永远是小盲/大盲的倍数，也就是 5 的倍数。
+            val amount = 5 * random.nextInt(1, total / 5 + 1)
+            val plan = ChipAllocator.planExchange(stack, amount)
+            assertPlanKeepsMoney(stack, plan, amount)
+        }
+    }
+
+    @Test
+    fun `plan handles zero and empty stack`() {
+        assertTrue(ChipAllocator.planExchange(emptyList(), 10).reuse.isEmpty())
+        assertTrue(ChipAllocator.planExchange(listOf(100), 0).reuse.isEmpty())
+    }
+
+    @Test
+    fun `plan falls back above dp limit`() {
+        val stack = listOf(1000, 1000)
+        val plan = ChipAllocator.planExchange(stack, 150_000)
+        // 不分配巨大数组，仍能返回一个自洽的计划（允许退化）。
+        assertEquals(150_000, plan.reuseSum(stack) + plan.shortfall)
+    }
+
+    // ---------- 退款计划 ----------
+
+    @Test
+    fun `refund takes exact subset from pot`() {
+        val pot = listOf(50, 20, 20)
+        val plan = ChipAllocator.planExchange(pot, 40)
+        assertEquals(40, plan.reuseSum(pot))
+        assertEquals(0, plan.shortfall)
+        assertTrue(plan.destroy.isEmpty())
+    }
+
+    @Test
+    fun `refund splits one chip and keeps change in pot`() {
+        val pot = listOf(100)
+        val plan = ChipAllocator.planExchange(pot, 60)
+        assertEquals(listOf(0), plan.destroy)
+        assertEquals(60, plan.shortfall)
+        assertEquals(mapOf(20 to 2), plan.change)
+        // 底池剩余 = 原池 - 飞走金额
+        assertEquals(40, pot.sum() - (plan.reuseSum(pot) + plan.shortfall))
+    }
+
+    // ---------- 减仓对账（用同一个计划） ----------
+
+    @Test
+    fun `removing exact difference keeps original entities`() {
+        val stack = listOf(50, 20, 10)
+        val plan = ChipAllocator.planExchange(stack, 30)
+        assertEquals(30, plan.reuseSum(stack))
+        assertEquals(setOf(1, 2), plan.reuse.toSet())
+        assertTrue(plan.destroy.isEmpty())
+        assertTrue(plan.change.isEmpty())
+    }
+
+    @Test
+    fun `removing difference may split one chip`() {
+        val stack = listOf(100)
+        val plan = ChipAllocator.planExchange(stack, 40)
+        assertEquals(listOf(0), plan.destroy)
+        assertEquals(40, plan.shortfall)
+        assertEquals(mapOf(50 to 1, 10 to 1), plan.change)
+        // 移除 100、补回 60，净减 40
+        assertEquals(40, plan.destroySum(stack) - plan.changeSum())
+    }
 }

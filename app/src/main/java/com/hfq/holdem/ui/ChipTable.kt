@@ -197,10 +197,11 @@ internal class ChipTableState {
         piles.keys.retainAll(seats)
         ui.players.forEach { player ->
             val pile = piles[player.seat]
-            if (pile == null || pile.sumOf { it.denom } != player.chips) {
+            if (pile == null) {
+                // 新座位 / 刷新：才整堆建
                 buildPile(player.seat, player.chips, layout, density)
             } else {
-                layoutPile(player.seat, layout, density)
+                reconcilePile(player.seat, player, layout, density)
             }
         }
         // 恢复存档 / 时光机回退后，桌面上的筹码实体可能和引擎对不上：
@@ -218,6 +219,42 @@ internal class ChipTableState {
             ui.pot == 0 && pot.isNotEmpty() -> pot.clear()
         }
         tick++
+    }
+
+    /**
+     * 增量对账：只补/取和 player.chips 的差额，现有筹码尽量原样保留。
+     * 账目已经正确时不做任何事（不会重建、不会改变实体 id）。
+     */
+    private fun reconcilePile(
+        seat: Int,
+        player: PlayerUi,
+        layout: ChipLayout,
+        density: Density,
+    ) {
+        val pile = piles[seat] ?: return
+        val diff = player.chips - pile.sumOf { it.denom }
+        when {
+            diff > 0 -> {
+                ChipDenominations.decomposeMin(diff, minChip).forEach { (denom, count) ->
+                    repeat(count) { pile += newChip(denom, 0f, 0f, side = true, density) }
+                }
+                layoutPile(seat, layout, density)
+            }
+            diff < 0 -> {
+                val plan = ChipAllocator.planExchange(pile.map { it.denom }, -diff)
+                if (plan.reuse.isEmpty() && plan.destroy.isEmpty() && plan.change.isEmpty()) {
+                    return
+                }
+                val remove = (plan.reuse + plan.destroy).toSet()
+                val kept = pile.filterIndexed { index, _ -> index !in remove }
+                pile.clear()
+                pile += kept
+                plan.change.forEach { (denom, count) ->
+                    repeat(count) { pile += newChip(denom, 0f, 0f, side = true, density) }
+                }
+                layoutPile(seat, layout, density)
+            }
+        }
     }
 
     fun step(nowNanos: Long) {
@@ -299,16 +336,37 @@ internal class ChipTableState {
         if (amount <= 0) return
         val anchor = layout.seatAnchors[flight.seat] ?: return
         val pile = piles.getOrPut(flight.seat) { mutableListOf() }
-        val indices = ChipAllocator.takeIndices(pot.map { it.denom }, amount)
-        if (indices.isEmpty()) return
-        val indexSet = indices.toSet()
-        val taken = indices.map { pot[it] }
-        val left = pot.filterIndexed { index, _ -> index !in indexSet }
+        val value = amount.coerceAtMost(pot.sumOf { it.denom })
+        if (value <= 0) return
+        val plan = ChipAllocator.planExchange(pot.map { it.denom }, value)
+        if (plan.reuse.isEmpty() && plan.shortfall <= 0) return
+
+        val remove = (plan.reuse + plan.destroy).toSet()
+        val reused = plan.reuse.map { pot[it] }
+        val destroyed = plan.destroy.map { pot[it] }
+        val left = pot.filterIndexed { index, _ -> index !in remove }
         pot.clear()
         pot += left
+
+        // 找零留在底池：位置贴着被拆掉的那枚，避免视觉上跳走。
+        val split = destroyed.firstOrNull()
+        plan.change.forEach { (denom, count) ->
+            repeat(count) {
+                pot += newChip(denom, split?.x ?: 0f, split?.y ?: 0f, side = false, density)
+            }
+        }
+
+        // 复用的原实体 + shortfall 新造筹码，一起飞回玩家。
+        val flyingChips = reused.toMutableList()
+        ChipDenominations.decompose(plan.shortfall).forEach { (denom, count) ->
+            repeat(count) {
+                flyingChips += newChip(denom, split?.x ?: 0f, split?.y ?: 0f, side = false, density)
+            }
+        }
+
         val now = System.nanoTime()
-        val stagger = ChipFlightTiming.betStaggerMs(taken.size)
-        taken.forEachIndexed { index, chip ->
+        val stagger = ChipFlightTiming.betStaggerMs(flyingChips.size)
+        flyingChips.forEachIndexed { index, chip ->
             chip.side = false
             flying += chip
             val land = scatterAround(chip.id, anchor, 26f * density.density, 11f * density.density)
@@ -462,29 +520,32 @@ internal class ChipTableState {
         layout: ChipLayout,
         density: Density,
     ): List<Chip> {
-        val indices = ChipAllocator.takeIndices(pile.map { it.denom }, amount)
-        if (indices.isEmpty()) return emptyList()
-        val indexSet = indices.toSet()
-        val taken = indices.map { pile[it] }
-        val takenSum = taken.sumOf { it.denom }
-        val left = pile.filterIndexed { index, _ -> index !in indexSet }
-        pile.clear()
-        pile += left
-        if (takenSum == amount) {
-            taken.forEach { it.side = false }
-            layoutPile(seat, layout, density)
-            return taken
-        }
-        // 找零：放回座位堆（侧视图），然后按下注额精确生成飞出去的筹码。
-        ChipDenominations.decompose((takenSum - amount).coerceAtLeast(0)).forEach { (denom, count) ->
-            repeat(count) {
-                pile += newChip(denom, 0f, 0f, side = true, density)
-            }
-        }
-        layoutPile(seat, layout, density)
+        if (amount <= 0) return emptyList()
+        // 下注额不能超过堆里实际的钱，否则差额会凭空造出筹码。
+        val value = amount.coerceAtMost(pile.sumOf { it.denom })
+        if (value <= 0) return emptyList()
+        val plan = ChipAllocator.planExchange(pile.map { it.denom }, value)
+        if (plan.reuse.isEmpty() && plan.shortfall <= 0) return emptyList()
         val anchor = layout.seatAnchors[seat] ?: Offset.Zero
-        val flyingChips = mutableListOf<Chip>()
-        ChipDenominations.decompose(amount).forEach { (denom, count) ->
+
+        // 只移除 reuse + destroy，其余筹码原样留在堆里。
+        val remove = (plan.reuse + plan.destroy).toSet()
+        val kept = pile.filterIndexed { index, _ -> index !in remove }
+        val reused = plan.reuse.map { pile[it] }
+        pile.clear()
+        pile += kept
+
+        // 找零只补差额，不重铸整组。
+        plan.change.forEach { (denom, count) ->
+            repeat(count) { pile += newChip(denom, 0f, 0f, side = true, density) }
+        }
+
+        // 复用的原实体翻成正视图飞走。
+        reused.forEach { it.side = false }
+        val flyingChips = reused.toMutableList()
+
+        // 只有 shortfall 需要新造筹码。
+        ChipDenominations.decompose(plan.shortfall).forEach { (denom, count) ->
             repeat(count) {
                 val chip = newChip(denom, 0f, 0f, side = false, density)
                 val point = scatterAround(chip.id, anchor, 20f * density.density, 8f * density.density)
@@ -493,6 +554,7 @@ internal class ChipTableState {
                 flyingChips += chip
             }
         }
+        layoutPile(seat, layout, density)
         return flyingChips
     }
 
