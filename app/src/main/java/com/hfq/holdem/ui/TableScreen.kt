@@ -2596,7 +2596,9 @@ private fun GameOverEffect(victory: Boolean, modifier: Modifier = Modifier) {
         }
     }
     val density = LocalDensity.current
-    Box(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        // 大字稍微偏上，别压住公共牌（终局时底池数字已经消失，这块是空的）。
+        val titleOffset = -maxHeight * 0.18f
         Canvas(Modifier.fillMaxSize()) {
             if (victory) {
                 drawCircle(
@@ -2650,12 +2652,14 @@ private fun GameOverEffect(victory: Boolean, modifier: Modifier = Modifier) {
                     blurRadius = if (victory) 26f else 18f,
                 ),
             ),
-            modifier = Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = shake.value * density.density
-                alpha = stamp.value
-            },
+            modifier = Modifier
+                .offset(y = titleOffset)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = shake.value * density.density
+                    alpha = stamp.value
+                },
         )
     }
 }
