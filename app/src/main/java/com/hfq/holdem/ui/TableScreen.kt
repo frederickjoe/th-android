@@ -731,6 +731,13 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
     }
 }
 
+/**
+ * 9 人桌从玩家（自己算 1）顺时针数第 4、7 个座位稍微下移，
+ * 避免这两个位置离桌面边缘太近。
+ */
+private fun nineSeatDrop(seat: Int, playerCount: Int): Dp =
+    if (playerCount == 9 && (seat == 3 || seat == 6)) 16.dp else 0.dp
+
 @Composable
 private fun TableArea(
     ui: GameUi,
@@ -812,7 +819,8 @@ private fun TableArea(
             // 真人座位稍微下移，避免整体看起来偏高。
             val seatDrop = if (player.isHuman) 40.dp else 0.dp
             // 最上方的座位再下移一点，和左上角吐槽框拉开距离。
-            val topNudge = if (sin(angle) < -0.8) 12.dp else 0.dp
+            val topNudge = (if (sin(angle) < -0.8) 12.dp else 0.dp) +
+                nineSeatDrop(player.seat, seatCount)
             SeatView(
                 player = player,
                 handNumber = ui.handNumber,
@@ -894,7 +902,8 @@ private fun TableArea(
                 val rowWidth = av + gap + cardsWidth
                 val rowLeft = (w - rowWidth) / 2f
                 val drop = if (player.isHuman) humanDropPx else 0f
-                val nudge = if (sin(angle) < -0.8) topNudgePx else 0f
+                val nudge = (if (sin(angle) < -0.8) topNudgePx else 0f) +
+                    with(density) { nineSeatDrop(player.seat, flightSeatCount).toPx() }
                 val seatTop = py - h / 2f + shiftPx + drop + nudge
                 val rowH = maxOf(av, cw * 1.4f)
                 val avatarCy = seatTop + topPad + rowH / 2f
@@ -910,7 +919,8 @@ private fun TableArea(
                 if (abs(cos(angle)) > 0.8) {
                     anchors[player.seat] = Offset(
                         x = avatarCx,
-                        y = avatarCy - av / 2f + with(density) { 2.dp.toPx() },
+                        // 往上挪一点，别压到下面的手牌。
+                        y = avatarCy - av / 2f - with(density) { 2.dp.toPx() },
                     )
                     directions[player.seat] = cardsDir
                 } else {
@@ -1005,7 +1015,8 @@ private fun TableArea(
                     seatLeft + rowLeft + avatarSize * 0.5f
                 }
                 val seatDrop = if (player.isHuman) 40.dp else 0.dp
-                val topNudge = if (sin(angle) < -0.8) 12.dp else 0.dp
+                val topNudge = (if (sin(angle) < -0.8) 12.dp else 0.dp) +
+                    nineSeatDrop(player.seat, seatCount)
                 val seatTop = py - seatH / 2 + seatShift + seatDrop + topNudge
                 val avatarTop = seatTop + 2.dp + (rowHeight - avatarSize) * 0.5f
                 val avatarBottom = avatarTop + avatarSize
