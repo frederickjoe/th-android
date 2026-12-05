@@ -332,9 +332,9 @@ internal class ChipTableState {
     private fun startWin(flight: ChipFlight, ui: GameUi, layout: ChipLayout, density: Density) {
         if (winFlying) return
         if (flight.winShares.isEmpty()) return
-        // 客人端快照可能把「最后一笔下注 + 结算」压在同一帧里到达，
-        // 此时底池里还有筹码在飞。先把它们立即落袋，保证按完整底池分钱。
-        if (pending > 0) settleFlightsNow()
+        // 不要在这里强制落袋：同一批里刚起飞的退款筹码还在空中，
+        // 强行落袋会让退款和剩余底池筹码瞬间传送、看起来像重排。
+        // 客人端合帧快照的兜底在 consume() 里、批量处理之前做。
         if (pot.isEmpty() && flight.potStack.isNotEmpty()) {
             seedPot(flight.potStack, layout, density)
         }
