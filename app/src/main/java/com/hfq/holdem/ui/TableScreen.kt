@@ -960,8 +960,11 @@ private fun TableArea(
                 // 0.75：7 人桌的两个下侧座位（|cos|≈0.78）也按「头顶」放，
                 // 否则四摞筹码朝屏幕外侧叠会放不下；8 人桌（0.707）保持原样。
                 if (abs(cos(angle)) > 0.75) {
+                    // 头顶的筹码堆：外侧边缘和头像的外侧切线对齐（左侧座位往左、右侧往右）。
+                    val halfChip = with(density) { 7.2.dp.toPx() }
+                    val outward = -cardsDir
                     anchors[player.seat] = Offset(
-                        x = avatarCx,
+                        x = avatarCx + outward * (av / 2f - halfChip),
                         // 往上挪一点，别压到下面的手牌。
                         y = avatarCy - av / 2f - with(density) { 2.dp.toPx() },
                     )
