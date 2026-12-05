@@ -738,6 +738,13 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
 private fun nineSeatDrop(seat: Int, playerCount: Int): Dp =
     if (playerCount == 9 && (seat == 3 || seat == 6)) 16.dp else 0.dp
 
+/**
+ * 8 人桌从玩家（自己算 1）顺时针数第 2、8 个座位稍微向外挪，
+ * 给外侧的四摞筹码留空间。
+ */
+private fun eightSeatOutward(seat: Int, playerCount: Int): Dp =
+    if (playerCount == 8 && (seat == 1 || seat == 7)) 12.dp else 0.dp
+
 @Composable
 private fun TableArea(
     ui: GameUi,
@@ -812,8 +819,9 @@ private fun TableArea(
         val seatShift = 16.dp
         ui.players.forEach { player ->
             val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-            val px = cx + rx * cos(angle).toFloat()
-            val py = cy + ry * sin(angle).toFloat()
+            val outward = eightSeatOutward(player.seat, seatCount)
+            val px = cx + rx * cos(angle).toFloat() + outward * cos(angle).toFloat()
+            val py = cy + ry * sin(angle).toFloat() + outward * sin(angle).toFloat()
             val seatW = if (player.isHuman) 100.dp else 88.dp
             val seatH = if (player.isHuman) 86.dp else 80.dp
             // 真人座位稍微下移，避免整体看起来偏高。
@@ -891,8 +899,11 @@ private fun TableArea(
             val directions = mutableMapOf<Int, Int>()
             ui.players.forEach { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
-                val px = cxPx + rxPx * cos(angle).toFloat()
-                val py = cyPx + ryPx * sin(angle).toFloat()
+                val outPx = with(density) {
+                    eightSeatOutward(player.seat, flightSeatCount).toPx()
+                }
+                val px = cxPx + rxPx * cos(angle).toFloat() + outPx * cos(angle).toFloat()
+                val py = cyPx + ryPx * sin(angle).toFloat() + outPx * sin(angle).toFloat()
                 val w = if (player.isHuman) seatWHuman else seatW
                 val h = if (player.isHuman) seatHHuman else seatH
                 val av = if (player.isHuman) avatarSizeHuman else avatarSize
@@ -916,7 +927,9 @@ private fun TableArea(
                 // 靠近屏幕左右边缘的座位，筹码堆叠在头顶（底边贴头像上沿），
                 // 新摞从头像朝手牌方向排；其余座位仍放在手牌对面、与头像底边对齐。
                 val cardsDir = if (avatarOnRight) -1 else 1
-                if (abs(cos(angle)) > 0.8) {
+                // 0.75：7 人桌的两个下侧座位（|cos|≈0.78）也按「头顶」放，
+                // 否则四摞筹码朝屏幕外侧叠会放不下；8 人桌（0.707）保持原样。
+                if (abs(cos(angle)) > 0.75) {
                     anchors[player.seat] = Offset(
                         x = avatarCx,
                         // 往上挪一点，别压到下面的手牌。
@@ -995,8 +1008,9 @@ private fun TableArea(
             val player = ui.players.firstOrNull { it.seat == speech.seat }
             if (player != null) {
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-                val px = cx + rx * cos(angle).toFloat()
-                val py = cy + ry * sin(angle).toFloat()
+                val outward = eightSeatOutward(player.seat, seatCount)
+                val px = cx + rx * cos(angle).toFloat() + outward * cos(angle).toFloat()
+                val py = cy + ry * sin(angle).toFloat() + outward * sin(angle).toFloat()
                 val seatH = if (player.isHuman) 86.dp else 80.dp
                 val seatW = if (player.isHuman) 100.dp else 88.dp
                 val avatarSize = if (player.isHuman) 32.dp else 27.dp
