@@ -220,6 +220,8 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.5 国际化（中英）
 
+新增语言、翻译规范、日志标记和回归清单见 [`i18n.md`](i18n.md)。
+
 - 所有面向用户的文案走 `res/values/strings.xml`（英文，默认兜底）与 `res/values-zh/strings.xml`（中文）；不要在 Kotlin 里再写死中文/英文字面量。
 - Compose 里用 `stringResource(R.string.xxx)`；引擎、ViewModel、联机、LLM 等非 Compose 代码用 `i18n/tr(R.string.xxx, args...)`。
 - `tr` 通过 `TextStore` 取当前 `Resources`：`MainActivity.attachBaseContext` 先用 `AppLocale.wrap` 包一层 locale，再 `TextStore.install`。

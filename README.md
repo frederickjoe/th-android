@@ -129,6 +129,8 @@ $BUILD_TOOLS/apksigner verify --verbose TexasHoldem-2.0.apk
 
 API Key 只保存在设备本地，不应写入代码、日志或仓库。
 
+新增语言、翻译规范和回归清单见 [`i18n.md`](i18n.md)。
+
 ## 存档
 
 单机牌局的状态保存在 `saved_game_v1`，包含牌局、日志、发言和时间线。只有主动「离桌」会清除它；联机对局不落盘。
