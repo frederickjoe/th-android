@@ -7,17 +7,22 @@ object ChipDenominations {
     /** 初始筹码堆打底用的面额：各放一枚。 */
     private val SEED_VALUES = intArrayOf(100, 50, 20, 10, 5)
 
-    /** 摞数上限：一个筹码堆最多 4 摞，用来推算本局最大筹码面额。 */
-    const val STACK_COUNT_LIMIT = 4
+    /** 每摞枚数：一个筹码堆每摞最多 10 枚。 */
+    const val CHIPS_PER_STACK = 10
+
+    /** 赢光全桌时的目标摞数：3 摞 × 10 枚 = 30 枚。 */
+    const val TARGET_STACKS = 3
 
     /**
-     * 本局最大面额：全桌筹码 / 摞数上限，取不超过该值的最大标准面额。
-     * 小桌自动不用过大的筹码；大桌沿用标准面额里最大的。
+     * 本局最大面额：按「赢光全桌（人数 × 初始筹码）也要能压进 3 摞」反推，
+     * 取 ≥ 全桌筹码 / 30 的最小标准面额；超出标准面额上限时封顶到最大的标准面额
+     * （此时摞数会超过 3，属于大桌大筹码的极端情况，不做额外处理）。
      */
     fun capFor(playerCount: Int, startingChips: Int): Int {
         val total = playerCount.coerceAtLeast(1).toLong() * startingChips.coerceAtLeast(0)
-        val target = (total / STACK_COUNT_LIMIT).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        return VALUES.firstOrNull { it <= target } ?: VALUES.last()
+        val capacity = (TARGET_STACKS * CHIPS_PER_STACK).toLong()
+        val need = (total + capacity - 1) / capacity
+        return VALUES.reversed().firstOrNull { it.toLong() >= need } ?: VALUES.first()
     }
 
     private fun valuesUpTo(maxValue: Int): IntArray {

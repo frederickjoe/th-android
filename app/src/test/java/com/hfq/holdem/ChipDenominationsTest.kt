@@ -98,14 +98,47 @@ class ChipDenominationsTest {
 
     @Test
     fun capForScalesWithTableSize() {
-        // 2×500 = 1000 / 4 摞 = 250 -> 最大 100
-        assertEquals(100, ChipDenominations.capFor(2, 500))
-        // 3×500 = 1500 / 4 = 375 -> 最大 100
-        assertEquals(100, ChipDenominations.capFor(3, 500))
-        // 6×1000 = 6000 / 4 = 1500 -> 最大 1000
-        assertEquals(1000, ChipDenominations.capFor(6, 1000))
-        // 9×5000 = 45000 / 4 = 11250 -> 最大 1000
+        // 赢光全桌要压进 3 摞（30 枚）：取 >= 全桌筹码 / 30 的最小标准面额。
+        // 2×500 = 1000 / 30 = 33.3 -> 50
+        assertEquals(50, ChipDenominations.capFor(2, 500))
+        // 3×500 = 1500 / 30 = 50 -> 50
+        assertEquals(50, ChipDenominations.capFor(3, 500))
+        // 4×1000 = 4000 / 30 = 133.3 -> 500
+        assertEquals(500, ChipDenominations.capFor(4, 1000))
+        // 6×1000 = 6000 / 30 = 200 -> 500
+        assertEquals(500, ChipDenominations.capFor(6, 1000))
+        // 9×1000 = 9000 / 30 = 300 -> 500
+        assertEquals(500, ChipDenominations.capFor(9, 1000))
+        // 6×5000 = 30000 / 30 = 1000 -> 1000
+        assertEquals(1000, ChipDenominations.capFor(6, 5000))
+        // 7×5000 = 35000 / 30 = 1167，标准面额不够时封顶 1000（允许超过 3 摞）
+        assertEquals(1000, ChipDenominations.capFor(7, 5000))
         assertEquals(1000, ChipDenominations.capFor(9, 5000))
+    }
+
+    @Test
+    fun capForTableMatchesFullTable() {
+        // 大厅可选的 2~9 人 × 500/1000/2000/5000 起始筹码，整张表锁定。
+        val chips = intArrayOf(500, 1000, 2000, 5000)
+        val expected = arrayOf(
+            intArrayOf(50, 100, 500, 500),      // 2 人
+            intArrayOf(50, 100, 500, 500),      // 3 人
+            intArrayOf(100, 500, 500, 1000),    // 4 人
+            intArrayOf(100, 500, 500, 1000),    // 5 人
+            intArrayOf(100, 500, 500, 1000),    // 6 人
+            intArrayOf(500, 500, 500, 1000),    // 7 人
+            intArrayOf(500, 500, 1000, 1000),   // 8 人
+            intArrayOf(500, 500, 1000, 1000),   // 9 人
+        )
+        for (p in 2..9) {
+            for ((i, c) in chips.withIndex()) {
+                assertEquals(
+                    "$p 人 × $c",
+                    expected[p - 2][i],
+                    ChipDenominations.capFor(p, c),
+                )
+            }
+        }
     }
 
     @Test
