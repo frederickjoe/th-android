@@ -1,7 +1,6 @@
 package com.hfq.holdem
 
 import com.hfq.holdem.llm.TrashTalkPrompt
-import com.hfq.holdem.llm.TrashTalkStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,14 +10,14 @@ class TrashTalkPromptTest {
 
     @Test
     fun systemPromptDoesNotMentionPlayerIdentity() {
-        val prompt = TrashTalkPrompt.system("阿福", TrashTalkStyle.CLASSIC)
+        val prompt = TrashTalkPrompt.system("阿福")
         assertFalse("system prompt mentions 真人", prompt.contains("真人"))
         assertFalse("system prompt mentions 机器人", prompt.contains("机器人"))
     }
 
     @Test
     fun systemPromptAsksToPickUpLastSpeech() {
-        val prompt = TrashTalkPrompt.system("阿福", TrashTalkStyle.CLASSIC)
+        val prompt = TrashTalkPrompt.system("阿福")
         assertTrue(prompt.contains("接最后一句发言的话茬"))
         assertTrue(prompt.contains("回应或反驳说话的人"))
         assertTrue(prompt.contains("不要照抄原句"))

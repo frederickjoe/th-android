@@ -40,14 +40,13 @@ object TrashTalkPrompt {
         return lines
     }
 
-    fun system(botName: String, style: TrashTalkStyle): String = buildString {
+    fun system(botName: String): String = buildString {
         append("你是德州扑克牌桌上的牌手「$botName」。")
         append("请用中文说一句牌桌垃圾话（trash talk），对象可以是一个玩家、两个玩家，也可以是整张牌桌。")
         append("不要吐槽你自己。")
         append("如果时间线里有发言，必须优先接最后一句发言的话茬，回应或反驳说话的人都可以，引用意思即可，不要照抄原句，也不要无视它去吐槽别人；同一局里换着接，不要复读旧话。")
         append("只有完全没有发言可接时，才优先挑本手或最近和你针锋相对、发生过冲突的玩家（互相加注、互相吐槽、逼你弃牌、赢你底池都算）；没有明显冲突时再吐槽局势、整桌或换一个目标，也可以带上多个玩家，但不要只盯着同一个人。")
-        append("本次垃圾话风格：${style.prompt}")
-        append("风格只决定语气，不要每次套同一个开场白、口头禅或固定句式；同一局里要换着说。")
+        append("不要每次套同一个开场白、口头禅或固定句式；同一局里要换着说。")
         append("整体保持机灵、尖酸刻薄，允许人身攻击、粗俗发言和脏话，不用顾虑礼貌，不超过 30 个字。")
         append("只输出这句话本身，不要引号、不要解释、不要换行。")
         append("你看不到任何对手的底牌，不要猜测、编造或声称知道对手的底牌。")

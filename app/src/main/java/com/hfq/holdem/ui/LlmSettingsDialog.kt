@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.sp
 import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
-import com.hfq.holdem.llm.TrashTalkStyle
 import kotlinx.coroutines.launch
 
 /**
@@ -53,14 +52,12 @@ import kotlinx.coroutines.launch
 fun LlmSettingsDialog(
     initial: LlmConfig,
     initialTrashTalkEnabled: Boolean,
-    initialTrashTalkStyle: TrashTalkStyle,
     initialShowWinRate: Boolean,
     initialTimeMachineEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSave: (LlmConfig, Boolean, TrashTalkStyle, Boolean, Boolean) -> Unit,
+    onSave: (LlmConfig, Boolean, Boolean, Boolean) -> Unit,
 ) {
     var trashTalkEnabled by remember { mutableStateOf(initialTrashTalkEnabled) }
-    var trashTalkStyle by remember { mutableStateOf(initialTrashTalkStyle) }
     var showWinRate by remember { mutableStateOf(initialShowWinRate) }
     var timeMachineEnabled by remember { mutableStateOf(initialTimeMachineEnabled) }
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
@@ -107,50 +104,6 @@ fun LlmSettingsDialog(
                 )
 
                 if (trashTalkEnabled) {
-                SettingLabel("垃圾话风格")
-                TrashTalkStyle.values().toList().chunked(2).forEach { row ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        row.forEach { style ->
-                            val selected = style == trashTalkStyle
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) HoldemColors.Gold.copy(alpha = 0.22f)
-                                        else HoldemColors.PanelLight,
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) HoldemColors.Gold else Color(0x18FFFFFF),
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .clickable { trashTalkStyle = style },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = style.label,
-                                    color = if (selected) HoldemColors.Gold
-                                    else HoldemColors.TextPrimary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold
-                                    else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-                Text(
-                    text = trashTalkStyle.description,
-                    color = HoldemColors.TextSecondary,
-                    fontSize = 9.5.sp,
-                )
                 SettingToggleRow(
                     title = "开启思考",
                     description = "允许模型先思考再生成吐槽，响应更慢；默认关闭",
@@ -374,7 +327,6 @@ fun LlmSettingsDialog(
                             thinkingMode = thinkingMode,
                         ),
                         trashTalkEnabled,
-                        trashTalkStyle,
                         showWinRate,
                         timeMachineEnabled,
                     )

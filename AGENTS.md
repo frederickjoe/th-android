@@ -82,8 +82,6 @@ $GRADLE -p . testDebugUnitTest --console=plain
 - 发言文本 `名字说：` 格式与旧存档兼容
 - 自己的底牌插入时间线：本手开始之后或本手首条事件之前
 - 垃圾话提示词不提真人/机器人身份、要求接最后一句发言的话茬
-- 垃圾话风格提示不写死固定开场白
-- 风格提示保持简短（≤60 字）
 - 思考参数模式：自动识别 DeepSeek/通义/OpenAI o 系列，手动模式与不发送
 - AI 合法性模拟
 - 座位布局调试
@@ -179,7 +177,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 - `saved_game_v1`：整局 JSON
 - `nickname`、`avatar`
 - `room_player_count`、`room_starting_chips`、`room_big_blind`、`room_difficulty`：大厅桌设置，点「开始牌局」时落盘，重进大厅恢复（牌局内以 `saved_game_v1` 为准）
-- `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_thinking_mode`、`llm_trash_talk`、`llm_trash_talk_style`
+- `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_thinking_mode`、`llm_trash_talk`
 - `show_win_rate`、`time_machine_enabled`
 
 存档 `saved_game_v1` 里新增字段必须提供默认值，保证旧存档可读。
@@ -206,7 +204,6 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 ### 4.4 LLM 垃圾话
 
 - 只有 `llm_trash_talk` 开启且配置了 baseUrl/model 才可用。
-- 垃圾话风格保存在 `llm_trash_talk_style`，内置经典牌桌、贴吧老哥、微博吃瓜、虎扑直男、小红书姐妹、B站弹幕、知乎理中客、抖音评论区等预设；风格提示会拼进 system prompt，保持一句话；知乎明确禁用“谢邀/先问是不是/理性讨论”这类固定开场。
 - 请求参数：`temperature=0.9`、`max_tokens=1000`。思考参数按模式添加：`自动` 按 baseUrl/model 识别 DeepSeek/智谱/Moonshot 用 `thinking.type`，通义/DashScope 用 `enable_thinking`，OpenAI o 系列用 `reasoning_effort`；也可手动指定模式或 `不发送`。
 - 提示词不允许猜未摊牌底牌，不允许“锅/背锅/甩锅”，不允许歧视性言论。
 - 上下文以单个按时间排序的事件时间线组织：玩家动作、发牌/摊牌、结算和牌桌发言穿插出现，不再按“玩家状态 / 历史 / 发言”分块；发言统一写成「头像 名字说：内容」，旧存档会自动补「说」。
@@ -367,7 +364,7 @@ adb shell input swipe 540 1800 540 1000 300
 **大厅**
 
 - 昵称、emoji 头像选择、2~9 人桌、起始筹码、盲注、三档难度；大厅桌设置退出重进后仍在。
-- 高级设置：显示胜率、时光机器、垃圾话、垃圾话风格、开启思考、LLM 配置；退出重进后配置仍在。
+- 高级设置：显示胜率、时光机器、垃圾话、开启思考、LLM 配置；退出重进后配置仍在。
 - 开始牌局。
 
 **牌桌基础**

@@ -56,7 +56,6 @@ import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.RoomConfig
 import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.ThinkingMode
-import com.hfq.holdem.llm.TrashTalkStyle
 
 @Composable
 fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplayer: () -> Unit = {}) {
@@ -109,9 +108,6 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
     }
     var trashTalkEnabled by remember {
         mutableStateOf(prefs.getBoolean("llm_trash_talk", llmConfig.isConfigured))
-    }
-    var trashTalkStyle by remember {
-        mutableStateOf(TrashTalkStyle.fromId(prefs.getString("llm_trash_talk_style", null)))
     }
     var showWinRate by remember {
         mutableStateOf(prefs.getBoolean("show_win_rate", true))
@@ -462,14 +458,12 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
         LlmSettingsDialog(
             initial = llmConfig,
             initialTrashTalkEnabled = trashTalkEnabled,
-            initialTrashTalkStyle = trashTalkStyle,
             initialShowWinRate = showWinRate,
             initialTimeMachineEnabled = timeMachineEnabled,
             onDismiss = { showLlmSettings = false },
-            onSave = { config, enabled, style, winRateVisible, timeMachine ->
+            onSave = { config, enabled, winRateVisible, timeMachine ->
                 llmConfig = config
                 trashTalkEnabled = enabled
-                trashTalkStyle = style
                 showWinRate = winRateVisible
                 timeMachineEnabled = timeMachine
                 prefs.edit()
@@ -479,7 +473,6 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     .putBoolean("llm_thinking_enabled", config.thinkingEnabled)
                     .putString("llm_thinking_mode", config.thinkingMode.id)
                     .putBoolean("llm_trash_talk", enabled)
-                    .putString("llm_trash_talk_style", style.id)
                     .putBoolean("show_win_rate", winRateVisible)
                     .putBoolean("time_machine_enabled", timeMachine)
                     .apply()

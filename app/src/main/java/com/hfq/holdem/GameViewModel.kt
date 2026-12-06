@@ -21,7 +21,6 @@ import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
-import com.hfq.holdem.llm.TrashTalkStyle
 import com.hfq.holdem.net.Mp
 import com.hfq.holdem.net.MpHostBridge
 import com.hfq.holdem.net.RemoteHuman
@@ -725,9 +724,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             return
         }
         val target = e.players.getOrNull(seat) ?: return
-        // 在发起请求前快照上下文和风格；上一句已经写入时间线，会出现在这里。
+        // 在发起请求前快照上下文；上一句已经写入时间线，会出现在这里。
         val context = buildTalkContext(target)
-        val style = loadTrashTalkStyle()
         speechBusySeat = seat
         speechError = null
         refresh()
@@ -735,7 +733,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         speechJob = viewModelScope.launch {
             val result = LlmService.chat(
                 config = config,
-                system = systemPrompt(target.name, style),
+                system = systemPrompt(target.name),
                 user = context,
             )
             speechBusySeat = -1
@@ -850,14 +848,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         return prefs.getBoolean("llm_trash_talk", llmConfigured)
     }
 
-    private fun loadTrashTalkStyle(): TrashTalkStyle {
-        val prefs = getApplication<Application>()
-            .getSharedPreferences("holdem_lobby", Context.MODE_PRIVATE)
-        return TrashTalkStyle.fromId(prefs.getString("llm_trash_talk_style", null))
-    }
-
-    private fun systemPrompt(botName: String, style: TrashTalkStyle): String =
-        TrashTalkPrompt.system(botName, style)
+    private fun systemPrompt(botName: String): String =
+        TrashTalkPrompt.system(botName)
 
     private fun buildTalkContext(target: PlayerState): String {
         val e = engine ?: return ""
