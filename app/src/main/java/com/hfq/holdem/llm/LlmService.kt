@@ -150,6 +150,5 @@ object LlmService {
             .removePrefix("垃圾话：")
             .removePrefix("垃圾话:")
             .trim()
-            .take(80)
     }
 }

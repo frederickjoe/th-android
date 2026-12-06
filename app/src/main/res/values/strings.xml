@@ -114,7 +114,7 @@
     <string name="table_profile_no_actions">No actions to measure yet. Play a few hands first.</string>
     <string name="table_profile_calibrating">Only %1$d/8 hands so far; the profile will keep calibrating.</string>
     <string name="table_hand_title">Hand %1$d · %2$d players</string>
-    <string name="table_blinds">Blinds %1$d/%2$d</string>
+    <string name="table_blinds">%1$d/%2$d</string>
     <string name="table_difficulty"> · %1$s</string>
     <string name="table_speak">Speak</string>
     <string name="table_time_machine">Time machine</string>
@@ -166,7 +166,7 @@
     <string name="table_next_hand">Start next hand</string>
     <string name="table_busted_spectating">Out of chips · spectating</string>
     <string name="table_back_to_lobby">Back to lobby</string>
-    <string name="table_keep_spectating">Keep spectating</string>
+    <string name="table_keep_spectating">Watch</string>
     <string name="table_rebuy">Rebuy %1$s</string>
     <string name="table_victory">🏆 Victory</string>
     <string name="table_busted">Busted</string>

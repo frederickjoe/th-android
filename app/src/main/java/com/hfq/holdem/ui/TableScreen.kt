@@ -684,20 +684,23 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(42.dp)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("\u2660", color = HoldemColors.Gold, fontSize = 16.sp)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 stringResource(R.string.lobby_title),
                 color = HoldemColors.TextPrimary,
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
+            Spacer(Modifier.width(6.dp))
+            // 信息列吃掉剩余宽度并允许省略，保证右侧「发言 / 离桌」按钮在窄屏也放得下。
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text(
                     text = buildAnnotatedString {
                         withStyle(SpanStyle(color = HoldemColors.TextSecondary)) {
@@ -745,7 +748,7 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                         )
                         // 发言=聊天，任何时候都可以点击发言。
                         .clickable(onClick = onSpeakClick)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     Text(
                         stringResource(R.string.table_speak),
@@ -760,7 +763,7 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                     .clip(RoundedCornerShape(8.dp))
                     .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                     .clickable(onClick = onLeaveClick)
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
             ) {
                 Text(
                     stringResource(R.string.table_leave_short),
@@ -1550,8 +1553,6 @@ private fun SpeechBubble(
                 color = HoldemColors.TextPrimary,
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         Box(
@@ -1735,8 +1736,6 @@ private fun SpeechTray(
                                     color = HoldemColors.TextPrimary,
                                     fontSize = 9.5.sp,
                                     lineHeight = 12.sp,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
