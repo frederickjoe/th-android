@@ -140,10 +140,14 @@ internal class ChipTableState {
     /** 当前桌的最小筹码面额（跟着小盲走；小盲没有对应面额时退回 5）。 */
     private var minChip = 5
 
+    /** 当前桌的最大筹码面额（按全桌筹码 / 摞上限推算）。 */
+    private var maxChip = ChipDenominations.VALUES.first()
+
     fun startHand(ui: GameUi, layout: ChipLayout, density: Density) {
         if (ui.handNumber == hand) return
         hand = ui.handNumber
         minChip = ChipDenominations.minChipFor(ui.config.smallBlind)
+        maxChip = ui.config.maxChip
         pot.clear()
         flying.clear()
         anims.clear()
@@ -193,6 +197,7 @@ internal class ChipTableState {
         // 否则会赶在动画把筹码取走之前先按当前余额重建，盲注被扣两次。
         if (ui.chipFlights.any { it.id > lastFlightId }) return
         minChip = ChipDenominations.minChipFor(ui.config.smallBlind)
+        maxChip = ui.config.maxChip
         val seats = ui.players.map { it.seat }.toSet()
         piles.keys.retainAll(seats)
         ui.players.forEach { player ->
@@ -210,7 +215,7 @@ internal class ChipTableState {
         when {
             ui.pot > 0 && potSum != ui.pot -> {
                 val stack = ui.potChipStack.ifEmpty {
-                    ChipDenominations.decompose(ui.pot).flatMap { (denom, count) ->
+                    ChipDenominations.decompose(ui.pot, maxChip).flatMap { (denom, count) ->
                         List(count) { denom }
                     }
                 }
@@ -235,13 +240,13 @@ internal class ChipTableState {
         val diff = player.chips - pile.sumOf { it.denom }
         when {
             diff > 0 -> {
-                ChipDenominations.decomposeMin(diff, minChip).forEach { (denom, count) ->
+                ChipDenominations.decomposeMin(diff, minChip, maxChip).forEach { (denom, count) ->
                     repeat(count) { pile += newChip(denom, 0f, 0f, side = true, density) }
                 }
                 layoutPile(seat, layout, density)
             }
             diff < 0 -> {
-                val plan = ChipAllocator.planExchange(pile.map { it.denom }, -diff)
+                val plan = ChipAllocator.planExchange(pile.map { it.denom }, -diff, maxChip)
                 if (plan.reuse.isEmpty() && plan.destroy.isEmpty() && plan.change.isEmpty()) {
                     return
                 }
@@ -338,7 +343,7 @@ internal class ChipTableState {
         val pile = piles.getOrPut(flight.seat) { mutableListOf() }
         val value = amount.coerceAtMost(pot.sumOf { it.denom })
         if (value <= 0) return
-        val plan = ChipAllocator.planExchange(pot.map { it.denom }, value)
+        val plan = ChipAllocator.planExchange(pot.map { it.denom }, value, maxChip)
         if (plan.reuse.isEmpty() && plan.shortfall <= 0) return
 
         val remove = (plan.reuse + plan.destroy).toSet()
@@ -358,7 +363,7 @@ internal class ChipTableState {
 
         // 复用的原实体 + shortfall 新造筹码，一起飞回玩家。
         val flyingChips = reused.toMutableList()
-        ChipDenominations.decompose(plan.shortfall).forEach { (denom, count) ->
+        ChipDenominations.decompose(plan.shortfall, maxChip).forEach { (denom, count) ->
             repeat(count) {
                 flyingChips += newChip(denom, split?.x ?: 0f, split?.y ?: 0f, side = false, density)
             }
@@ -500,7 +505,7 @@ internal class ChipTableState {
         val list = mutableListOf<Chip>()
         // 初始/重建筹码堆用「每个面额都有一点」的分配，不整摞都是 500；
         // 最小面额跟着小盲走，避免攒下永远花不出去的 5。
-        ChipDenominations.spread(stack.coerceAtLeast(0), minChip).forEach { (denom, count) ->
+        ChipDenominations.spread(stack.coerceAtLeast(0), minChip, maxChip).forEach { (denom, count) ->
             repeat(count) {
                 list += newChip(denom, 0f, 0f, side = true, density)
             }
@@ -524,7 +529,7 @@ internal class ChipTableState {
         // 下注额不能超过堆里实际的钱，否则差额会凭空造出筹码。
         val value = amount.coerceAtMost(pile.sumOf { it.denom })
         if (value <= 0) return emptyList()
-        val plan = ChipAllocator.planExchange(pile.map { it.denom }, value)
+        val plan = ChipAllocator.planExchange(pile.map { it.denom }, value, maxChip)
         if (plan.reuse.isEmpty() && plan.shortfall <= 0) return emptyList()
         val anchor = layout.seatAnchors[seat] ?: Offset.Zero
 
@@ -545,7 +550,7 @@ internal class ChipTableState {
         val flyingChips = reused.toMutableList()
 
         // 只有 shortfall 需要新造筹码。
-        ChipDenominations.decompose(plan.shortfall).forEach { (denom, count) ->
+        ChipDenominations.decompose(plan.shortfall, maxChip).forEach { (denom, count) ->
             repeat(count) {
                 val chip = newChip(denom, 0f, 0f, side = false, density)
                 val point = scatterAround(chip.id, anchor, 20f * density.density, 8f * density.density)
@@ -583,7 +588,7 @@ internal class ChipTableState {
     /** 把一堆零散筹码兑成大面额：总额不变，枚数大幅减少（仅用于超过 4 摞时）。 */
     private fun colorUp(pile: MutableList<Chip>, density: Density) {
         val total = pile.sumOf { it.denom }
-        val target = ChipDenominations.decomposeMin(total, minChip)
+        val target = ChipDenominations.decomposeMin(total, minChip, maxChip)
         // 面额已经到顶、兑完还是这么多枚时保持原样：否则每次行动都会重建筹码堆。
         if (target.values.sum() >= pile.size) return
         val rebuilt = mutableListOf<Chip>()

@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hfq.holdem.engine.CardUtil
+import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.RoomConfig
 import com.hfq.holdem.llm.LlmConfig
@@ -397,6 +398,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                                 difficulty = difficulty,
                                 playerName = playerName,
                                 playerAvatar = avatar,
+                                maxChip = ChipDenominations.capFor(playerCount, chips),
                             ),
                         )
                     },

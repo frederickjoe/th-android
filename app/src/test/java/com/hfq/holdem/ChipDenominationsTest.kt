@@ -97,6 +97,60 @@ class ChipDenominationsTest {
     }
 
     @Test
+    fun capForScalesWithTableSize() {
+        // 2×500 = 1000 / 4 摞 = 250 -> 最大 100
+        assertEquals(100, ChipDenominations.capFor(2, 500))
+        // 3×500 = 1500 / 4 = 375 -> 最大 100
+        assertEquals(100, ChipDenominations.capFor(3, 500))
+        // 6×1000 = 6000 / 4 = 1500 -> 最大 1000
+        assertEquals(1000, ChipDenominations.capFor(6, 1000))
+        // 9×5000 = 45000 / 4 = 11250 -> 最大 1000
+        assertEquals(1000, ChipDenominations.capFor(9, 5000))
+    }
+
+    @Test
+    fun cappedDecomposeNeverExceedsMaxValue() {
+        val chips = ChipDenominations.decompose(500, 20)
+        assertEquals(500, ChipDenominations.total(chips))
+        assertTrue("不应出现大于 20 的筹码：$chips", chips.keys.all { it <= 20 })
+        assertEquals(25, chips[20])
+    }
+
+    @Test
+    fun cappedSpreadKeepsAmountAndRespectsRange() {
+        val chips = ChipDenominations.spread(500, minValue = 10, maxValue = 20)
+        assertEquals(500, ChipDenominations.total(chips))
+        assertTrue("面额应在 10..20：$chips", chips.keys.all { it in 10..20 })
+        val min = ChipDenominations.decomposeMin(1000, minValue = 10, maxValue = 20)
+        assertEquals(1000, ChipDenominations.total(min))
+        assertTrue("换大筹码也不超过 20：$min", min.keys.all { it <= 20 })
+    }
+
+    @Test
+    fun enginePotChipsRespectConfiguredMax() {
+        val config = com.hfq.holdem.engine.RoomConfig(
+            playerCount = 2,
+            startingChips = 500,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = com.hfq.holdem.engine.Difficulty.EASY,
+            maxChip = 20,
+        )
+        val engine = com.hfq.holdem.engine.GameEngine(config)
+        assertTrue(engine.startHand())
+        var guard = 0
+        while (engine.phase != com.hfq.holdem.engine.Phase.HAND_OVER && guard++ < 500) {
+            when (engine.phase) {
+                com.hfq.holdem.engine.Phase.BETTING ->
+                    engine.applyAction(engine.toAct, com.hfq.holdem.engine.Action.Call)
+                com.hfq.holdem.engine.Phase.ADVANCE -> engine.advanceStreet()
+                else -> break
+            }
+        }
+        assertTrue("底池筹码不应超过本局最大面额：${engine.potChips}", engine.potChips.keys.all { it <= 20 })
+    }
+
+    @Test
     fun decomposeMinKeepsAmountExact() {
         val sb10 = ChipDenominations.decomposeMin(1000, 10)
         assertEquals(1000, ChipDenominations.total(sb10))

@@ -105,6 +105,7 @@ object Protocol {
         smallBlind: Int,
         bigBlind: Int,
         difficulty: String,
+        maxChip: Int = 1000,
     ): JSONObject = JSONObject()
         .put("seats", seats)
         .put("bots", bots)
@@ -112,6 +113,7 @@ object Protocol {
         .put("sb", smallBlind)
         .put("bb", bigBlind)
         .put("difficulty", difficulty)
+        .put("maxChip", maxChip)
 
     /** 解码一行 JSON；返回 null 表示不是合法消息。 */
     fun decode(line: String): JSONObject? = runCatching {

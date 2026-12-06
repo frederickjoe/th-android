@@ -7,8 +7,27 @@ object ChipDenominations {
     /** 初始筹码堆打底用的面额：各放一枚。 */
     private val SEED_VALUES = intArrayOf(100, 50, 20, 10, 5)
 
-    /** 把金额精确拆成筹码，优先用大面额；金额是 5 的倍数时一定拆得尽。 */
-    fun decompose(amount: Int): Map<Int, Int> = decomposeCapped(amount, Int.MAX_VALUE)
+    /** 摞数上限：一个筹码堆最多 4 摞，用来推算本局最大筹码面额。 */
+    const val STACK_COUNT_LIMIT = 4
+
+    /**
+     * 本局最大面额：全桌筹码 / 摞数上限，取不超过该值的最大标准面额。
+     * 小桌自动不用过大的筹码；大桌沿用标准面额里最大的。
+     */
+    fun capFor(playerCount: Int, startingChips: Int): Int {
+        val total = playerCount.coerceAtLeast(1).toLong() * startingChips.coerceAtLeast(0)
+        val target = (total / STACK_COUNT_LIMIT).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return VALUES.firstOrNull { it <= target } ?: VALUES.last()
+    }
+
+    private fun valuesUpTo(maxValue: Int): IntArray {
+        val filtered = VALUES.filter { it <= maxValue }
+        return if (filtered.isEmpty()) intArrayOf(VALUES.last()) else filtered.toIntArray()
+    }
+
+    /** 把金额精确拆成筹码，优先用大面额；[maxValue] 限制本局可用的最大面额。 */
+    fun decompose(amount: Int, maxValue: Int = VALUES.first()): Map<Int, Int> =
+        decomposeCapped(amount, Int.MAX_VALUE, maxValue)
 
     /**
      * 初始筹码堆的面额分配：每个面额都露一点，避免整摞只有 500。
@@ -17,13 +36,22 @@ object ChipDenominations {
      * [minValue] 是最小可用面额（通常取小盲）：初始筹码堆里不放比它更小的筹码，
      * 否则小盲 10 的桌上会永远攒着用不出去的 5。金额无法用可用面额凑整时退回完整面额。
      */
-    fun spread(amount: Int, minValue: Int = VALUES.last()): Map<Int, Int> {
+    fun spread(
+        amount: Int,
+        minValue: Int = VALUES.last(),
+        maxValue: Int = VALUES.first(),
+    ): Map<Int, Int> {
         val rest0 = amount.coerceAtLeast(0)
-        val usable = VALUES.filter { it >= minValue }.ifEmpty { VALUES.toList() }
-        val seeds = SEED_VALUES.filter { it >= minValue }.ifEmpty { SEED_VALUES.toList() }
+        // 小盲比本局最大面额还大时（极端小桌），以最大面额为优先，允许用更小的筹码凑盲注。
+        val usable = VALUES.filter { it in minValue..maxValue }.ifEmpty {
+            VALUES.filter { it <= maxValue }.ifEmpty { VALUES.toList() }
+        }
+        val seeds = SEED_VALUES.filter { it in minValue..maxValue }.ifEmpty {
+            SEED_VALUES.filter { it <= maxValue }
+        }
         val smallest = usable.last()
         // 金额不是最小可用面额的整数倍时，保留全套面额，优先保证总额一分不差。
-        if (rest0 % smallest != 0) return spreadFull(rest0)
+        if (rest0 % smallest != 0) return spreadFull(rest0, maxValue)
         if (rest0 < seeds.sum()) return greedy(rest0, usable)
         val result = linkedMapOf<Int, Int>()
         var rest = rest0
@@ -37,14 +65,16 @@ object ChipDenominations {
                 rest -= value
             }
         }
-        return if (rest == 0) result else spreadFull(rest0)
+        return if (rest == 0) result else spreadFull(rest0, maxValue)
     }
 
-    /** 只用 >= [minValue] 的面额贪心拆分；无法精确表示时退回完整面额。 */
-    fun decomposeMin(amount: Int, minValue: Int): Map<Int, Int> {
+    /** 只用 [minValue]..[maxValue] 里的面额贪心拆分；无法精确表示时退回完整面额。 */
+    fun decomposeMin(amount: Int, minValue: Int, maxValue: Int = VALUES.first()): Map<Int, Int> {
         val rest = amount.coerceAtLeast(0)
-        val usable = VALUES.filter { it >= minValue }.ifEmpty { VALUES.toList() }
-        if (rest % usable.last() != 0) return decompose(rest)
+        val usable = VALUES.filter { it in minValue..maxValue }.ifEmpty {
+            VALUES.filter { it <= maxValue }.ifEmpty { VALUES.toList() }
+        }
+        if (rest % usable.last() != 0) return decompose(rest, maxValue)
         return greedy(rest, usable)
     }
 
@@ -68,15 +98,17 @@ object ChipDenominations {
     fun minChipFor(smallBlind: Int): Int =
         if (smallBlind in VALUES) smallBlind else VALUES.last()
 
-    private fun spreadFull(amount: Int): Map<Int, Int> {
-        if (amount.coerceAtLeast(0) < SEED_VALUES.sum()) return decompose(amount)
+    private fun spreadFull(amount: Int, maxValue: Int = VALUES.first()): Map<Int, Int> {
+        val usable = valuesUpTo(maxValue)
+        val seeds = SEED_VALUES.filter { it <= maxValue }.ifEmpty { SEED_VALUES.toList() }
+        if (amount.coerceAtLeast(0) < seeds.sum()) return decompose(amount, maxValue)
         val result = linkedMapOf<Int, Int>()
         var rest = amount
-        for (value in SEED_VALUES) {
+        for (value in seeds) {
             result[value] = 1
             rest -= value
         }
-        for (value in VALUES) {
+        for (value in usable) {
             while (rest >= value) {
                 result[value] = (result[value] ?: 0) + 1
                 rest -= value
@@ -86,13 +118,18 @@ object ChipDenominations {
     }
 
     /** 动画示意用：只取最多 [maxChips] 枚，不保证金额精确。 */
-    fun sample(amount: Int, maxChips: Int = 4): Map<Int, Int> = decomposeCapped(amount, maxChips)
+    fun sample(
+        amount: Int,
+        maxChips: Int = 4,
+        maxValue: Int = VALUES.first(),
+    ): Map<Int, Int> = decomposeCapped(amount, maxChips, maxValue)
 
-    private fun decomposeCapped(amount: Int, maxChips: Int): Map<Int, Int> {
+    private fun decomposeCapped(amount: Int, maxChips: Int, maxValue: Int): Map<Int, Int> {
+        val values = valuesUpTo(maxValue)
         val result = linkedMapOf<Int, Int>()
         var rest = amount.coerceAtLeast(0)
         var count = 0
-        for (value in VALUES) {
+        for (value in values) {
             while (rest >= value && count < maxChips) {
                 result[value] = (result[value] ?: 0) + 1
                 rest -= value
@@ -100,7 +137,7 @@ object ChipDenominations {
             }
         }
         // 金额太小（不足最小面额）时至少给一枚，保证动画有示意。
-        if (result.isEmpty() && amount > 0) result[VALUES.last()] = 1
+        if (result.isEmpty() && amount > 0) result[values.last()] = 1
         return result
     }
 

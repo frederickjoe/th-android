@@ -322,6 +322,10 @@ class MultiplayerController(private val appContext: Context) {
             difficulty = roomDifficulty,
             playerName = hostName,
             playerAvatar = hostAvatar,
+            maxChip = com.hfq.holdem.engine.ChipDenominations.capFor(
+                humansTotal + roomBots,
+                roomChips,
+            ),
         )
         val configJson = Protocol.roomConfigJson(
             seats = config.playerCount,
@@ -330,6 +334,7 @@ class MultiplayerController(private val appContext: Context) {
             smallBlind = config.smallBlind,
             bigBlind = config.bigBlind,
             difficulty = roomDifficulty.name,
+            maxChip = config.maxChip,
         )
         val playersJson = JSONArray()
         playersJson.put(Protocol.roomPlayer(0, hostName, hostAvatar, isHost = true, isBot = false))

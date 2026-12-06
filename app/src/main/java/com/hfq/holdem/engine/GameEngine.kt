@@ -35,6 +35,8 @@ data class RoomConfig(
     val difficulty: Difficulty = Difficulty.NORMAL,
     val playerName: String = "你",
     val playerAvatar: String = "\uD83D\uDE0E",
+    /** 本局最大筹码面额（按全桌筹码 / 摞上限推算）；默认使用标准面额里最大的。 */
+    val maxChip: Int = ChipDenominations.VALUES.first(),
 )
 
 sealed class Action {
@@ -418,7 +420,7 @@ class GameEngine(
     /** 底池筹码逐笔累加：下注/加注只会往底池里加筹码，不会重新组合已有的筹码。 */
     private fun addPotChips(amount: Int) {
         if (amount <= 0) return
-        val chips = ChipDenominations.decompose(amount)
+        val chips = ChipDenominations.decompose(amount, config.maxChip)
         ChipDenominations.add(potChips, chips)
         chips.forEach { (value, count) ->
             repeat(count) { potChipStack += value }
@@ -575,7 +577,11 @@ class GameEngine(
             if (scratch[cover] == 0) scratch.remove(cover)
             removed[cover] = (removed[cover] ?: 0) + 1
             val change = cover - rest
-            return if (change > 0) RefundPlan(removed, ChipDenominations.decompose(change)) else RefundPlan(removed)
+            return if (change > 0) {
+                RefundPlan(removed, ChipDenominations.decompose(change, config.maxChip))
+            } else {
+                RefundPlan(removed)
+            }
         }
         return RefundPlan(removed)
     }

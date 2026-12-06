@@ -51,6 +51,7 @@ object GameStateStore {
                         put("difficulty", difficulty.name)
                         put("playerName", playerName)
                         put("playerAvatar", playerAvatar)
+                        put("maxChip", maxChip)
                     }
                 },
             )
@@ -113,6 +114,13 @@ object GameStateStore {
                     .getOrDefault(Difficulty.NORMAL),
                 playerName = c.optString("playerName", "你"),
                 playerAvatar = c.optString("playerAvatar", "\uD83D\uDE0E"),
+                maxChip = c.optInt(
+                    "maxChip",
+                    com.hfq.holdem.engine.ChipDenominations.capFor(
+                        c.optInt("playerCount", 6),
+                        c.optInt("startingChips", 1000),
+                    ),
+                ),
             )
             val engine = GameEngine(config)
             engine.restoreFrom(json.getJSONObject("engine"))

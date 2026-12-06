@@ -87,6 +87,10 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             bigBlind = config.optInt("bb", 20),
             difficulty = difficulty,
             playerName = "我",
+            maxChip = config.optInt(
+                "maxChip",
+                ChipDenominations.capFor(config.optInt("seats", 2), config.optInt("chips", 1000)),
+            ),
         )
         speechList.clear()
         bubbleSpeech = null
@@ -301,7 +305,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                     kind = ChipFlightKind.REFUND,
                     seat = MpSeats.toLocal(p.seat, mySeat, n),
                     amount = refund,
-                    chipCount = ChipDenominations.decompose(refund).values.sum(),
+                    chipCount = ChipDenominations.decompose(refund, e.config.maxChip).values.sum(),
                 )
             }
         }
@@ -329,7 +333,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                         kind = ChipFlightKind.BET,
                         seat = MpSeats.toLocal(p.seat, mySeat, n),
                         amount = betDelta,
-                        chipCount = ChipDenominations.decompose(betDelta).values.sum(),
+                        chipCount = ChipDenominations.decompose(betDelta, e.config.maxChip).values.sum(),
                     )
                 }
             }

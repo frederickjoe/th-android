@@ -1092,7 +1092,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 kind = ChipFlightKind.BET,
                 seat = seat,
                 amount = amount,
-                chipCount = ChipDenominations.decompose(amount).values.sum(),
+                chipCount = ChipDenominations.decompose(amount, e.config.maxChip).values.sum(),
             )
         }
 
@@ -1105,7 +1105,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     kind = ChipFlightKind.REFUND,
                     seat = p.seat,
                     amount = refund,
-                    chipCount = ChipDenominations.decompose(refund).values.sum(),
+                    chipCount = ChipDenominations.decompose(refund, e.config.maxChip).values.sum(),
                 )
             }
         }

@@ -49,9 +49,13 @@ object ChipAllocator {
      * @deprecated 新代码请用 [planExchange]：它能保证取出金额严格等于 amount，
      * 并尽量复用原筹码实体。保留它是为了兼容旧调用和测试。
      */
-    fun takeIndices(stack: List<Int>, amount: Int): List<Int> {
+    fun takeIndices(
+        stack: List<Int>,
+        amount: Int,
+        maxValue: Int = ChipDenominations.VALUES.first(),
+    ): List<Int> {
         if (amount <= 0) return emptyList()
-        val want = ChipDenominations.decompose(amount)
+        val want = ChipDenominations.decompose(amount, maxValue)
         val used = BooleanArray(stack.size)
         var exact = true
         for ((denom, count) in want) {
@@ -105,11 +109,15 @@ object ChipAllocator {
         fun changeSum(): Int = ChipDenominations.total(change)
     }
 
-    fun planExchange(stack: List<Int>, amount: Int): TakePlan {
+    fun planExchange(
+        stack: List<Int>,
+        amount: Int,
+        maxValue: Int = ChipDenominations.VALUES.first(),
+    ): TakePlan {
         if (amount <= 0) return TakePlan()
 
         // 1) 贪心面额精确命中：最理想，原样复用
-        val want = ChipDenominations.decompose(amount)
+        val want = ChipDenominations.decompose(amount, maxValue)
         val used = BooleanArray(stack.size)
         var exact = true
         for ((denom, count) in want) {
@@ -150,7 +158,7 @@ object ChipAllocator {
         return TakePlan(
             reuse = bestIndices,
             destroy = destroy,
-            change = ChipDenominations.decompose(changeAmount),
+            change = ChipDenominations.decompose(changeAmount, maxValue),
             shortfall = shortfall,
         )
     }
