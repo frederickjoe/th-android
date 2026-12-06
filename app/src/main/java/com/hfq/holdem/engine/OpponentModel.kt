@@ -1,8 +1,24 @@
 package com.hfq.holdem.engine
 
+import androidx.annotation.StringRes
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
+
+/** 玩家风格标签；UI 用 [labelRes]，提示词/测试用 [styleLabel] 的本地化文本。 */
+enum class PlayerStyle(@StringRes val labelRes: Int) {
+    UNKNOWN(R.string.style_unknown),
+    MANIAC(R.string.style_maniac),
+    LAG(R.string.style_lag),
+    CALLING_STATION(R.string.style_calling_station),
+    ROCK(R.string.style_rock),
+    TAG(R.string.style_tag),
+    FOLDS_OFTEN(R.string.style_folds_often),
+    WEAK_TIGHT(R.string.style_weak_tight),
+    BALANCED(R.string.style_balanced),
+}
 
 /** 某个座位在本局内的原始统计，用于展示玩家风格画像。 */
 data class SeatProfile(
@@ -183,8 +199,12 @@ class OpponentModel {
     }
 
     /** 人类可读的风格，供调试/日志使用。 */
-    fun styleLabel(seat: Int, tableSize: Int = 6): String {
-        if ((stats[seat]?.hands ?: 0) < 8) return "未知"
+    fun styleLabel(seat: Int, tableSize: Int = 6): String =
+        tr(playerStyle(seat, tableSize).labelRes)
+
+    /** 结构化的风格，供 UI 选择说明文案。 */
+    fun playerStyle(seat: Int, tableSize: Int = 6): PlayerStyle {
+        if ((stats[seat]?.hands ?: 0) < 8) return PlayerStyle.UNKNOWN
         val v = vpip(seat)
         val p = pfr(seat)
         val a = aggression(seat)
@@ -209,14 +229,14 @@ class OpponentModel {
         val aggressive = a >= 0.42 || (p >= 0.16 && a >= 0.32)
         val passive = a < 0.32 && p < 0.16
         return when {
-            v >= maniacThreshold && aggressive && a >= 0.50 -> "疯子"
-            v >= looseThreshold && aggressive -> "松凶"
-            v >= looseThreshold -> "跟注站"
-            v <= rockThreshold -> "岩石"
-            aggressive -> "紧凶"
-            f >= 0.58 -> "弃牌多"
-            passive -> "紧弱"
-            else -> "均衡"
+            v >= maniacThreshold && aggressive && a >= 0.50 -> PlayerStyle.MANIAC
+            v >= looseThreshold && aggressive -> PlayerStyle.LAG
+            v >= looseThreshold -> PlayerStyle.CALLING_STATION
+            v <= rockThreshold -> PlayerStyle.ROCK
+            aggressive -> PlayerStyle.TAG
+            f >= 0.58 -> PlayerStyle.FOLDS_OFTEN
+            passive -> PlayerStyle.WEAK_TIGHT
+            else -> PlayerStyle.BALANCED
         }
     }
 

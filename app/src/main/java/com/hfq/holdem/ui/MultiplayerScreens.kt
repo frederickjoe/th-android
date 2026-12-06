@@ -43,12 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hfq.holdem.MultiplayerViewModel
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.PlayerNames
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.net.MpSeatUi
@@ -66,7 +69,12 @@ fun MultiplayerHomeScreen(
     val blindOptions = listOf(10, 20, 50, 100)
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("holdem_lobby", Context.MODE_PRIVATE) }
-    val nickname = remember { (prefs.getString("nickname", "") ?: "").ifBlank { "我" } }
+    val nickname = remember {
+        val saved = prefs.getString("nickname", null)
+        val name = PlayerNames.resolveSaved(saved)
+        if (name != saved) prefs.edit().putString("nickname", name).apply()
+        name
+    }
 
     var tab by rememberSaveable { mutableStateOf(0) } // 0 创建 1 加入
     var roomName by rememberSaveable {
@@ -101,12 +109,12 @@ fun MultiplayerHomeScreen(
         buildList {
             rooms.forEach { r ->
                 if (seen.add(r.deviceAddress)) {
-                    add(Triple(r.deviceAddress, r.roomName, "房主 ${r.hostName} · ${r.humansJoined + r.bots}/${r.seats} 人"))
+                    add(Triple(r.deviceAddress, r.roomName, context.getString(R.string.mp_host_room_line, r.hostName, r.humansJoined + r.bots, r.seats)))
                 }
             }
             peers.forEach { p ->
                 if (seen.add(p.deviceAddress)) {
-                    add(Triple(p.deviceAddress, p.deviceName, "WiFi Direct 设备 · 点按尝试加入"))
+                    add(Triple(p.deviceAddress, p.deviceName, context.getString(R.string.mp_wifi_devices)))
                 }
             }
         }
@@ -166,7 +174,7 @@ fun MultiplayerHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "‹ 返回",
+                    text = stringResource(R.string.common_back),
                     color = HoldemColors.Gold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -184,7 +192,7 @@ fun MultiplayerHomeScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "联机对战",
+                    text = stringResource(R.string.mp_title),
                     color = HoldemColors.Gold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -206,7 +214,10 @@ fun MultiplayerHomeScreen(
                     .border(1.dp, Color(0x33EBCB83), RoundedCornerShape(13.dp))
                     .padding(4.dp),
             ) {
-                listOf("创建房间", "加入房间").forEachIndexed { index, label ->
+                listOf(
+                    stringResource(R.string.mp_create_room),
+                    stringResource(R.string.mp_join_room),
+                ).forEachIndexed { index, label ->
                     val selected = tab == index
                     Box(
                         Modifier
@@ -255,7 +266,7 @@ fun MultiplayerHomeScreen(
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(text = "房间名", color = HoldemColors.Gold, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = stringResource(R.string.mp_room_name), color = HoldemColors.Gold, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
                     BasicTextField(
                         value = roomName,
                         onValueChange = { input ->
@@ -278,7 +289,7 @@ fun MultiplayerHomeScreen(
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (roomName.isEmpty()) {
                                     Text(
-                                        text = "${nickname}的牌局",
+                                        text = stringResource(R.string.mp_room_name_value, nickname),
                                         color = HoldemColors.TextSecondary.copy(alpha = 0.6f),
                                         fontSize = 13.sp,
                                     )
@@ -288,10 +299,10 @@ fun MultiplayerHomeScreen(
                         },
                     )
 
-                    SectionLabelMp("座位数")
+                    SectionLabelMp(stringResource(R.string.mp_seats))
                     StepRowMp(
                         value = seats,
-                        text = "$seats 人桌",
+                        text = stringResource(R.string.mp_seats_value, seats),
                         onMinus = {
                             if (seats > 2) {
                                 seats--
@@ -300,34 +311,34 @@ fun MultiplayerHomeScreen(
                         },
                         onPlus = { if (seats < 9) seats++ },
                     )
-                    SectionLabelMp("机器人数量")
+                    SectionLabelMp(stringResource(R.string.mp_bots))
                     StepRowMp(
                         value = bots,
-                        text = "$bots 个机器人",
+                        text = stringResource(R.string.mp_bots_value, bots),
                         onMinus = { if (bots > 0) bots-- },
                         onPlus = { if (bots < seats - 1) bots++ },
                     )
                     Text(
-                        text = "剩余 ${seats - 1 - bots} 个座位给朋友加入",
+                        text = stringResource(R.string.mp_seats_left, seats - 1 - bots),
                         color = HoldemColors.TextSecondary,
                         fontSize = 10.sp,
                         modifier = Modifier.padding(start = 2.dp),
                     )
 
-                    SectionLabelMp("起始筹码")
+                    SectionLabelMp(stringResource(R.string.mp_starting_chips))
                     OptionRowMp(chipOptions, chips, { CardUtil.formatChips(it) }) { chips = it }
-                    SectionLabelMp("盲注")
+                    SectionLabelMp(stringResource(R.string.mp_blinds))
                     OptionRowMp(blindOptions, blindBig, { "${it / 2}/$it" }) { blindBig = it }
-                    SectionLabelMp("机器人难度")
+                    SectionLabelMp(stringResource(R.string.mp_bot_difficulty))
                     OptionRowMp(
                         Difficulty.values().toList(),
                         difficulty,
-                        { it.label },
+                        { context.getString(it.labelRes) },
                     ) { difficultyName = it.name }
 
                     Spacer(Modifier.height(6.dp))
-                    GoldButton("创建房间并等待加入") {
-                        val finalName = roomName.trim().ifBlank { "${nickname}的牌局" }
+                    GoldButton(stringResource(R.string.mp_create_wait)) {
+                        val finalName = roomName.trim().ifBlank { context.getString(R.string.mp_room_name_value, nickname) }
                         prefs.edit()
                             .putString("mp_room_name", finalName)
                             .putInt("mp_seats", seats)
@@ -338,7 +349,7 @@ fun MultiplayerHomeScreen(
                             .apply()
                         vm.createRoom(
                             roomName = finalName,
-                            name = nickname.ifBlank { "房主" },
+                            name = nickname.ifBlank { PlayerNames.random() },
                             avatar = prefs.getString("avatar", "😎") ?: "😎",
                             seats = seats,
                             bots = bots,
@@ -348,7 +359,7 @@ fun MultiplayerHomeScreen(
                         )
                     }
                     Text(
-                        text = "朋友在同一间屋即可搜索加入",
+                        text = stringResource(R.string.mp_nearby_hint),
                         color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                         fontSize = 10.sp,
                     )
@@ -366,12 +377,12 @@ fun MultiplayerHomeScreen(
                 ) {
                     if (!locationEnabled) {
                         Text(
-                            text = "⚠ 请先打开系统定位服务，否则搜不到房间",
+                            text = stringResource(R.string.mp_location_warning),
                             color = Color(0xFFFFD54F),
                             fontSize = 12.sp,
                         )
                     }
-                    GoldButton("搜索附近的房间") {
+                    GoldButton(stringResource(R.string.mp_search_nearby)) {
                         val permissions = buildList {
                             add(Manifest.permission.ACCESS_FINE_LOCATION)
                             if (Build.VERSION.SDK_INT >= 33) {
@@ -381,14 +392,14 @@ fun MultiplayerHomeScreen(
                         permissionLauncher.launch(permissions.toTypedArray())
                     }
                     Text(
-                        text = "搜索需要双方都打开 WLAN；加入后由房主跑牌局，所有人公平发牌",
+                        text = stringResource(R.string.mp_search_hint),
                         color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                         fontSize = 10.sp,
                     )
 
                     if (joinEntries.isEmpty()) {
                         Text(
-                            text = "未发现房间。请确认：房主停在等待室、双方 WLAN 已打开、定位服务已开启、两台手机离得够近。等几秒会自动重扫。",
+                            text = stringResource(R.string.mp_no_rooms),
                             color = HoldemColors.TextSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 10.dp),
@@ -421,7 +432,7 @@ fun MultiplayerHomeScreen(
                                     )
                                 }
                                 Text(
-                                    text = "加入",
+                                    text = stringResource(R.string.mp_join),
                                     color = HoldemColors.Gold,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
@@ -475,7 +486,7 @@ fun MpWaitingScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "‹ 离开",
+                    text = stringResource(R.string.mp_leave),
                     color = HoldemColors.Gold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -489,7 +500,7 @@ fun MpWaitingScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = roomName.ifBlank { "牌局房间" },
+                    text = roomName.ifBlank { stringResource(R.string.mp_room_title) },
                     color = HoldemColors.Gold,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -500,7 +511,7 @@ fun MpWaitingScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (isHost) "等待朋友加入…朋友在同一间屋里打开本应用即可搜索到房间" else "已加入，等待房主开始牌局…",
+                text = if (isHost) stringResource(R.string.mp_waiting_friends) else stringResource(R.string.mp_joined_waiting),
                 color = HoldemColors.TextSecondary,
                 fontSize = 12.sp,
             )
@@ -525,7 +536,7 @@ fun MpWaitingScreen(
                 }
                 if (seatList.none { it.isBot } && isHost) {
                     Text(
-                        text = "提示：还没有机器人。至少需要 2 名玩家（人类或机器人）才能开局。",
+                        text = stringResource(R.string.mp_need_players_hint),
                         color = HoldemColors.TextSecondary,
                         fontSize = 11.sp,
                     )
@@ -546,12 +557,15 @@ fun MpWaitingScreen(
                     .padding(top = 12.dp, bottom = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                GoldButton(if (humans >= 2) "开始牌局（${humans} 名玩家）" else "开始牌局") {
+                GoldButton(
+                    if (humans >= 2) stringResource(R.string.mp_start_game_players, humans)
+                    else stringResource(R.string.mp_start_game),
+                ) {
                     vm.hostStartGame()
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "开局后房间关闭，后来的玩家无法再加入",
+                    text = stringResource(R.string.mp_room_closes_hint),
                     color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                     fontSize = 9.sp,
                 )
@@ -589,9 +603,9 @@ private fun SeatRowMp(s: MpSeatUi) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (s.isHost) TagMp("房主", HoldemColors.Gold)
-            if (s.isBot) TagMp("机器人", Color(0xFF90A4AE))
-            if (s.isMe) TagMp("我", Color(0xFF66BB6A))
+            if (s.isHost) TagMp(stringResource(R.string.common_host), HoldemColors.Gold)
+            if (s.isBot) TagMp(stringResource(R.string.common_robot), Color(0xFF90A4AE))
+            if (s.isMe) TagMp(stringResource(R.string.mp_me), Color(0xFF66BB6A))
         }
     }
 }

@@ -3,9 +3,12 @@ package com.hfq.holdem.net
 import android.content.Context
 import android.net.wifi.p2p.WifiP2pDevice
 import android.util.Log
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.RoomConfig
+import com.hfq.holdem.i18n.PlayerNames
+import com.hfq.holdem.i18n.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -99,7 +102,7 @@ class MultiplayerController(private val appContext: Context) {
     private var roomChips = 1000
     private var roomBlind = 20
     private var roomDifficulty = Difficulty.NORMAL
-    private var hostName = "房主"
+    private var hostName = tr(R.string.common_host)
     private var hostAvatar = "😎"
     private var roomLocked = false
     /** 客人已发起过 socket 连接（P2P 连接广播可能多次触发，不能重复连）。 */
@@ -132,7 +135,7 @@ class MultiplayerController(private val appContext: Context) {
         wifi?.let { return it }
         val controller = WifiDirectController(appContext, object : WifiDirectController.Listener {
             override fun onP2pEnabled(enabled: Boolean) {
-                if (!enabled) showError("WiFi Direct 未开启，请检查 WLAN 设置")
+                if (!enabled) showError(tr(R.string.net_wifi_off))
             }
 
             override fun onRoomsChanged(rooms: List<P2pRoom>) {
@@ -228,11 +231,11 @@ class MultiplayerController(private val appContext: Context) {
         ): Int {
             synchronized(waitingGuests) {
                 if (roomLocked || _phase.value != MpPhase.HOST_WAITING) {
-                    reply(Protocol.kick("牌局已开始，无法加入"))
+                    reply(Protocol.kick(tr(R.string.net_game_started)))
                     return -1
                 }
                 if (waitingGuests.size + 1 + roomBots > roomSeats) {
-                    reply(Protocol.kick("房间已满"))
+                    reply(Protocol.kick(tr(R.string.net_room_full)))
                     return -1
                 }
                 val seat = nextGuestSeat++
@@ -302,12 +305,12 @@ class MultiplayerController(private val appContext: Context) {
         // 不能再被 teardown 清空，否则第二次创建房间开局会卡在空牌桌。
         val bridge = hostBridge
         if (bridge == null) {
-            showError("联机组件未就绪，请返回大厅重新进入")
+            showError(tr(R.string.net_not_ready))
             return
         }
         val humans = synchronized(waitingGuests) { waitingGuests.toList() }
         if (humans.size + roomBots < 2) {
-            showError("至少需要 2 名玩家（人类 + 机器人）才能开局")
+            showError(tr(R.string.net_need_two_players))
             return
         }
         roomLocked = true
@@ -344,7 +347,11 @@ class MultiplayerController(private val appContext: Context) {
         repeat(roomBots) { i ->
             playersJson.put(
                 Protocol.roomPlayer(
-                    humansTotal + i, "机器人", "🤖", isHost = false, isBot = true,
+                    humansTotal + i,
+                    tr(R.string.common_robot),
+                    "🤖",
+                    isHost = false,
+                    isBot = true,
                 ),
             )
         }
@@ -414,7 +421,7 @@ class MultiplayerController(private val appContext: Context) {
                 }
                 kotlinx.coroutines.delay(1200)
             }
-            if (!joining) Log.e("HoldemMp", "debugAutoJoin 超时：未发现任何对端")
+            if (!joining) Log.e("HoldemMp", tr(R.string.net_debug_auto_join_timeout))
         }
     }
 
@@ -436,7 +443,7 @@ class MultiplayerController(private val appContext: Context) {
     /** 客人的昵称/头像：加入房间时随 join 消息发给房主。 */
     private fun guestIdentity(): Pair<String, String> {
         val prefs = appContext.getSharedPreferences("holdem_lobby", Context.MODE_PRIVATE)
-        val name = prefs.getString("nickname", "").orEmpty().ifBlank { "玩家" }
+        val name = PlayerNames.resolveSaved(prefs.getString("nickname", ""))
         val avatar = prefs.getString("avatar", "").orEmpty().ifBlank { "🙂" }
         return name to avatar
     }
@@ -505,7 +512,7 @@ class MultiplayerController(private val appContext: Context) {
             Protocol.TYPE_OVER -> bridge?.onOver(msg.optString("text"))
             Protocol.TYPE_KICK -> {
                 guestBridge?.onKicked(msg.optString("reason"))
-                showError(msg.optString("reason").ifBlank { "房间已解散" })
+                showError(msg.optString("reason").ifBlank { tr(R.string.net_room_dissolved) })
                 leaveRoom()
             }
         }
@@ -523,7 +530,13 @@ class MultiplayerController(private val appContext: Context) {
         }
         repeat(roomBots) { i ->
             players.put(
-                Protocol.roomPlayer(waitingGuests.size + 1 + i, "机器人", "🤖", isHost = false, isBot = true),
+                Protocol.roomPlayer(
+                    waitingGuests.size + 1 + i,
+                    tr(R.string.common_robot),
+                    "🤖",
+                    isHost = false,
+                    isBot = true,
+                ),
             )
         }
         return JSONObject().put("name", _roomName.value).put("players", players)
@@ -541,7 +554,16 @@ class MultiplayerController(private val appContext: Context) {
                 }
                 val botFirst = waitingGuests.size + 1
                 repeat(roomBots) { i ->
-                    list.add(MpSeatUi(botFirst + i, "机器人", "🤖", false, true, false))
+                    list.add(
+                        MpSeatUi(
+                            botFirst + i,
+                            tr(R.string.common_robot),
+                            "🤖",
+                            false,
+                            true,
+                            false,
+                        ),
+                    )
                 }
                 list
             }
@@ -630,7 +652,7 @@ class MultiplayerController(private val appContext: Context) {
     /** 房主解散/离桌：通知所有客人回大厅，拆掉房间。 */
     fun hostLeave() {
         scope.launch(Dispatchers.IO) {
-            server?.broadcast(Protocol.kick("房主已解散牌局"))
+            server?.broadcast(Protocol.kick(tr(R.string.net_host_dissolved)))
             kotlinx.coroutines.delay(200)
             server?.closeAll()
         }

@@ -1,18 +1,32 @@
 package com.hfq.holdem.engine
 
 import android.util.Log
+import androidx.annotation.StringRes
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.PlayerNames
+import com.hfq.holdem.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-enum class Street(val label: String) {
-    PREFLOP("翻牌前"),
-    FLOP("翻牌"),
-    TURN("转牌"),
-    RIVER("河牌"),
-    SHOWDOWN("摊牌"),
+enum class Street {
+    PREFLOP,
+    FLOP,
+    TURN,
+    RIVER,
+    SHOWDOWN,
+    ;
+
+    val label: String
+        get() = when (this) {
+            PREFLOP -> tr(R.string.street_preflop)
+            FLOP -> tr(R.string.street_flop)
+            TURN -> tr(R.string.street_turn)
+            RIVER -> tr(R.string.street_river)
+            SHOWDOWN -> tr(R.string.street_showdown)
+        }
 }
 
 enum class Phase {
@@ -21,10 +35,15 @@ enum class Phase {
     HAND_OVER,
 }
 
-enum class Difficulty(val label: String, val desc: String, val sims: Int, val noise: Double) {
-    EASY("轻松", "机器人会犯一些错误，适合休闲", 320, 0.090),
-    NORMAL("标准", "按位置和胜率行动，会计算底池赔率", 600, 0.055),
-    HARD("高手", "会读牌、建模对手风格并针对性调整", 1400, 0.010),
+enum class Difficulty(
+    @StringRes val labelRes: Int,
+    @StringRes val descRes: Int,
+    val sims: Int,
+    val noise: Double,
+) {
+    EASY(R.string.difficulty_easy_label, R.string.difficulty_easy_desc, 320, 0.090),
+    NORMAL(R.string.difficulty_normal_label, R.string.difficulty_normal_desc, 600, 0.055),
+    HARD(R.string.difficulty_hard_label, R.string.difficulty_hard_desc, 1400, 0.010),
 }
 
 data class RoomConfig(
@@ -33,7 +52,7 @@ data class RoomConfig(
     val smallBlind: Int = 10,
     val bigBlind: Int = 20,
     val difficulty: Difficulty = Difficulty.NORMAL,
-    val playerName: String = "你",
+    val playerName: String = PlayerNames.random(),
     val playerAvatar: String = "\uD83D\uDE0E",
     /** 本局最大筹码面额（按全桌筹码 / 摞上限推算）；默认使用标准面额里最大的。 */
     val maxChip: Int = ChipDenominations.VALUES.first(),
@@ -194,7 +213,7 @@ class GameEngine(
         val alive = players.filter { it.chips > 0 }
         if (alive.size < 2) {
             phase = Phase.HAND_OVER
-            message = "牌局结束"
+            message = tr(R.string.engine_game_over)
             return false
         }
         handNumber++
@@ -271,15 +290,18 @@ class GameEngine(
             toAct = first
         }
         message = if (toAct >= 0) {
-            "新的一手开始 · ${players[toAct].name} 先行动"
+            tr(R.string.engine_new_hand_first, players[toAct].name)
         } else {
-            "新的一手开始"
+            tr(R.string.engine_new_hand)
         }
-        addLog("第 $handNumber 手开始，盲注 $smallBlind/$bigBlind")
+        addLog(tr(R.string.engine_hand_start, handNumber, smallBlind, bigBlind))
         players.firstOrNull { it.isHuman && it.inHand && it.hole.isNotEmpty() }?.let { human ->
             addLog(
-                "${human.name} 底牌 " +
+                tr(
+                    R.string.engine_hole_cards,
+                    human.name,
                     human.hole.joinToString(" ") { CardUtil.label(it) },
+                ),
             )
         }
         Log.d(
@@ -297,11 +319,11 @@ class GameEngine(
         p.totalCommitted += pay
         addPotChips(pay)
         if (p.chips == 0) p.allIn = true
-        p.lastAction = "盲注 $pay"
+        p.lastAction = tr(R.string.engine_blind, pay)
         p.hasActed = false
         // 盲注入池即全下的玩家不会再有行动日志，这里补一条，否则结算时
         // 「短码只赢一小份」看起来像分池分错了。
-        if (p.allIn) addLog("${p.name} 盲注 $pay 全下")
+        if (p.allIn) addLog(tr(R.string.engine_blind_all_in, p.name, pay))
     }
 
     fun minRaiseToFor(seat: Int): Int {
@@ -336,9 +358,9 @@ class GameEngine(
             Action.Fold -> {
                 p.folded = true
                 p.hasActed = true
-                p.lastAction = "弃牌"
-                message = "${p.name} 弃牌"
-                addLog("${p.name} 弃牌")
+                p.lastAction = tr(R.string.engine_fold)
+                message = tr(R.string.engine_fold_action, p.name)
+                addLog(message)
             }
 
             Action.Check -> {
@@ -346,9 +368,9 @@ class GameEngine(
                     return doCall(p, toCall)
                 }
                 p.hasActed = true
-                p.lastAction = "过牌"
-                message = "${p.name} 过牌"
-                addLog("${p.name} 过牌")
+                p.lastAction = tr(R.string.engine_check)
+                message = tr(R.string.engine_check_action, p.name)
+                addLog(message)
             }
 
             Action.Call -> {
@@ -379,11 +401,15 @@ class GameEngine(
                 }
                 lastAggressor = p.seat
                 p.lastAction = when {
-                    p.allIn -> "全下 ${p.streetBet}"
-                    wasBet <= 0 -> "下注 ${p.streetBet}"
-                    else -> "加注到 ${p.streetBet}"
+                    p.allIn -> tr(R.string.engine_all_in, p.streetBet)
+                    wasBet <= 0 -> tr(R.string.engine_bet, p.streetBet)
+                    else -> tr(R.string.engine_raise_to, p.streetBet)
                 }
-                message = "${p.name} ${p.lastAction}"
+                message = when {
+                    p.allIn -> tr(R.string.engine_all_in_action, p.name, p.streetBet)
+                    wasBet <= 0 -> tr(R.string.engine_bet_action, p.name, p.streetBet)
+                    else -> tr(R.string.engine_raise_action, p.name, p.streetBet)
+                }
                 addLog(message)
             }
         }
@@ -401,8 +427,16 @@ class GameEngine(
         val pay = min(toCall, p.chips)
         commit(p, pay)
         p.hasActed = true
-        p.lastAction = if (p.allIn) "全下跟注 ${p.streetBet}" else "跟注 ${p.streetBet}"
-        message = "${p.name} ${p.lastAction}"
+        p.lastAction = if (p.allIn) {
+            tr(R.string.engine_call_all_in, p.streetBet)
+        } else {
+            tr(R.string.engine_call, p.streetBet)
+        }
+        message = if (p.allIn) {
+            tr(R.string.engine_call_all_in_action, p.name, p.streetBet)
+        } else {
+            tr(R.string.engine_call_action, p.name, p.streetBet)
+        }
         addLog(message)
         advanceAfterAction(p.seat)
         return true
@@ -476,17 +510,22 @@ class GameEngine(
             Street.PREFLOP -> {
                 repeat(3) { board += draw() }
                 street = Street.FLOP
-                addLog("翻牌：${board.takeLast(3).joinToString(" ") { CardUtil.label(it) }}")
+                addLog(
+                    tr(
+                        R.string.engine_flop,
+                        board.takeLast(3).joinToString(" ") { CardUtil.label(it) },
+                    ),
+                )
             }
             Street.FLOP -> {
                 board += draw()
                 street = Street.TURN
-                addLog("转牌：${CardUtil.label(board.last())}")
+                addLog(tr(R.string.engine_turn, CardUtil.label(board.last())))
             }
             Street.TURN -> {
                 board += draw()
                 street = Street.RIVER
-                addLog("河牌：${CardUtil.label(board.last())}")
+                addLog(tr(R.string.engine_river, CardUtil.label(board.last())))
             }
             else -> Unit
         }
@@ -496,7 +535,11 @@ class GameEngine(
             return
         }
 
-        message = "${street.label}：${board.joinToString(" ") { CardUtil.label(it) }}"
+        message = tr(
+            R.string.engine_street_board,
+            street.label,
+            board.joinToString(" ") { CardUtil.label(it) },
+        )
 
         if (actingCount() <= 1) {
             phase = Phase.ADVANCE
@@ -511,7 +554,7 @@ class GameEngine(
         } else {
             phase = Phase.BETTING
             toAct = first
-            message = "${street.label} · ${players[first].name} 先行动"
+            message = tr(R.string.engine_street_first, street.label, players[first].name)
         }
     }
 
@@ -603,8 +646,14 @@ class GameEngine(
         showdownReveal = false
         phase = Phase.HAND_OVER
         toAct = -1
-        message = "${winner.name} 赢得底池 ${CardUtil.formatChips(amount)}"
-        resultLines = listOf("${winner.avatar} ${winner.name} 赢得 ${CardUtil.formatChips(amount)}（其他玩家弃牌）")
+        message = tr(R.string.engine_win_pot, winner.name, CardUtil.formatChips(amount))
+        resultLines = listOf(
+            tr(
+                R.string.engine_win_by_fold,
+                "${winner.avatar} ${winner.name}",
+                CardUtil.formatChips(amount),
+            ),
+        )
         addLog(message)
     }
 
@@ -667,17 +716,27 @@ class GameEngine(
         // 含「 底牌 」的行会被垃圾话上下文过滤，不会泄露给 LLM。
         contenders.forEach { p ->
             addLog(
-                "${p.avatar} ${p.name} 摊牌 底牌 " +
-                    p.hole.joinToString(" ") { CardUtil.label(it) } +
-                    " · ${p.handName ?: ""}",
+                tr(
+                    R.string.engine_showdown,
+                    p.avatar,
+                    p.name,
+                    p.hole.joinToString(" ") { CardUtil.label(it) },
+                    p.handName ?: "",
+                ),
             )
         }
         val lines = mutableListOf<String>()
         winners.forEach { (seat, amount) ->
             val p = players[seat]
-            lines += "${p.avatar} ${p.name} 赢得 ${CardUtil.formatChips(amount)} · ${p.handName ?: ""}"
+            lines += tr(
+                R.string.engine_win_hand,
+                p.avatar,
+                p.name,
+                CardUtil.formatChips(amount),
+                p.handName ?: "",
+            )
         }
-        if (lines.isEmpty()) lines += "无人赢得底池"
+        if (lines.isEmpty()) lines += tr(R.string.engine_no_winner)
         resultLines = lines
         message = lines.first()
         phase = Phase.HAND_OVER
@@ -834,17 +893,34 @@ class GameEngine(
     }
 
     companion object {
-        private val BOT_TABLE = listOf(
-            "阿泰" to "\uD83E\uDD8A",
-            "老K" to "\uD83D\uDC3B",
-            "露娜" to "\uD83D\uDC3C",
-            "石头" to "\uD83E\uDD81",
-            "小满" to "\uD83D\uDC2F",
-            "阿福" to "\uD83D\uDC38",
-            "夜莺" to "\uD83E\uDD89",
-            "大牛" to "\uD83D\uDC3A",
-            "蜜桃" to "\uD83D\uDC30",
-            "船长" to "\uD83D\uDC35",
+        /** 机器人名字随语言变化；名字在开局时写进存档，之后不再随语言切换。 */
+        private val BOT_AVATARS = listOf(
+            "\uD83E\uDD8A",
+            "\uD83D\uDC3B",
+            "\uD83D\uDC3C",
+            "\uD83E\uDD81",
+            "\uD83D\uDC2F",
+            "\uD83D\uDC38",
+            "\uD83E\uDD89",
+            "\uD83D\uDC3A",
+            "\uD83D\uDC30",
+            "\uD83D\uDC35",
         )
+
+        private val BOT_NAME_RES = listOf(
+            R.string.bot_name_0,
+            R.string.bot_name_1,
+            R.string.bot_name_2,
+            R.string.bot_name_3,
+            R.string.bot_name_4,
+            R.string.bot_name_5,
+            R.string.bot_name_6,
+            R.string.bot_name_7,
+            R.string.bot_name_8,
+            R.string.bot_name_9,
+        )
+
+        private val BOT_TABLE: List<Pair<String, String>>
+            get() = BOT_NAME_RES.mapIndexed { i, res -> tr(res) to BOT_AVATARS[i] }
     }
 }

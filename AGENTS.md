@@ -68,7 +68,7 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **75 个单元测试**，覆盖：
+当前共 **130 个单元测试**，覆盖：
 
 - 牌型评估、蒙特卡洛胜率
 - 牌局状态序列化 / 恢复
@@ -79,6 +79,8 @@ $GRADLE -p . testDebugUnitTest --console=plain
 - 对手建模统计与序列化
 - 风格判定全部分支、优先级与 2/3/4/6/7/9 人桌阈值
 - 提示词时间线窗口：30 条吐槽 + 90 条动作、顺序与穿插
+- 中英文资源：每个 `R.string` 都有非空兜底文案
+- 默认昵称按语言随机生成，并把旧版「你 / You」占位名迁移掉
 - 发言文本 `名字说：` 格式与旧存档兼容
 - 自己的底牌插入时间线：本手开始之后或本手首条事件之前
 - 垃圾话提示词不提真人/机器人身份、要求接最后一句发言的话茬
@@ -179,6 +181,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 - `room_player_count`、`room_starting_chips`、`room_big_blind`、`room_difficulty`：大厅桌设置，点「开始牌局」时落盘，重进大厅恢复（牌局内以 `saved_game_v1` 为准）
 - `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_thinking_mode`、`llm_trash_talk`
 - `show_win_rate`、`time_machine_enabled`
+- `app_language`：界面语言（`system` / `en` / `zh`）
 
 存档 `saved_game_v1` 里新增字段必须提供默认值，保证旧存档可读。
 
@@ -214,6 +217,18 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 - 连续点击多个机器人会排队处理：上一个请求完成并把发言写入时间线后，才用最新上下文开始下一个；最多排队 3 个。
 - 返回内容会去掉引号/“垃圾话：”前缀，截断到 80 字。
 - **不要把 API Key 写进代码、日志、提交或 AGENTS.md。**
+
+### 4.5 国际化（中英）
+
+- 所有面向用户的文案走 `res/values/strings.xml`（英文，默认兜底）与 `res/values-zh/strings.xml`（中文）；不要在 Kotlin 里再写死中文/英文字面量。
+- Compose 里用 `stringResource(R.string.xxx)`；引擎、ViewModel、联机、LLM 等非 Compose 代码用 `i18n/tr(R.string.xxx, args...)`。
+- `tr` 通过 `TextStore` 取当前 `Resources`：`MainActivity.attachBaseContext` 先用 `AppLocale.wrap` 包一层 locale，再 `TextStore.install`。
+- 纯 JVM 单测没有 Android `Resources`，走 `i18n/FallbackTexts.kt`（由 `values-zh/strings.xml` 生成，测试会检查每个 `R.string` 都有非空兜底）。改中文资源后重新生成：
+  `python3 tools/gen_fallback_texts.py`
+- 语言偏好键 `app_language`：`system`（默认，跟随系统）/ `en` / `zh`；高级设置里切换后 `Activity.recreate()` 立即生效。
+- 枚举文案存 `@StringRes`（`Street`、`Difficulty`、`PlayerStyle`、`ThinkingMode`），不要在枚举里存翻译后的字符串。
+- 引擎日志会写进存档，切换语言后旧日志保持原语言，属预期行为；机器人名字在开局时写入存档，也不随语言切换。
+- 日志高亮、底牌过滤、垃圾话时间线插入点依赖本地化标记（`log_marker_*`、`talk_hand_start_marker`），改这些文案时要保持标记仍能匹配对应日志格式。
 
 ---
 
@@ -526,7 +541,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 75 个）
+- [ ] `testDebugUnitTest` 全绿（当前 130 个）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志

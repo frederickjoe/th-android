@@ -1,5 +1,7 @@
 package com.hfq.holdem
 
+import com.hfq.holdem.i18n.tr
+
 /**
  * 垃圾话提示词里的一条按时间排序的事件。
  *
@@ -17,7 +19,8 @@ fun TalkEvent.promptLine(): String = if (isSpeech) "- 💬 $text" else "- $text"
 
 /** 时间线里发言的统一写法：`头像 名字说：内容`。 */
 object TalkSpeechText {
-    fun format(avatar: String, name: String, text: String): String = "$avatar ${name}说：$text"
+    fun format(avatar: String, name: String, text: String): String =
+        tr(R.string.talk_speech_format, avatar, name, text)
 
     /** 兼容旧存档里没有「说」字的发言文本。 */
     fun normalize(raw: String): String {

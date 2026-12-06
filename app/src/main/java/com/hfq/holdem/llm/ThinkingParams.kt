@@ -1,12 +1,19 @@
 package com.hfq.holdem.llm
 
+import androidx.annotation.StringRes
+import com.hfq.holdem.R
+
 /** 不同 OpenAI 兼容服务表达“思考开关”的方式。 */
-enum class ThinkingMode(val id: String, val label: String, val description: String) {
-    AUTO("auto", "自动", "按服务地址识别常见平台"),
-    THINKING_TYPE("thinking_type", "thinking.type", "DeepSeek / 智谱 / Moonshot 等"),
-    ENABLE_THINKING("enable_thinking", "enable_thinking", "通义千问 / DashScope"),
-    REASONING_EFFORT("reasoning_effort", "reasoning_effort", "OpenAI o 系列，用 minimal/medium 控制"),
-    NONE("none", "不发送", "不添加任何思考参数"),
+enum class ThinkingMode(
+    val id: String,
+    @StringRes val labelRes: Int,
+    @StringRes val descRes: Int,
+) {
+    AUTO("auto", R.string.thinking_auto_label, R.string.thinking_auto_desc),
+    THINKING_TYPE("thinking_type", R.string.thinking_deepseek_label, R.string.thinking_deepseek_desc),
+    ENABLE_THINKING("enable_thinking", R.string.thinking_qwen_label, R.string.thinking_qwen_desc),
+    REASONING_EFFORT("reasoning_effort", R.string.thinking_openai_label, R.string.thinking_openai_desc),
+    NONE("none", R.string.thinking_off_label, R.string.thinking_off_desc),
     ;
 
     companion object {

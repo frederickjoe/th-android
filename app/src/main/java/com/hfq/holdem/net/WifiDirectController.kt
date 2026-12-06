@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
 import android.net.MacAddress
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
@@ -78,7 +80,7 @@ class WifiDirectController(
         val list = peers.deviceList.map { d ->
             P2pPeer(
                 deviceAddress = d.deviceAddress,
-                deviceName = d.deviceName.ifBlank { "未命名设备" },
+                deviceName = d.deviceName.ifBlank { tr(R.string.net_unnamed_device) },
                 status = d.status,
             )
         }
@@ -146,7 +148,7 @@ class WifiDirectController(
             Log.d(TAG, "txt record: $txtRecord from ${sourceDevice.deviceName}")
             val room = P2pRoom(
                 deviceAddress = sourceDevice.deviceAddress,
-                roomName = txtRecord["n"].orEmpty().ifEmpty { "牌局" },
+                roomName = txtRecord["n"].orEmpty().ifEmpty { tr(R.string.net_game_name) },
                 hostName = txtRecord["h"].orEmpty(),
                 seats = txtRecord["s"]?.toIntOrNull() ?: 0,
                 humansJoined = txtRecord["j"]?.toIntOrNull() ?: 0,
@@ -162,7 +164,7 @@ class WifiDirectController(
 
     fun start() {
         if (manager == null) {
-            listener.onError("这台设备不支持 WiFi Direct")
+            listener.onError(tr(R.string.net_no_wifi_direct))
             return
         }
         if (channel == null) {
@@ -226,7 +228,7 @@ class WifiDirectController(
 
             override fun onFailure(reason: Int) {
                 Log.e(TAG, "addLocalService FAIL $reason")
-                listener.onError("房间广播失败（${reasonText(reason)}）")
+                listener.onError(tr(R.string.net_broadcast_failed, reasonText(reason)))
             }
         })
     }
@@ -297,7 +299,7 @@ class WifiDirectController(
                 }
                 override fun onFailure(reason: Int) {
                     Log.e(TAG, "addServiceRequest FAIL $reason")
-                    listener.onError("无法发起房间搜索（${reasonText(reason)}）")
+                    listener.onError(tr(R.string.net_discover_failed, reasonText(reason)))
                 }
             },
         )
@@ -309,7 +311,7 @@ class WifiDirectController(
 
             override fun onFailure(reason: Int) {
                 Log.e(TAG, "discoverPeers FAIL $reason")
-                listener.onError("搜索失败（${reasonText(reason)}），请确认已开启定位服务")
+                listener.onError(tr(R.string.net_search_failed, reasonText(reason)))
             }
         })
     }
@@ -356,7 +358,7 @@ class WifiDirectController(
         val mgr = manager ?: return
         val ch = channel ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            listener.onError("联机需要 Android 11 及以上系统")
+            listener.onError(tr(R.string.net_android11))
             return
         }
         val config = WifiP2pConfig.Builder()
@@ -365,7 +367,7 @@ class WifiDirectController(
         mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() = Unit
             override fun onFailure(reason: Int) {
-                listener.onError("连接失败（${reasonText(reason)}），请稍后重试")
+                listener.onError(tr(R.string.net_connect_failed, reasonText(reason)))
             }
         })
     }
@@ -397,7 +399,7 @@ class WifiDirectController(
                     Log.d(TAG, "createGroup retry after busy")
                     handler.postDelayed({ createGroupAttempt(mgr, ch, handler, retriesLeft - 1) }, 1200)
                 } else {
-                    listener.onError("创建房间失败（${reasonText(reason)}），请稍后重试")
+                    listener.onError(tr(R.string.net_create_failed, reasonText(reason)))
                 }
             }
         })
@@ -417,11 +419,11 @@ class WifiDirectController(
 
         /** 把 WifiP2pManager 的失败码翻译成人话。 */
         fun reasonText(reason: Int): String = when (reason) {
-            0 -> "内部错误"
-            1 -> "设备不支持 P2P"
-            2 -> "系统繁忙，稍后再试"
-            3 -> "缺少定位权限"
-            else -> "错误码 $reason"
+            0 -> tr(R.string.net_internal_error)
+            1 -> tr(R.string.net_p2p_unsupported)
+            2 -> tr(R.string.net_busy)
+            3 -> tr(R.string.net_missing_location)
+            else -> tr(R.string.net_error_code, reason)
         }
     }
 }

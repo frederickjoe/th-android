@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.BotBrain
 import com.hfq.holdem.engine.CardUtil
@@ -18,6 +19,8 @@ import com.hfq.holdem.engine.Phase
 import com.hfq.holdem.engine.PlayerState
 import com.hfq.holdem.engine.RoomConfig
 import com.hfq.holdem.llm.LlmConfig
+import com.hfq.holdem.i18n.LogMarkers
+import com.hfq.holdem.i18n.tr
 import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
 import com.hfq.holdem.llm.TrashTalkPrompt
@@ -648,7 +651,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             if (delta == 0) null else "${p.name} ${if (delta > 0) "+" else ""}${CardUtil.formatChips(delta)}"
         }
         if (changes.isNotEmpty()) {
-            val summary = "第${e.handNumber}手结算：${changes.joinToString("，")}"
+            val summary = tr(
+                R.string.vm_hand_result,
+                e.handNumber,
+                changes.joinToString(tr(R.string.common_list_separator)),
+            )
             handHistory.addLast(summary)
             while (handHistory.size > 10) handHistory.removeFirst()
             talkTimeline.addLast(TalkEvent(e.handNumber, summary))
@@ -692,13 +699,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (!ui.trashTalkEnabled) return
         val e = engine ?: return
         if (!canInteract()) {
-            showSpeechError("轮到你行动或本手结束时才能和机器人互动")
+            showSpeechError(tr(R.string.vm_need_your_turn))
             return
         }
         if (seat <= 0 || seat >= e.players.size) return
         val config = loadLlmConfig()
         if (!config.isConfigured) {
-            showSpeechError("请先在大厅「高级设置」里配置 LLM 服务")
+            showSpeechError(tr(R.string.vm_configure_llm))
             return
         }
         if (speechBusySeat >= 0) {
@@ -720,7 +727,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val config = loadLlmConfig()
         if (!config.isConfigured) {
             talkQueue.clear()
-            showSpeechError("请先在大厅「高级设置」里配置 LLM 服务")
+            showSpeechError(tr(R.string.vm_configure_llm))
             return
         }
         val target = e.players.getOrNull(seat) ?: return
@@ -747,7 +754,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 startNextQueuedTalk()
             }.onFailure { err ->
                 talkQueue.clear()
-                speechError = "吐槽失败：${LlmService.friendlyError(err)}"
+                speechError = tr(
+                    R.string.vm_trash_talk_failed,
+                    LlmService.friendlyError(err),
+                )
                 refresh()
             }
         }
@@ -863,39 +873,59 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             emptyList()
         }
         val stage = when {
-            gameOver -> "牌局已结束"
-            handOver -> "本手已结束"
+            gameOver -> tr(R.string.vm_game_over)
+            handOver -> tr(R.string.vm_hand_over)
             else -> e.street.label
         }
         val snapshot = e.players.joinToString("；") { p ->
             buildString {
-                append("${p.avatar} ${p.name} 筹码 ${p.chips}")
+                append(tr(R.string.vm_snapshot_chips, p.avatar, p.name, p.chips))
                 when {
-                    p.chips <= 0 -> append(if (p.isHuman) "，筹码输光" else "，已出局")
-                    !p.inHand -> append("，不在本手")
+                    p.chips <= 0 -> append(
+                        tr(if (p.isHuman) R.string.vm_snapshot_busted else R.string.vm_snapshot_out),
+                    )
+                    !p.inHand -> append(tr(R.string.vm_snapshot_not_in_hand))
                     else -> {
-                        if (p.folded) append("，已弃牌")
-                        if (p.allIn) append("，已全下")
-                        if (p.streetBet > 0) append("，本街下注 ${p.streetBet}")
-                        if (p.totalCommitted > 0) append("，本手投入 ${p.totalCommitted}")
+                        if (p.folded) append(tr(R.string.vm_snapshot_folded))
+                        if (p.allIn) append(tr(R.string.vm_snapshot_all_in))
+                        if (p.streetBet > 0) append(tr(R.string.vm_snapshot_street_bet, p.streetBet))
+                        if (p.totalCommitted > 0) {
+                            append(tr(R.string.vm_snapshot_committed, p.totalCommitted))
+                        }
                         // 自己永远知道自己本手的底牌；其他人的底牌只有摊牌后才公开。
                         if (p.seat == target.seat && p.hole.isNotEmpty()) {
-                            append("，你的底牌 " + p.hole.joinToString(" ") { CardUtil.label(it) })
+                            append(
+                                tr(
+                                    R.string.vm_snapshot_your_cards,
+                                    p.hole.joinToString(" ") { CardUtil.label(it) },
+                                ),
+                            )
                         } else if (p.hole.isNotEmpty() && e.showdownReveal && !p.folded) {
-                            append("，底牌 " + p.hole.joinToString(" ") { CardUtil.label(it) })
+                            append(
+                                tr(
+                                    R.string.vm_snapshot_cards,
+                                    p.hole.joinToString(" ") { CardUtil.label(it) },
+                                ),
+                            )
                         }
-                        p.handName?.let { append("，牌型 $it") }
-                        p.lastAction?.let { append("，最近动作 $it") }
+                        p.handName?.let { append(tr(R.string.vm_snapshot_hand_name, it)) }
+                        p.lastAction?.let { append(tr(R.string.vm_snapshot_last_action, it)) }
                     }
                 }
                 if (handOver) {
-                    if (p.winAmount > 0) append("，本手赢得 ${p.winAmount}")
+                    if (p.winAmount > 0) append(tr(R.string.vm_snapshot_won, p.winAmount))
                     val delta = handDeltas.getOrNull(p.seat)
                     if (delta != null && delta != 0) {
-                        append("，本手盈亏 ${if (delta > 0) "+" else ""}${CardUtil.formatChips(delta)}")
+                        append(
+                            tr(
+                                if (delta > 0) R.string.vm_snapshot_net_win
+                                else R.string.vm_snapshot_net_loss,
+                                CardUtil.formatChips(if (delta > 0) delta else -delta),
+                            ),
+                        )
                     }
                 }
-                if (p.seat == e.dealerSeat) append("，庄家")
+                if (p.seat == e.dealerSeat) append(tr(R.string.vm_snapshot_dealer))
             }
         }
         val selectedEvents = TalkPromptWindow.select(
@@ -906,65 +936,73 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val ownCards = target.hole.joinToString(" ") { CardUtil.label(it) }
         val timeline = TrashTalkPrompt.timelineLines(selectedEvents, e.handNumber, ownCards)
             .joinToString("\n")
-            .ifEmpty { "- 暂无事件" }
+            .ifEmpty { tr(R.string.vm_no_events) }
         val others = e.players.filter { it.seat != target.seat }
 
         return buildString {
             appendLine(
-                "牌局：${e.players.size} 人桌，盲注 ${e.smallBlind}/${e.bigBlind}，" +
-                    "第 ${e.handNumber} 手，阶段：$stage，底池：${e.pot}。",
+                tr(
+                    R.string.vm_table_info,
+                    e.players.size,
+                    e.smallBlind,
+                    e.bigBlind,
+                    e.handNumber,
+                    stage,
+                    e.pot,
+                ),
             )
             appendLine(
-                "公共牌（明牌）：" +
-                    if (e.board.isEmpty()) "无（翻牌前）" else e.board.joinToString(" ") { CardUtil.label(it) },
+                tr(
+                    R.string.vm_board,
+                    if (e.board.isEmpty()) tr(R.string.vm_board_none)
+                    else e.board.joinToString(" ") { CardUtil.label(it) },
+                ),
             )
-            if (e.currentBet > 0) appendLine("当前跟注到：${e.currentBet}")
-            appendLine("当前状态（快照）：$snapshot")
-            appendLine("（快照里的「你的底牌」是你自己本手的两张牌；其他人的底牌只在摊牌后可见。）")
+            if (e.currentBet > 0) appendLine(tr(R.string.vm_to_call, e.currentBet))
+            appendLine(tr(R.string.vm_snapshot_label, snapshot))
+            appendLine(tr(R.string.vm_snapshot_note))
             if (others.isNotEmpty()) {
                 appendLine(
-                    "可吐槽对象：" + others.joinToString("、") {
+                    tr(R.string.vm_targets) + others.joinToString(tr(R.string.common_list_separator)) {
                         it.name
                     },
                 )
             }
             appendLine()
-            appendLine("事件时间线（按发生时间排序，聊天与动作穿插）：")
+            appendLine(tr(R.string.vm_timeline))
             appendLine(timeline)
             appendLine(TrashTalkPrompt.TIMELINE_NOTE)
             if (handOver) {
                 appendLine()
-                appendLine("本手结果：")
+                appendLine(tr(R.string.vm_hand_result_label))
                 if (e.resultLines.isEmpty()) {
-                    appendLine("- 未知")
+                    appendLine(tr(R.string.vm_none))
                 } else {
                     e.resultLines.forEach { appendLine("- $it") }
                 }
             }
             appendLine()
             if (target.chips <= 0) {
-                appendLine("注意：你（${target.name}）已经输光筹码、彻底出局了，没有下一手了。")
-                appendLine("请针对刚才这手或当前牌桌说一句垃圾话，对象可以是一个玩家、多个玩家或整桌，")
-                appendLine("但绝对不要提「下一手」「下把」「待会再来」这类承诺。")
+                appendLine(tr(R.string.vm_you_busted, target.name))
+                appendLine(tr(R.string.vm_you_busted_hint))
             } else if (gameOver) {
-                appendLine("注意：牌局已经结束，${e.human.name} 已经输光筹码，你是赢家之一。")
-                appendLine("请以 ${target.name} 的身份，对桌上玩家或整桌说一句收尾垃圾话，")
-                appendLine("可以得意、可以嘲讽，但不要再提「下一手」「下把」「待会再来」这类承诺。")
+                appendLine(tr(R.string.vm_game_over_note, e.human.name))
+                appendLine(tr(R.string.vm_game_over_hint, target.name))
             } else if (target.inHand && target.folded) {
-                appendLine("注意：你（${target.name}）本手已经弃牌，已经不在底池争夺中。")
+                appendLine(tr(R.string.vm_you_folded, target.name))
                 if (handOver) {
-                    appendLine("本手刚刚结束。可以拿赢家、让你弃牌的人或牌桌局势开涮，也可以顺带带上别的玩家，")
+                    appendLine(tr(R.string.vm_folded_hint_1))
                 } else {
-                    appendLine("可以吐槽还在场上的玩家或刚才逼你弃牌的人，也可以顺带带上多个玩家，")
+                    appendLine(tr(R.string.vm_folded_hint_2))
                 }
-                appendLine("但不要说得像自己还在打这手牌，也不要再假装还有下注或摊牌的机会。")
+                appendLine(tr(R.string.vm_folded_hint_3))
             } else if (handOver) {
-                appendLine("本手刚刚结束。请以 ${target.name} 的身份，针对这手的结果或当前牌桌，")
-                appendLine("对桌上一位或多位玩家，甚至整桌，说一句垃圾话，对象不限于 ${e.human.name}；")
-                appendLine("优先挑本手或最近和你针锋相对、发生过冲突的玩家；没有明显冲突时再吐槽局势、整桌或换一个目标。如果你赢了可以得意炫耀，如果别人赢了可以不服气地回一句，但都要简短。")
+                appendLine(tr(R.string.vm_hand_over_prompt, target.name))
+                appendLine(tr(R.string.vm_hand_over_prompt_2, e.human.name))
+                appendLine(tr(R.string.vm_hand_over_prompt_3))
             } else {
-                appendLine("现在轮到 ${e.human.name} 行动。")
-                appendLine("请以 ${target.name} 的身份，对桌上一位或多位玩家，甚至整桌，说一句垃圾话。")
+                appendLine(tr(R.string.vm_your_turn_note, e.human.name))
+                appendLine(tr(R.string.vm_speak_now, target.name))
             }
         }
     }
@@ -1001,7 +1039,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     gameOver = true,
                     humanBusted = false,
                     spectating = false,
-                    gameOverText = "你击败了所有机器人，赢下了整张牌桌！",
+                    gameOverText = tr(R.string.vm_victory_text),
                 )
             }
             human.chips <= 0 && aliveBots >= 2 -> {
@@ -1017,7 +1055,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     gameOver = true,
                     humanBusted = true,
                     spectating = false,
-                    gameOverText = "你的筹码已经输光，再借一些筹码继续挑战吧。",
+                    gameOverText = tr(R.string.vm_busted_text),
                 )
             }
             else -> {
@@ -1040,9 +1078,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (e.phase == Phase.HAND_OVER && alive.size <= 1) {
             val winner = alive.firstOrNull()
             val text = when {
-                winner == null -> "牌局结束"
-                winner.seat == 0 -> "房主 ${winner.name} 赢下了整张牌桌！"
-                else -> "${winner.name} 赢下了整张牌桌！"
+                winner == null -> tr(R.string.engine_game_over)
+                winner.seat == 0 -> tr(R.string.vm_host_won, winner.name)
+                else -> tr(R.string.vm_won_table, winner.name)
             }
             ui = ui.copy(
                 gameOver = true,
@@ -1204,7 +1242,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             val line = if (actor != null) "${actor.avatar} $raw" else raw
             sessionLog.addLast(line)
             // 含「底牌」的行只进界面日志，不进入垃圾话上下文。
-            if (!raw.contains(" 底牌 ")) {
+            if (!LogMarkers.isHoleCardLine(raw)) {
                 talkTimeline.addLast(TalkEvent(e.handNumber, line))
             }
         }
@@ -1271,7 +1309,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 raisesVsBet = p.raisesVsBet,
                 aggressiveActions = p.aggressiveActions,
                 passiveActions = p.passiveActions,
-                style = brain?.styleLabel(0, e.players.size) ?: "未知",
+                style = brain?.playerStyle(0, e.players.size) ?: com.hfq.holdem.engine.PlayerStyle.UNKNOWN,
             )
         }
 
@@ -1401,10 +1439,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         talkTimeline.clear()
         chipFlights.clear()
         if (saved.timeline.isNotEmpty()) {
-            talkTimeline.addAll(saved.timeline.filterNot { !it.isSpeech && it.text.contains(" 底牌 ") })
+            talkTimeline.addAll(
+                saved.timeline.filterNot { !it.isSpeech && LogMarkers.isHoleCardLine(it.text) },
+            )
         } else {
             // 旧存档没有时间线：先恢复动作（空行分隔符不进时间线），再把留存发言补在末尾。
-            saved.sessionLog.filterNot { it.isBlank() || it.contains(" 底牌 ") }
+            saved.sessionLog.filterNot { it.isBlank() || LogMarkers.isHoleCardLine(it) }
                 .forEach { talkTimeline.addLast(TalkEvent(0, it)) }
             saved.speeches.forEach {
                 talkTimeline.addLast(

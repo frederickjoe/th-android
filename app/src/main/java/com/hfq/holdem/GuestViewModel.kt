@@ -6,7 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
+import com.hfq.holdem.i18n.PlayerNames
+import com.hfq.holdem.i18n.tr
 import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.GameEngine
@@ -86,7 +89,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
             smallBlind = config.optInt("sb", 10),
             bigBlind = config.optInt("bb", 20),
             difficulty = difficulty,
-            playerName = "我",
+            playerName = PlayerNames.random(),
             maxChip = config.optInt(
                 "maxChip",
                 ChipDenominations.capFor(config.optInt("seats", 2), config.optInt("chips", 1000)),
@@ -196,7 +199,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         }
         val to = if (action is Action.Raise) action.to else 0
         if (!mp.guestAction(type, to)) {
-            speechError = "与房主的连接已断开"
+            speechError = tr(R.string.net_disconnected)
             refresh(e)
         }
     }
@@ -213,7 +216,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
         val e = engine ?: return
         if (!ui.trashTalkEnabled) return
         if (!canInteract(e)) {
-            speechError = "轮到你行动或本手结束时才能和机器人互动"
+            speechError = tr(R.string.vm_need_your_turn)
             refresh(e)
             return
         }
@@ -227,7 +230,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 delay(POKE_TIMEOUT_MS)
                 if (speechBusySeat == seat) {
                     speechBusySeat = -1
-                    speechError = "机器人没有回应，稍后再试"
+                    speechError = tr(R.string.vm_bot_no_reply)
                     refresh(engine)
                 }
             }

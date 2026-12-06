@@ -44,12 +44,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.PlayerNames
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.Difficulty
@@ -88,7 +91,10 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
     val difficulty = Difficulty.values().firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
 
     var nickname by rememberSaveable {
-        mutableStateOf(prefs.getString("nickname", initial.playerName) ?: initial.playerName)
+        val saved = prefs.getString("nickname", null)
+        val name = PlayerNames.resolveSaved(saved)
+        if (name != saved) prefs.edit().putString("nickname", name).apply()
+        mutableStateOf(name)
     }
     var avatar by rememberSaveable {
         mutableStateOf(prefs.getString("avatar", initial.playerAvatar) ?: initial.playerAvatar)
@@ -172,7 +178,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "德州扑克",
+                text = stringResource(R.string.lobby_title),
                 color = HoldemColors.Gold,
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
@@ -180,7 +186,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 letterSpacing = 5.sp,
             )
             Text(
-                text = "离线单机 · WiFi 直连联机",
+                text = stringResource(R.string.lobby_subtitle),
                 color = HoldemColors.TextSecondary,
                 fontSize = 11.sp,
                 letterSpacing = 1.sp,
@@ -203,7 +209,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "昵称",
+                        text = stringResource(R.string.lobby_nickname),
                         color = HoldemColors.Gold,
                         fontSize = 11.sp,
                         letterSpacing = 1.5.sp,
@@ -232,7 +238,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (nickname.isEmpty()) {
                                     Text(
-                                        text = "输入昵称",
+                                        text = stringResource(R.string.lobby_nickname_hint),
                                         color = HoldemColors.TextSecondary.copy(alpha = 0.6f),
                                         fontSize = 13.sp,
                                     )
@@ -255,14 +261,14 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     }
                 }
 
-                SectionLabel("牌桌人数")
+                SectionLabel(stringResource(R.string.lobby_table_size))
                 PlayerCountRow(
                     count = playerCount,
                     onMinus = { if (playerCount > 2) playerCount-- },
                     onPlus = { if (playerCount < 9) playerCount++ },
                 )
 
-                SectionLabel("起始筹码")
+                SectionLabel(stringResource(R.string.lobby_starting_chips))
                 OptionRow(
                     options = chipOptions,
                     selected = chips,
@@ -271,7 +277,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 )
                 Spacer(Modifier.height(2.dp))
 
-                SectionLabel("盲注")
+                SectionLabel(stringResource(R.string.lobby_blinds))
                 OptionRow(
                     options = blindOptions,
                     selected = blindBig,
@@ -280,7 +286,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 )
                 Spacer(Modifier.height(2.dp))
 
-                SectionLabel("机器人难度")
+                SectionLabel(stringResource(R.string.lobby_bot_difficulty))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Difficulty.values().forEach { d ->
                         val selected = d == difficulty
@@ -299,7 +305,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = d.label,
+                                text = stringResource(d.labelRes),
                                 color = if (selected) Color(0xFF2B1E06) else HoldemColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -308,7 +314,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     }
                 }
                 Text(
-                    text = difficulty.desc,
+                    text = stringResource(difficulty.descRes),
                     color = HoldemColors.TextSecondary,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(start = 2.dp, top = 2.dp),
@@ -341,7 +347,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(
-                    text = "高级设置",
+                    text = stringResource(R.string.lobby_advanced),
                     color = HoldemColors.Gold,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -376,7 +382,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                         ),
                     )
                     .clickable {
-                        val playerName = nickname.trim().ifBlank { "你" }
+                        val playerName = nickname.trim().ifBlank { PlayerNames.random() }
                         prefs.edit()
                             .putString("nickname", playerName)
                             .putString("avatar", avatar)
@@ -401,7 +407,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "\u2660  开始牌局",
+                    text = stringResource(R.string.lobby_start),
                     color = Color(0xFF231704),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
@@ -430,7 +436,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     Text(text = "\uD83D\uDCF6", fontSize = 14.sp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "联机对战",
+                        text = stringResource(R.string.lobby_multiplayer),
                         color = HoldemColors.Gold,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -438,7 +444,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "和朋友面对面 WiFi 直连",
+                        text = stringResource(R.string.lobby_multiplayer_desc),
                         color = HoldemColors.TextSecondary,
                         fontSize = 10.sp,
                     )
@@ -447,7 +453,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
 
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "纯离线运行 · 无需网络与登录",
+                text = stringResource(R.string.lobby_offline_note),
                 color = HoldemColors.TextSecondary.copy(alpha = 0.8f),
                 fontSize = 9.sp,
             )
@@ -487,7 +493,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
             containerColor = HoldemColors.Panel,
             titleContentColor = HoldemColors.Gold,
             textContentColor = HoldemColors.TextPrimary,
-            title = { Text("选择头像") },
+            title = { Text(stringResource(R.string.lobby_choose_avatar)) },
             text = {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(6),
@@ -525,7 +531,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
             },
             confirmButton = {
                 TextButton(onClick = { showAvatarPicker = false }) {
-                    Text("完成", color = HoldemColors.Gold)
+                    Text(stringResource(R.string.common_done), color = HoldemColors.Gold)
                 }
             },
         )
@@ -547,7 +553,7 @@ private fun SectionLabel(text: String) {
 private fun PlayerCountRow(count: Int, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "$count 人桌",
+            text = stringResource(R.string.lobby_table_people, count),
             color = HoldemColors.TextPrimary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,

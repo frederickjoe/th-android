@@ -1,6 +1,8 @@
 package com.hfq.holdem.net
 
 import android.util.Log
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -52,11 +54,13 @@ class PokerClient(
                     val msg = Protocol.decode(line) ?: continue
                     callbacks.onMessage(msg)
                 }
-                if (!closed.get()) callbacks.onDisconnected("与房主的连接已断开")
+                if (!closed.get()) callbacks.onDisconnected(tr(R.string.net_disconnected))
             } catch (t: java.net.SocketTimeoutException) {
-                if (!closed.get()) callbacks.onDisconnected("与房主失去联系（心跳超时）")
+                if (!closed.get()) callbacks.onDisconnected(tr(R.string.net_heartbeat_timeout))
             } catch (t: Throwable) {
-                if (!closed.get()) callbacks.onDisconnected("无法连接房主：${t.message ?: "网络错误"}")
+                if (!closed.get()) callbacks.onDisconnected(
+                    tr(R.string.net_connect_host_failed, t.message ?: tr(R.string.net_network_error)),
+                )
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.hfq.holdem.engine
 
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
+
 /**
  * Generic 5-7 card poker hand evaluator.
  *
@@ -186,28 +189,29 @@ object HandEvaluator {
         val a = scoreRank(score, 0)
         val b = scoreRank(score, 1)
         return when (category(score)) {
-            HIGH_CARD -> "高牌${rankName(a)}"
-            ONE_PAIR -> "一对${rankName(a)}·${rankName(b)}踢"
-            TWO_PAIR -> "两对${rankName(a)}·${rankName(b)}"
-            TRIPS -> "三条${rankName(a)}"
-            STRAIGHT -> "顺子${rankName(a)}高"
-            FLUSH -> "同花${rankName(a)}高"
-            FULL_HOUSE -> "葫芦${rankName(a)}带${rankName(b)}"
-            QUADS -> "四条${rankName(a)}带${rankName(b)}"
-            else -> if (a == 14) "皇家同花顺" else "同花顺${rankName(a)}高"
+            HIGH_CARD -> tr(R.string.eval_high_card, rankName(a))
+            ONE_PAIR -> tr(R.string.eval_pair, rankName(a), rankName(b))
+            TWO_PAIR -> tr(R.string.eval_two_pair, rankName(a), rankName(b))
+            TRIPS -> tr(R.string.eval_three_kind, rankName(a))
+            STRAIGHT -> tr(R.string.eval_straight, rankName(a))
+            FLUSH -> tr(R.string.eval_flush, rankName(a))
+            FULL_HOUSE -> tr(R.string.eval_full_house, rankName(a), rankName(b))
+            QUADS -> tr(R.string.eval_four_kind, rankName(a), rankName(b))
+            else -> if (a == 14) tr(R.string.eval_royal_flush)
+            else tr(R.string.eval_straight_flush, rankName(a))
         }
     }
 
     fun categoryName(score: Int): String = when (category(score)) {
-        HIGH_CARD -> "高牌"
-        ONE_PAIR -> "一对"
-        TWO_PAIR -> "两对"
-        TRIPS -> "三条"
-        STRAIGHT -> "顺子"
-        FLUSH -> "同花"
-        FULL_HOUSE -> "葫芦"
-        QUADS -> "四条"
-        else -> "同花顺"
+        HIGH_CARD -> tr(R.string.eval_high_card_short)
+        ONE_PAIR -> tr(R.string.eval_pair_short)
+        TWO_PAIR -> tr(R.string.eval_two_pair_short)
+        TRIPS -> tr(R.string.eval_three_kind_short)
+        STRAIGHT -> tr(R.string.eval_straight_short)
+        FLUSH -> tr(R.string.eval_flush_short)
+        FULL_HOUSE -> tr(R.string.eval_full_house_short)
+        QUADS -> tr(R.string.eval_four_kind_short)
+        else -> tr(R.string.eval_straight_flush_short)
     }
 
     /** Returns the best five cards of a 5-7 card hand, for highlighting. */

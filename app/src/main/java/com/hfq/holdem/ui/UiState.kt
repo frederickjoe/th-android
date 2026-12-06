@@ -62,7 +62,7 @@ data class PlayerProfileUi(
     val raisesVsBet: Int = 0,
     val aggressiveActions: Int = 0,
     val passiveActions: Int = 0,
-    val style: String = "未知",
+    val style: com.hfq.holdem.engine.PlayerStyle = com.hfq.holdem.engine.PlayerStyle.UNKNOWN,
 ) {
     val vpipRate: Float
         get() = if (hands > 0) vpipHands.toFloat() / hands else 0f

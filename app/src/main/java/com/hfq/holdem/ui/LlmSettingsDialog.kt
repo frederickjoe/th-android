@@ -1,5 +1,6 @@
 package com.hfq.holdem.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -40,13 +43,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.AppLocale
 import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.LlmService
 import com.hfq.holdem.llm.ThinkingMode
 import kotlinx.coroutines.launch
 
 /**
- * 大厅「高级设置」：配置 OpenAI 兼容的 LLM 服务，并可自动拉取模型列表。
+ * 大厅「高级设置」：语言、显示选项与 OpenAI 兼容的 LLM 服务配置。
  */
 @Composable
 fun LlmSettingsDialog(
@@ -70,13 +75,15 @@ fun LlmSettingsDialog(
     var thinkingEnabled by remember { mutableStateOf(initial.thinkingEnabled) }
     var thinkingMode by remember { mutableStateOf(initial.thinkingMode) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val savedLanguage = remember { AppLocale.savedTag(context) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = HoldemColors.Panel,
         titleContentColor = HoldemColors.Gold,
         textContentColor = HoldemColors.TextPrimary,
-        title = { Text("高级设置") },
+        title = { Text(stringResource(R.string.settings_title)) },
         text = {
             Column(
                 Modifier
@@ -84,33 +91,78 @@ fun LlmSettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
+                SettingLabel(stringResource(R.string.settings_language))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AppLocale.options.forEach { tag ->
+                        val selected = tag == savedLanguage
+                        val label = when (tag) {
+                            AppLocale.EN -> R.string.settings_language_en
+                            AppLocale.ZH -> R.string.settings_language_zh
+                            else -> R.string.settings_language_system
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (selected) HoldemColors.Gold.copy(alpha = 0.22f)
+                                    else HoldemColors.PanelLight,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) HoldemColors.Gold else Color(0x18FFFFFF),
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable {
+                                    if (!selected) {
+                                        AppLocale.save(context, tag)
+                                        (context as? Activity)?.recreate()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(label),
+                                color = if (selected) HoldemColors.Gold else HoldemColors.TextPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
                 SettingToggleRow(
-                    title = "显示胜率",
-                    description = "轮到你行动时计算并显示当前胜率",
+                    title = stringResource(R.string.settings_show_win_rate),
+                    description = stringResource(R.string.settings_show_win_rate_desc),
                     checked = showWinRate,
                     onCheckedChange = { showWinRate = it },
                 )
                 SettingToggleRow(
-                    title = "时光机器",
-                    description = "牌桌右下角显示时光机，可回到之前轮到你行动的时刻；后续发牌保持不变",
+                    title = stringResource(R.string.settings_time_machine),
+                    description = stringResource(R.string.settings_time_machine_desc),
                     checked = timeMachineEnabled,
                     onCheckedChange = { timeMachineEnabled = it },
                 )
                 SettingToggleRow(
-                    title = "启用垃圾话",
-                    description = "关闭后机器人不吐槽，也不显示发言入口",
+                    title = stringResource(R.string.settings_trash_talk),
+                    description = stringResource(R.string.settings_trash_talk_desc),
                     checked = trashTalkEnabled,
                     onCheckedChange = { trashTalkEnabled = it },
                 )
 
                 if (trashTalkEnabled) {
                 SettingToggleRow(
-                    title = "开启思考",
-                    description = "允许模型先思考再生成吐槽，响应更慢；默认关闭",
+                    title = stringResource(R.string.settings_thinking),
+                    description = stringResource(R.string.settings_thinking_desc),
                     checked = thinkingEnabled,
                     onCheckedChange = { thinkingEnabled = it },
                 )
-                SettingLabel("思考参数格式")
+                SettingLabel(stringResource(R.string.settings_thinking_mode))
                 ThinkingMode.values().toList().chunked(3).forEach { row ->
                     Row(
                         Modifier.fillMaxWidth(),
@@ -136,7 +188,7 @@ fun LlmSettingsDialog(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = mode.label,
+                                    text = stringResource(mode.labelRes),
                                     color = if (selected) HoldemColors.Gold
                                     else HoldemColors.TextPrimary,
                                     fontSize = 10.5.sp,
@@ -150,12 +202,12 @@ fun LlmSettingsDialog(
                     }
                 }
                 Text(
-                    text = thinkingMode.description,
+                    text = stringResource(thinkingMode.descRes),
                     color = HoldemColors.TextSecondary,
                     fontSize = 9.5.sp,
                 )
-                SettingLabel("LLM 服务")
-                SettingLabel("服务地址（OpenAI 兼容）")
+                SettingLabel(stringResource(R.string.settings_llm))
+                SettingLabel(stringResource(R.string.settings_base_url))
                 SettingField(
                     value = baseUrl,
                     placeholder = "https://api.openai.com/v1",
@@ -166,7 +218,9 @@ fun LlmSettingsDialog(
                     SettingLabel("API Key")
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = if (showKey) "隐藏" else "显示",
+                        text = stringResource(
+                            if (showKey) R.string.settings_hide else R.string.settings_show,
+                        ),
                         color = HoldemColors.TextSecondary,
                         fontSize = 9.5.sp,
                         modifier = Modifier
@@ -183,7 +237,7 @@ fun LlmSettingsDialog(
                     else PasswordVisualTransformation(),
                 )
 
-                SettingLabel("模型名称")
+                SettingLabel(stringResource(R.string.settings_model))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SettingField(
                         value = model,
@@ -200,11 +254,11 @@ fun LlmSettingsDialog(
                             .clickable(enabled = !loading) {
                                 val url = baseUrl.trim()
                                 if (url.isEmpty()) {
-                                    error = "请先填写服务地址"
+                                    error = context.getString(R.string.settings_enter_url)
                                     return@clickable
                                 }
                                 if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                                    error = "服务地址需以 http:// 或 https:// 开头"
+                                    error = context.getString(R.string.settings_url_invalid)
                                     return@clickable
                                 }
                                 loading = true
@@ -222,7 +276,10 @@ fun LlmSettingsDialog(
                                         models = list
                                         if (model.isBlank()) model = list.first()
                                     }.onFailure { err ->
-                                        error = "获取失败：${LlmService.friendlyError(err)}"
+                                        error = context.getString(
+                                            R.string.settings_fetch_failed,
+                                            LlmService.friendlyError(err),
+                                        )
                                     }
                                     loading = false
                                 }
@@ -231,7 +288,9 @@ fun LlmSettingsDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (loading) "获取中" else "获取模型",
+                            text = stringResource(
+                                if (loading) R.string.settings_fetching else R.string.settings_fetch_models,
+                            ),
                             color = if (loading) HoldemColors.TextSecondary else Color(0xFF231704),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -242,7 +301,7 @@ fun LlmSettingsDialog(
 
                 if (models.isNotEmpty()) {
                     Text(
-                        text = "选择模型（共 ${models.size} 个）",
+                        text = stringResource(R.string.settings_choose_model, models.size),
                         color = HoldemColors.TextSecondary,
                         fontSize = 10.sp,
                         modifier = Modifier.padding(top = 2.dp),
@@ -295,14 +354,14 @@ fun LlmSettingsDialog(
                 }
 
                 Text(
-                    text = "提示：本地或第三方服务也可以，地址通常以 /v1 结尾。" +
-                        "配置只保存在本机，垃圾话由该服务生成。",
+                    text = stringResource(R.string.settings_url_hint) + " " +
+                        stringResource(R.string.settings_privacy_note),
                     color = HoldemColors.TextSecondary.copy(alpha = 0.85f),
                     fontSize = 9.5.sp,
                 )
                 } else {
                     Text(
-                        text = "开启「启用垃圾话」后，可在这里配置用于生成吐槽的 LLM 服务。",
+                        text = stringResource(R.string.settings_trash_talk_config_hint),
                         color = HoldemColors.TextSecondary.copy(alpha = 0.85f),
                         fontSize = 9.5.sp,
                     )
@@ -316,7 +375,7 @@ fun LlmSettingsDialog(
                     !url.startsWith("http://") &&
                     !url.startsWith("https://")
                 ) {
-                    error = "服务地址需以 http:// 或 https:// 开头"
+                    error = context.getString(R.string.settings_url_invalid)
                 } else {
                     onSave(
                         LlmConfig(
@@ -332,12 +391,12 @@ fun LlmSettingsDialog(
                     )
                 }
             }) {
-                Text("保存", color = HoldemColors.Gold)
+                Text(stringResource(R.string.common_save), color = HoldemColors.Gold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消", color = HoldemColors.TextSecondary)
+                Text(stringResource(R.string.common_cancel), color = HoldemColors.TextSecondary)
             }
         },
     )

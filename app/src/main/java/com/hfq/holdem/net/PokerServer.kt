@@ -1,5 +1,7 @@
 package com.hfq.holdem.net
 
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.PlayerNames
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,7 +76,7 @@ class PokerServer(
                 if (Protocol.typeOf(hello) != Protocol.TYPE_JOIN) return@launch
                 raw.soTimeout = 0
                 seat = callbacks.onJoinRequested(
-                    hello.optString("name").ifBlank { "玩家" },
+                    hello.optString("name").ifBlank { PlayerNames.random() },
                     hello.optString("avatar").ifBlank { "🙂" },
                 ) { reply -> synchronized(writer) { writer.write(reply); writer.flush() } }
                 if (seat < 0) {

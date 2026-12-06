@@ -1,5 +1,7 @@
 package com.hfq.holdem.engine
 
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
@@ -33,7 +35,7 @@ object PreflopRanges {
     }
 
     fun classIndex(hole: IntArray): Int {
-        require(hole.size >= 2) { "需要两张底牌" }
+        require(hole.size >= 2) { tr(R.string.engine_need_two_cards) }
         return classIndexOf(hole[0], hole[1])
     }
 

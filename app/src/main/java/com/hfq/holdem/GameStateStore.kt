@@ -1,7 +1,10 @@
 package com.hfq.holdem
 
 import android.content.Context
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Difficulty
+import com.hfq.holdem.i18n.PlayerNames
+import com.hfq.holdem.i18n.tr
 import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.RoomConfig
 import org.json.JSONArray
@@ -112,7 +115,7 @@ object GameStateStore {
                 bigBlind = c.optInt("bigBlind", 20),
                 difficulty = runCatching { Difficulty.valueOf(c.optString("difficulty")) }
                     .getOrDefault(Difficulty.NORMAL),
-                playerName = c.optString("playerName", "你"),
+                playerName = c.optString("playerName", PlayerNames.random()),
                 playerAvatar = c.optString("playerAvatar", "\uD83D\uDE0E"),
                 maxChip = c.optInt(
                     "maxChip",
@@ -124,7 +127,9 @@ object GameStateStore {
             )
             val engine = GameEngine(config)
             engine.restoreFrom(json.getJSONObject("engine"))
-            require(engine.players.size == config.playerCount) { "玩家数量不匹配" }
+            require(engine.players.size == config.playerCount) {
+                tr(R.string.state_player_count_mismatch)
+            }
 
             SavedGame(
                 engine = engine,

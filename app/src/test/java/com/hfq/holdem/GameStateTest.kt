@@ -17,6 +17,8 @@ class GameStateTest {
             startingChips = 1000,
             smallBlind = 10,
             bigBlind = 20,
+            // 固定昵称，避免默认随机名字让「底牌日志只属于真人」的断言变得不稳定。
+            playerName = "你",
         ),
     )
 

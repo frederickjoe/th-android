@@ -1,6 +1,8 @@
 package com.hfq.holdem.net
 
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.GameEngine
+import com.hfq.holdem.i18n.LogMarkers
 import org.json.JSONArray
 
 /**
@@ -44,7 +46,7 @@ object EngineRedactor {
         val cleaned = JSONArray()
         for (i in 0 until log.length()) {
             val line = log.optString(i)
-            if (!line.contains(" 底牌 ")) cleaned.put(line)
+            if (!LogMarkers.isHoleCardLine(line)) cleaned.put(line)
         }
         obj.put("log", cleaned)
         return obj.toString()

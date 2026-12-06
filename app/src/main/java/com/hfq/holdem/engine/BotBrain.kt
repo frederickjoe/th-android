@@ -8,7 +8,6 @@ data class BotProfile(
     val aggression: Double,
     val looseness: Double,
     val bluff: Double,
-    val style: String,
 )
 
 /**
@@ -32,12 +31,12 @@ class BotBrain(
 
     init {
         val archetypes = listOf(
-            BotProfile(0.65, 0.00, 0.04, "稳健"),
-            BotProfile(0.85, 0.08, 0.12, "激进"),
-            BotProfile(0.30, -0.04, 0.02, "保守"),
-            BotProfile(0.55, 0.03, 0.06, "均衡"),
-            BotProfile(0.80, 0.14, 0.16, "松凶"),
-            BotProfile(0.40, 0.10, 0.03, "跟注"),
+            BotProfile(0.65, 0.00, 0.04),
+            BotProfile(0.85, 0.08, 0.12),
+            BotProfile(0.30, -0.04, 0.02),
+            BotProfile(0.55, 0.03, 0.06),
+            BotProfile(0.80, 0.14, 0.16),
+            BotProfile(0.40, 0.10, 0.03),
         )
         val shuffled = archetypes.shuffled(rng)
         profiles = List(16) { shuffled[it % shuffled.size] }
@@ -80,6 +79,9 @@ class BotBrain(
     }
 
     fun styleLabel(seat: Int, tableSize: Int = 6): String = model.styleLabel(seat, tableSize)
+
+    fun playerStyle(seat: Int, tableSize: Int = 6): PlayerStyle =
+        model.playerStyle(seat, tableSize)
 
     fun seatProfile(seat: Int): SeatProfile = model.profile(seat)
 

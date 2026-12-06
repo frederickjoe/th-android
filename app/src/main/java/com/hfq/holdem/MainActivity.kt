@@ -23,7 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
+import com.hfq.holdem.i18n.AppLocale
+import com.hfq.holdem.i18n.TextStore
 import com.hfq.holdem.net.MpPhase
 import com.hfq.holdem.ui.GameUi
 import com.hfq.holdem.ui.HoldemColors
@@ -35,6 +38,12 @@ import com.hfq.holdem.ui.Screen
 import com.hfq.holdem.ui.TableScreen
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val localized = AppLocale.wrap(newBase)
+        TextStore.install(localized.resources)
+        super.attachBaseContext(localized)
+    }
+
     private val vm: GameViewModel by viewModels()
     private val mpVm: MultiplayerViewModel by viewModels()
     private val guestVm: GuestViewModel by viewModels()
@@ -133,7 +142,7 @@ class MainActivity : ComponentActivity() {
                             onBotTalk = vm::requestBotTalk,
                             onSpeak = vm::speak,
                             onRewind = vm::rewindToTimePoint,
-                            leaveHint = "离桌会解散房间，所有朋友都会回到大厅。",
+                            leaveHint = getString(R.string.main_leave_host_hint),
                         )
 
                         MpPhase.GUEST_GAME -> TableScreen(
@@ -147,7 +156,7 @@ class MainActivity : ComponentActivity() {
                             onBotTalk = guestVm::pokeBot,
                             onSpeak = guestVm::speak,
                             onRewind = {},
-                            leaveHint = "离开后无法重新加入本局，你投入的筹码会被弃掉，牌局对其他人继续。",
+                            leaveHint = getString(R.string.main_leave_guest_hint),
                         )
 
                         MpPhase.HOST_WAITING, MpPhase.GUEST_WAITING -> MpWaitingScreen(

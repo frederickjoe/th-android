@@ -1,6 +1,7 @@
 package com.hfq.holdem.llm
 
-
+import com.hfq.holdem.R
+import com.hfq.holdem.i18n.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,21 +31,21 @@ object LlmService {
 
     suspend fun fetchModels(config: LlmConfig): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
-            require(config.baseUrl.isNotBlank()) { "请先填写服务地址" }
+            require(config.baseUrl.isNotBlank()) { tr(R.string.llm_enter_url) }
             val conn = openConnection(endpoint(config.baseUrl, "models"), config.apiKey)
             try {
                 val code = conn.responseCode
                 val body = conn.readBody(code)
                 if (code !in 200..299) error("HTTP $code：${body.take(120)}")
                 val data = JSONObject(body).optJSONArray("data")
-                    ?: error("响应中没有模型列表")
+                    ?: error(tr(R.string.llm_no_models))
                 val models = mutableListOf<String>()
                 for (i in 0 until data.length()) {
                     val id = data.optJSONObject(i)?.optString("id")
                         ?: data.optString(i)
                     if (id.isNotBlank()) models += id
                 }
-                if (models.isEmpty()) error("模型列表为空")
+                if (models.isEmpty()) error(tr(R.string.llm_empty_models))
                 models.distinct().sorted()
             } finally {
                 conn.disconnect()
@@ -58,7 +59,7 @@ object LlmService {
         user: String,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(config.isConfigured) { "尚未配置 LLM 服务" }
+            require(config.isConfigured) { tr(R.string.llm_not_configured) }
             val payload = JSONObject().apply {
                 put("model", config.model)
                 put("temperature", 0.9)
@@ -98,7 +99,7 @@ object LlmService {
                     ?.optJSONObject("message")
                     ?.optString("content")
                     .orEmpty()
-                if (content.isBlank()) error("模型没有返回内容")
+                if (content.isBlank()) error(tr(R.string.llm_empty_reply))
                 tidy(content)
             } finally {
                 conn.disconnect()
@@ -109,10 +110,10 @@ object LlmService {
     fun friendlyError(error: Throwable): String {
         val message = error.message.orEmpty().trim()
         return when (error) {
-            is ConnectException -> "无法连接服务"
-            is UnknownHostException -> "无法解析服务地址"
-            is SocketTimeoutException -> "请求超时"
-            else -> message.take(80).ifBlank { "网络错误" }
+            is ConnectException -> tr(R.string.llm_connect_failed)
+            is UnknownHostException -> tr(R.string.llm_bad_url)
+            is SocketTimeoutException -> tr(R.string.llm_timeout)
+            else -> message.take(80).ifBlank { tr(R.string.llm_network_error) }
         }
     }
 
@@ -141,8 +142,11 @@ object LlmService {
 
     private fun tidy(raw: String): String {
         val first = raw.trim().lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val prefix = tr(R.string.llm_trash_prefix)
         return first
             .trim('"', '\'', '“', '”', '「', '」', '『', '』')
+            .removePrefix(prefix)
+            .removePrefix(prefix.trimEnd('：', ':'))
             .removePrefix("垃圾话：")
             .removePrefix("垃圾话:")
             .trim()

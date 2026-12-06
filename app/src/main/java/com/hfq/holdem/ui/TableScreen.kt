@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -97,8 +98,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.CardUtil
+import com.hfq.holdem.engine.PlayerStyle
+import com.hfq.holdem.i18n.tr
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -120,7 +124,7 @@ fun TableScreen(
     onBotTalk: (Int) -> Unit,
     onSpeak: (String) -> Unit,
     onRewind: (Int) -> Unit,
-    leaveHint: String = "当前牌局将结束，返回大厅后可以重新开始。",
+    leaveHint: String? = null,
 ) {
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showSpeechDialog by remember { mutableStateOf(false) }
@@ -196,17 +200,17 @@ fun TableScreen(
             containerColor = HoldemColors.Panel,
             titleContentColor = HoldemColors.Gold,
             textContentColor = HoldemColors.TextPrimary,
-            title = { Text("离开牌桌？") },
-            text = { Text(leaveHint) },
+            title = { Text(stringResource(R.string.table_leave_title)) },
+            text = { Text(leaveHint ?: stringResource(R.string.table_leave_hint)) },
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false
                     onLeave()
-                }) { Text("离桌", color = HoldemColors.Danger) }
+                }) { Text(stringResource(R.string.table_leave_confirm), color = HoldemColors.Danger) }
             },
             dismissButton = {
                 TextButton(onClick = { showLeaveConfirm = false }) {
-                    Text("继续游戏", color = HoldemColors.TextPrimary)
+                    Text(stringResource(R.string.table_continue_game), color = HoldemColors.TextPrimary)
                 }
             },
         )
@@ -245,7 +249,7 @@ private fun SpeechDialog(
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "牌桌发言",
+                        text = stringResource(R.string.table_speech_title),
                         color = HoldemColors.Gold,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -272,7 +276,7 @@ private fun SpeechDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "关闭",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = HoldemColors.Gold.copy(alpha = 0.9f),
                                 modifier = Modifier.size(15.dp),
                             )
@@ -282,7 +286,7 @@ private fun SpeechDialog(
                 Spacer(Modifier.height(10.dp))
                 if (ui.speeches.isEmpty()) {
                     Text(
-                        text = "还没有人说话，先来一句？",
+                        text = stringResource(R.string.table_speech_empty),
                         color = HoldemColors.TextSecondary,
                         fontSize = 11.sp,
                     )
@@ -372,7 +376,7 @@ private fun SpeechDialog(
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (input.isEmpty()) {
                                         Text(
-                                            text = "说点什么…",
+                                            text = stringResource(R.string.table_speech_hint),
                                             color = HoldemColors.TextSecondary.copy(alpha = 0.6f),
                                             fontSize = 11.sp,
                                         )
@@ -396,7 +400,7 @@ private fun SpeechDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "发送",
+                            text = stringResource(R.string.common_send),
                             color = if (canSend) Color(0xFF231704)
                             else HoldemColors.TextSecondary.copy(alpha = 0.4f),
                             fontSize = 11.sp,
@@ -436,7 +440,7 @@ private fun PlayerProfileDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "我的风格画像",
+                        text = stringResource(R.string.table_profile_title),
                         color = HoldemColors.Gold,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -463,7 +467,7 @@ private fun PlayerProfileDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
-                                contentDescription = "关闭",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = HoldemColors.Gold.copy(alpha = 0.9f),
                                 modifier = Modifier.size(15.dp),
                             )
@@ -486,7 +490,7 @@ private fun PlayerProfileDialog(
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = human?.name ?: "你",
+                            text = human?.name ?: stringResource(R.string.common_you),
                             color = HoldemColors.Gold,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
@@ -494,12 +498,12 @@ private fun PlayerProfileDialog(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "第 ${ui.handNumber} 手 · 样本 ${profile?.hands ?: 0} 手",
+                            text = stringResource(R.string.table_profile_hand_sample, ui.handNumber, profile?.hands ?: 0),
                             color = HoldemColors.TextSecondary,
                             fontSize = 10.sp,
                         )
                     }
-                    StyleBadge(profile?.style ?: "未知")
+                    StyleBadge(profile?.style ?: PlayerStyle.UNKNOWN)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -513,16 +517,16 @@ private fun PlayerProfileDialog(
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileMetricCard(
-                        title = "入池率 VPIP",
+                        title = stringResource(R.string.table_profile_vpip),
                         value = if ((profile?.hands ?: 0) > 0) pct(profile!!.vpipRate) else "—",
-                        detail = profile?.let { "${it.vpipHands}/${it.hands} 手入池" } ?: "暂无样本",
+                        detail = profile?.let { stringResource(R.string.table_profile_vpip_value, it.vpipHands, it.hands) } ?: stringResource(R.string.table_profile_no_sample),
                         fraction = profile?.vpipRate ?: 0f,
                         modifier = Modifier.weight(1f),
                     )
                     ProfileMetricCard(
-                        title = "翻前加注 PFR",
+                        title = stringResource(R.string.table_profile_pfr),
                         value = if ((profile?.hands ?: 0) > 0) pct(profile!!.pfrRate) else "—",
-                        detail = profile?.let { "${it.pfrHands}/${it.hands} 手加注" } ?: "暂无样本",
+                        detail = profile?.let { stringResource(R.string.table_profile_pfr_value, it.pfrHands, it.hands) } ?: stringResource(R.string.table_profile_no_sample),
                         fraction = profile?.pfrRate ?: 0f,
                         modifier = Modifier.weight(1f),
                     )
@@ -530,17 +534,17 @@ private fun PlayerProfileDialog(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileMetricCard(
-                        title = "面对下注弃牌",
+                        title = stringResource(R.string.table_profile_fold_to_bet),
                         value = if ((profile?.betsFaced ?: 0) > 0) pct(profile!!.foldToBetRate) else "—",
-                        detail = profile?.let { "${it.foldsToBet}/${it.betsFaced} 次弃牌" } ?: "暂无样本",
+                        detail = profile?.let { stringResource(R.string.table_profile_fold_to_bet_value, it.foldsToBet, it.betsFaced) } ?: stringResource(R.string.table_profile_no_sample),
                         fraction = profile?.foldToBetRate ?: 0f,
                         modifier = Modifier.weight(1f),
                     )
                     ProfileMetricCard(
-                        title = "激进度",
+                        title = stringResource(R.string.table_profile_aggression),
                         value = if ((profile?.aggressionSample ?: 0) > 0) pct(profile!!.aggressionRate) else "—",
-                        detail = profile?.let { "主动 ${it.aggressiveActions} / 被动 ${it.passiveActions}" }
-                            ?: "暂无样本",
+                        detail = profile?.let { stringResource(R.string.table_profile_aggression_value, it.aggressiveActions, it.passiveActions) }
+                            ?: stringResource(R.string.table_profile_no_sample),
                         fraction = profile?.aggressionRate ?: 0f,
                         modifier = Modifier.weight(1f),
                     )
@@ -549,8 +553,12 @@ private fun PlayerProfileDialog(
                 if (profile != null && profile.betsFaced > 0) {
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "面对下注明细：弃牌 ${profile.foldsToBet} · 跟注 ${profile.callsVsBet}" +
-                            " · 加注 ${profile.raisesVsBet}",
+                        text = stringResource(
+                            R.string.table_profile_fold_detail,
+                            profile.foldsToBet,
+                            profile.callsVsBet,
+                            profile.raisesVsBet,
+                        ),
                         color = HoldemColors.TextSecondary,
                         fontSize = 10.sp,
                     )
@@ -559,7 +567,7 @@ private fun PlayerProfileDialog(
                 if (profile == null || profile.hands < 8) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "样本不足 8 手，风格标签暂不可靠；继续对局会越来越准。",
+                        text = stringResource(R.string.table_profile_sample_warning),
                         color = HoldemColors.TextSecondary.copy(alpha = 0.85f),
                         fontSize = 9.5.sp,
                     )
@@ -570,7 +578,7 @@ private fun PlayerProfileDialog(
 }
 
 @Composable
-private fun StyleBadge(style: String) {
+private fun StyleBadge(style: PlayerStyle) {
     Box(
         Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -580,7 +588,7 @@ private fun StyleBadge(style: String) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = style,
+            text = stringResource(style.labelRes),
             color = HoldemColors.Gold,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -651,20 +659,20 @@ private fun pct(rate: Float): String = "${(rate * 100).roundToInt()}%"
 
 private fun profileSummary(profile: PlayerProfileUi?): String {
     if (profile == null || profile.hands == 0) {
-        return "还没有可统计的行动，先打几手再看。"
+        return tr(R.string.table_profile_no_actions)
     }
     if (profile.hands < 8) {
-        return "样本还少（${profile.hands}/8 手），画像会随着对局继续校准。"
+        return tr(R.string.table_profile_calibrating, profile.hands)
     }
     return when (profile.style) {
-        "疯子" -> "你入池很宽、下注凶狠，几乎什么牌都敢打，底池容易被你做大。"
-        "跟注站" -> "你入池偏多但很少主动加注，更愿意跟注看牌；对手诈唬你通常不划算。"
-        "松凶" -> "你入池偏松，又喜欢主动施压，牌桌节奏容易被你带快。"
-        "岩石" -> "你只玩很少的牌，一旦出手通常牌力很强，对手会倾向于尊重你的下注。"
-        "紧凶" -> "你入池偏紧，但进池后爱加注，整体是很有压迫感的打法。"
-        "紧弱" -> "你入池偏紧，但进池后不够主动，面对下注也容易退让；对手会更多地向你施压。"
-        "弃牌多" -> "你面对下注容易弃牌，对手可能会用更多诈唬来针对你。"
-        else -> "你各项频率比较均衡，暂时没有特别明显的漏洞。"
+        PlayerStyle.MANIAC -> tr(R.string.profile_maniac_desc)
+        PlayerStyle.CALLING_STATION -> tr(R.string.profile_calling_station_desc)
+        PlayerStyle.LAG -> tr(R.string.profile_lag_desc)
+        PlayerStyle.ROCK -> tr(R.string.profile_rock_desc)
+        PlayerStyle.TAG -> tr(R.string.profile_tag_desc)
+        PlayerStyle.WEAK_TIGHT -> tr(R.string.profile_weak_tight_desc)
+        PlayerStyle.FOLDS_OFTEN -> tr(R.string.profile_folds_often_desc)
+        else -> tr(R.string.profile_balanced_desc)
     }
 }
 
@@ -682,7 +690,7 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
             Text("\u2660", color = HoldemColors.Gold, fontSize = 16.sp)
             Spacer(Modifier.width(6.dp))
             Text(
-                "德州扑克",
+                stringResource(R.string.lobby_title),
                 color = HoldemColors.TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
@@ -693,13 +701,25 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                 Text(
                     text = buildAnnotatedString {
                         withStyle(SpanStyle(color = HoldemColors.TextSecondary)) {
-                            append("第 ${ui.handNumber} 手 · ${ui.players.size} 人桌")
+                            append(
+                                stringResource(
+                                    R.string.table_hand_title,
+                                    ui.handNumber,
+                                    ui.players.size,
+                                ),
+                            )
                         }
                         append("\n")
                         withStyle(SpanStyle(color = HoldemColors.Gold.copy(alpha = 0.8f))) {
                             append(
-                                "盲注 ${ui.config.smallBlind}/${ui.config.bigBlind}" +
-                                    " · 难度 ${ui.config.difficulty.label}",
+                                stringResource(
+                                    R.string.table_blinds,
+                                    ui.config.smallBlind,
+                                    ui.config.bigBlind,
+                                ) + stringResource(
+                                    R.string.table_difficulty,
+                                    stringResource(ui.config.difficulty.labelRes),
+                                ),
                             )
                         }
                     },
@@ -728,7 +748,7 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                         .padding(horizontal = 9.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        "发言",
+                        stringResource(R.string.table_speak),
                         color = HoldemColors.Gold,
                         fontSize = 11.sp,
                     )
@@ -742,7 +762,11 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                     .clickable(onClick = onLeaveClick)
                     .padding(horizontal = 9.dp, vertical = 5.dp),
             ) {
-                Text("离桌", color = HoldemColors.TextSecondary, fontSize = 11.sp)
+                Text(
+                    stringResource(R.string.table_leave_short),
+                    color = HoldemColors.TextSecondary,
+                    fontSize = 11.sp,
+                )
             }
         }
     }
@@ -1175,7 +1199,7 @@ private fun TimeMachineButton(
         Text("\u23F3", fontSize = 10.sp, color = accent)
         Spacer(Modifier.width(4.dp))
         Text(
-            text = "时光机",
+            text = stringResource(R.string.table_time_machine),
             color = accent,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
@@ -1203,11 +1227,11 @@ private fun TimeMachineDialog(
         containerColor = HoldemColors.Panel,
         titleContentColor = HoldemColors.Gold,
         textContentColor = HoldemColors.TextPrimary,
-        title = { Text("时光机器") },
+        title = { Text(stringResource(R.string.table_time_machine_title)) },
         text = {
             Column {
                 Text(
-                    text = "回到之前轮到你行动的时刻。回退后当前这一手和之后每一手的发牌都与原来一致。",
+                    text = stringResource(R.string.table_time_machine_desc),
                     color = HoldemColors.TextSecondary,
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
@@ -1215,7 +1239,7 @@ private fun TimeMachineDialog(
                 Spacer(Modifier.height(10.dp))
                 if (points.isEmpty()) {
                     Text(
-                        text = "还没有可回退的时刻。轮到你行动时会自动记录。",
+                        text = stringResource(R.string.table_time_machine_empty),
                         color = HoldemColors.TextSecondary,
                         fontSize = 10.5.sp,
                     )
@@ -1246,14 +1270,14 @@ private fun TimeMachineDialog(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "第 ${point.handNumber} 手 · ${point.streetLabel}",
+                                        text = stringResource(R.string.table_time_machine_point, point.handNumber, point.streetLabel),
                                         color = if (isSelected) HoldemColors.Gold else HoldemColors.TextPrimary,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Spacer(Modifier.weight(1f))
                                     Text(
-                                        text = "你的筹码 ${CardUtil.formatChips(point.humanChips)}",
+                                        text = stringResource(R.string.table_time_machine_chips, CardUtil.formatChips(point.humanChips)),
                                         color = HoldemColors.TextSecondary,
                                         fontSize = 9.5.sp,
                                     )
@@ -1261,9 +1285,16 @@ private fun TimeMachineDialog(
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = if (point.callAmount > 0) {
-                                        "底池 ${CardUtil.formatChips(point.pot)} · 跟注 ${CardUtil.formatChips(point.callAmount)}"
+                                        stringResource(
+                                            R.string.table_time_machine_pot_call,
+                                            CardUtil.formatChips(point.pot),
+                                            CardUtil.formatChips(point.callAmount),
+                                        )
                                     } else {
-                                        "底池 ${CardUtil.formatChips(point.pot)}"
+                                        stringResource(
+                                            R.string.table_time_machine_pot,
+                                            CardUtil.formatChips(point.pot),
+                                        )
                                     },
                                     color = HoldemColors.TextSecondary,
                                     fontSize = 9.5.sp,
@@ -1280,14 +1311,14 @@ private fun TimeMachineDialog(
                 onClick = { selected?.let(onRewind) },
             ) {
                 Text(
-                    text = "回到此刻",
+                    text = stringResource(R.string.table_time_machine_go),
                     color = if (selected != null) HoldemColors.Gold else HoldemColors.TextSecondary,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消", color = HoldemColors.TextSecondary)
+                Text(stringResource(R.string.common_cancel), color = HoldemColors.TextSecondary)
             }
         },
     )
@@ -1326,7 +1357,7 @@ private fun ActionLogPanel(
             Text("\uD83D\uDCDC", fontSize = 10.sp)
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "日志",
+                text = stringResource(R.string.table_log),
                 color = HoldemColors.Gold,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1334,7 +1365,7 @@ private fun ActionLogPanel(
             if (handNumber > 0) {
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "第 $handNumber 手",
+                    text = stringResource(R.string.table_log_hand, handNumber),
                     color = HoldemColors.Gold.copy(alpha = 0.65f),
                     fontSize = 8.5.sp,
                 )
@@ -1346,7 +1377,7 @@ private fun ActionLogPanel(
             }
             if (expanded) {
                 Text(
-                    text = "收起",
+                    text = stringResource(R.string.table_collapse),
                     color = HoldemColors.TextSecondary,
                     fontSize = 8.5.sp,
                 )
@@ -1358,7 +1389,7 @@ private fun ActionLogPanel(
                 } else {
                     Icons.Filled.KeyboardArrowUp
                 },
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = stringResource(if (expanded) R.string.table_collapse else R.string.table_expand),
                 tint = HoldemColors.TextSecondary,
                 modifier = Modifier.size(if (expanded) 12.dp else 14.dp),
             )
@@ -1373,7 +1404,7 @@ private fun ActionLogPanel(
             )
             if (lines.isEmpty()) {
                 Text(
-                    text = "还没有行动记录",
+                    text = stringResource(R.string.table_log_empty),
                     color = HoldemColors.TextSecondary,
                     fontSize = 9.5.sp,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
@@ -1393,12 +1424,19 @@ private fun ActionLogPanel(
                             Spacer(Modifier.height(10.dp))
                             return@items
                         }
-                        val isHandStart = line.startsWith("第 ") && line.contains("手开始")
-                        val isWin = line.contains("赢得")
-                        val isDeal = line.contains("底牌 ") ||
-                            line.startsWith("翻牌：") ||
-                            line.startsWith("转牌：") ||
-                            line.startsWith("河牌：")
+                        val handPrefix = stringResource(R.string.log_marker_hand_start_prefix)
+                        val handSuffix = stringResource(R.string.log_marker_hand_start_suffix)
+                        val winMarker = stringResource(R.string.log_marker_win)
+                        val holeMarker = stringResource(R.string.log_marker_hole)
+                        val flopMarker = stringResource(R.string.log_marker_flop)
+                        val turnMarker = stringResource(R.string.log_marker_turn)
+                        val riverMarker = stringResource(R.string.log_marker_river)
+                        val isHandStart = line.startsWith(handPrefix) && line.contains(handSuffix)
+                        val isWin = line.contains(winMarker)
+                        val isDeal = line.contains(holeMarker) ||
+                            line.startsWith(flopMarker) ||
+                            line.startsWith(turnMarker) ||
+                            line.startsWith(riverMarker)
                         Text(
                             text = line,
                             color = when {
@@ -1544,7 +1582,7 @@ private fun WinRateChip(rate: Double?, modifier: Modifier = Modifier) {
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         Text(
-            text = if (percent == null) "胜率 …" else "胜率 $percent%",
+            text = if (percent == null) stringResource(R.string.table_win_rate) else stringResource(R.string.table_win_rate_pct, percent),
             color = color,
             fontSize = 9.5.sp,
             lineHeight = 10.5.sp,
@@ -1578,7 +1616,7 @@ private fun SpeechTray(
     // 仅错误和“组织吐槽中”这类状态需要出现在标题行。
     val statusText = when {
         ui.speechError != null -> ui.speechError
-        busyName != null -> "$busyName 组织吐槽中…"
+        busyName != null -> stringResource(R.string.table_organizing_talk, busyName)
         else -> null
     }
     val statusColor = when {
@@ -1611,7 +1649,7 @@ private fun SpeechTray(
             Text("\uD83D\uDCAC", fontSize = 10.sp)
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "吐槽",
+                text = stringResource(R.string.table_trash_talk),
                 color = HoldemColors.Gold,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1619,7 +1657,7 @@ private fun SpeechTray(
             if (ui.speeches.isNotEmpty()) {
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "${ui.speeches.size} 条",
+                    text = stringResource(R.string.table_trash_talk_count, ui.speeches.size),
                     color = HoldemColors.Gold.copy(alpha = 0.65f),
                     fontSize = 8.5.sp,
                 )
@@ -1644,7 +1682,7 @@ private fun SpeechTray(
             Spacer(Modifier.width(6.dp))
             if (expanded) {
                 Text(
-                    text = "收起",
+                    text = stringResource(R.string.table_collapse),
                     color = HoldemColors.TextSecondary,
                     fontSize = 8.5.sp,
                 )
@@ -1656,7 +1694,7 @@ private fun SpeechTray(
                 } else {
                     Icons.Filled.KeyboardArrowDown
                 },
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = stringResource(if (expanded) R.string.table_collapse else R.string.table_expand),
                 tint = HoldemColors.TextSecondary,
                 modifier = Modifier.size(if (expanded) 12.dp else 14.dp),
             )
@@ -1792,8 +1830,8 @@ private fun SeatView(
         else -> Color(0x33FFFFFF)
     }
     val status = when {
-        isSpeaking -> "正在吐槽…"
-        player.out -> "已出局"
+        isSpeaking -> stringResource(R.string.table_typing)
+        player.out -> stringResource(R.string.table_out)
         showdown && player.handName != null ->
             if (player.winAmount > 0) {
                 "+${CardUtil.formatChips(player.winAmount)} · ${player.handName}"
@@ -1801,9 +1839,9 @@ private fun SeatView(
                 player.handName
             }
         player.winAmount > 0 -> "+${CardUtil.formatChips(player.winAmount)}"
-        player.isThinking -> "思考中…"
+        player.isThinking -> stringResource(R.string.table_thinking)
         player.lastAction != null -> player.lastAction
-        player.allIn -> "全下"
+        player.allIn -> stringResource(R.string.table_all_in)
         else -> ""
     }
     val statusColor = when {
@@ -2145,12 +2183,14 @@ private fun StatusRow(ui: GameUi) {
     ) {
         val thinkingName = ui.players.firstOrNull { it.seat == ui.thinkingSeat }?.name
         val label = when {
-            ui.spectating && thinkingName != null -> "观战中 · $thinkingName 思考中…"
-            ui.spectating -> "观战中 · ${ui.streetLabel} · 等待行动"
-            ui.isHumanTurn && ui.trashTalkEnabled -> "轮到你行动 · 点头像或发言"
-            ui.isHumanTurn -> "轮到你行动"
-            thinkingName != null -> "$thinkingName 思考中…"
-            else -> "${ui.streetLabel} · 等待行动"
+            ui.spectating && thinkingName != null ->
+                stringResource(R.string.table_spectating_thinking, thinkingName)
+            ui.spectating ->
+                stringResource(R.string.table_spectating_wait, ui.streetLabel)
+            ui.isHumanTurn && ui.trashTalkEnabled -> stringResource(R.string.table_your_turn_hint)
+            ui.isHumanTurn -> stringResource(R.string.table_your_turn)
+            thinkingName != null -> stringResource(R.string.table_player_thinking, thinkingName)
+            else -> stringResource(R.string.table_waiting, ui.streetLabel)
         }
         Text(
             text = label,
@@ -2162,9 +2202,13 @@ private fun StatusRow(ui: GameUi) {
         Spacer(Modifier.weight(1f))
         Text(
             text = if (ui.callAmount > 0) {
-                "跟注 ${CardUtil.formatChips(ui.callAmount)} · 底池 ${CardUtil.formatChips(ui.pot)}"
+                stringResource(
+                    R.string.table_call_pot,
+                    CardUtil.formatChips(ui.callAmount),
+                    CardUtil.formatChips(ui.pot),
+                )
             } else {
-                "底池 ${CardUtil.formatChips(ui.pot)}"
+                stringResource(R.string.table_pot, CardUtil.formatChips(ui.pot))
             },
             color = HoldemColors.TextSecondary,
             fontSize = 10.sp,
@@ -2195,7 +2239,7 @@ private fun LogLines(ui: GameUi) {
         }
         if (showWarning) {
             Text(
-                text = "筹码不足，只能跟注或弃牌",
+                text = stringResource(R.string.table_short_stack),
                 color = HoldemColors.Danger.copy(alpha = 0.9f),
                 fontSize = 10.sp,
                 lineHeight = 12.sp,
@@ -2218,7 +2262,7 @@ private fun RaiseControls(
             Modifier.fillMaxWidth().height(38.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("加注到", color = HoldemColors.TextSecondary, fontSize = 11.sp)
+            Text(stringResource(R.string.table_raise_to), color = HoldemColors.TextSecondary, fontSize = 11.sp)
             Spacer(Modifier.width(8.dp))
             RaiseSlider(
                 value = shownRaise,
@@ -2245,14 +2289,14 @@ private fun RaiseControls(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PresetChip("最小", Modifier.weight(1f)) { onRaiseChange(minTo) }
-            PresetChip("½池", Modifier.weight(1f)) {
+            PresetChip(stringResource(R.string.table_min), Modifier.weight(1f)) { onRaiseChange(minTo) }
+            PresetChip(stringResource(R.string.table_half_pot), Modifier.weight(1f)) {
                 onRaiseChange(snapRaise(ui.pot / 2 + ui.callAmount, minTo, maxTo, step))
             }
-            PresetChip("满池", Modifier.weight(1f)) {
+            PresetChip(stringResource(R.string.table_full_pot), Modifier.weight(1f)) {
                 onRaiseChange(snapRaise(ui.pot + ui.callAmount, minTo, maxTo, step))
             }
-            PresetChip("全下", Modifier.weight(1f)) { onRaiseChange(maxTo) }
+            PresetChip(stringResource(R.string.table_all_in), Modifier.weight(1f)) { onRaiseChange(maxTo) }
             Spacer(Modifier.weight(0.02f))
         }
     }
@@ -2360,17 +2404,19 @@ private fun ActionButtons(
     onAction: (Action) -> Unit,
 ) {
     val raiseLabel = when {
-        !ui.canRaise -> "加注"
-        shownRaise >= ui.maxRaiseTo -> "全下 ${CardUtil.formatChips(shownRaise)}"
-        ui.currentBet <= 0 -> "下注 ${CardUtil.formatChips(shownRaise)}"
-        else -> "加注 ${CardUtil.formatChips(shownRaise)}"
+        !ui.canRaise -> stringResource(R.string.table_raise)
+        shownRaise >= ui.maxRaiseTo ->
+            stringResource(R.string.table_all_in_amount, CardUtil.formatChips(shownRaise))
+        ui.currentBet <= 0 ->
+            stringResource(R.string.table_bet_amount, CardUtil.formatChips(shownRaise))
+        else -> stringResource(R.string.table_raise_amount, CardUtil.formatChips(shownRaise))
     }
     Row(
         Modifier.fillMaxWidth().height(50.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TableButton(
-            label = "弃牌",
+            label = stringResource(R.string.table_fold),
             enabled = ui.isHumanTurn,
             modifier = Modifier.weight(0.85f),
             container = Color.Transparent,
@@ -2379,7 +2425,7 @@ private fun ActionButtons(
             onClick = { onAction(Action.Fold) },
         )
         TableButton(
-            label = if (ui.canCheck) "过牌" else "跟注 ${CardUtil.formatChips(ui.callAmount)}",
+            label = if (ui.canCheck) stringResource(R.string.table_check) else stringResource(R.string.table_call_amount, CardUtil.formatChips(ui.callAmount)),
             enabled = ui.isHumanTurn,
             modifier = Modifier.weight(1.05f),
             container = HoldemColors.PanelLight,
@@ -2448,14 +2494,14 @@ private fun HandOverPanel(ui: GameUi, onNextHand: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (ui.showdown) "摊牌结果" else "本手结束",
+                text = if (ui.showdown) stringResource(R.string.table_showdown_result) else stringResource(R.string.table_hand_over),
                 color = HoldemColors.Gold,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp,
             )
             Spacer(Modifier.width(10.dp))
-            Text("准备好后手动开始下一手", color = HoldemColors.TextSecondary, fontSize = 10.sp)
+            Text(stringResource(R.string.table_hand_over_hint), color = HoldemColors.TextSecondary, fontSize = 10.sp)
         }
         Spacer(Modifier.height(3.dp))
         ui.resultLines.take(2).forEach { line ->
@@ -2470,7 +2516,7 @@ private fun HandOverPanel(ui: GameUi, onNextHand: () -> Unit) {
         if (ui.trashTalkEnabled) {
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "点头像让机器人吐槽 · 也可以自己发言",
+                text = stringResource(R.string.table_hand_over_talk_hint),
                 color = HoldemColors.Gold.copy(alpha = 0.8f),
                 fontSize = 9.5.sp,
                 maxLines = 1,
@@ -2491,7 +2537,7 @@ private fun HandOverPanel(ui: GameUi, onNextHand: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                "开始下一手",
+                stringResource(R.string.table_next_hand),
                 color = Color(0xFF231704),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
@@ -2513,7 +2559,7 @@ private fun SpectatorPanel(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "筹码已输光，观战中",
+            text = stringResource(R.string.table_busted_spectating),
             color = HoldemColors.Gold,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
@@ -2525,19 +2571,19 @@ private fun SpectatorPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             EndButton(
-                label = "返回大厅",
+                label = stringResource(R.string.table_back_to_lobby),
                 primary = false,
                 modifier = Modifier.weight(1f),
                 onClick = onLeave,
             )
             EndButton(
-                label = "继续观战",
+                label = stringResource(R.string.table_keep_spectating),
                 primary = false,
                 modifier = Modifier.weight(1f),
                 onClick = onContinueSpectating,
             )
             EndButton(
-                label = "再借 ${CardUtil.formatChips(ui.config.startingChips)} 元",
+                label = stringResource(R.string.table_rebuy, CardUtil.formatChips(ui.config.startingChips)),
                 primary = true,
                 modifier = Modifier.weight(1f),
                 onClick = onRebuy,
@@ -2671,7 +2717,7 @@ private fun GameOverEffect(victory: Boolean, modifier: Modifier = Modifier) {
         }
         val scale = 0.55f + 0.45f * stamp.value
         Text(
-            text = if (victory) "🏆 胜利" else "输光",
+            text = if (victory) stringResource(R.string.table_victory) else stringResource(R.string.table_busted),
             color = if (victory) Color(0xFFFFE9B0) else Color(0xFFFF6B5E),
             fontSize = 46.sp,
             fontWeight = FontWeight.Black,
@@ -2707,7 +2753,7 @@ private fun GameOverPanel(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = if (ui.humanBusted) "筹码输光了" else "牌局结束",
+            text = if (ui.humanBusted) stringResource(R.string.table_busted_title) else stringResource(R.string.table_game_over),
             color = HoldemColors.Gold,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
@@ -2731,23 +2777,23 @@ private fun GameOverPanel(
             if (ui.multiplayer) {
                 // 联机：没有再来一局/借钱，结束即回大厅。
                 EndButton(
-                    label = "返回大厅",
+                    label = stringResource(R.string.table_back_to_lobby),
                     primary = true,
                     modifier = Modifier.weight(1f),
                     onClick = onLeave,
                 )
             } else {
                 EndButton(
-                    label = "返回大厅",
+                    label = stringResource(R.string.table_back_to_lobby),
                     primary = false,
                     modifier = Modifier.weight(1f),
                     onClick = onLeave,
                 )
                 EndButton(
                     label = if (ui.humanBusted) {
-                        "再借 ${CardUtil.formatChips(ui.config.startingChips)} 元"
+                        stringResource(R.string.table_rebuy, CardUtil.formatChips(ui.config.startingChips))
                     } else {
-                        "再来一局"
+                        stringResource(R.string.table_play_again)
                     },
                     primary = true,
                     modifier = Modifier.weight(1f),
