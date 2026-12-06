@@ -125,6 +125,8 @@ fun TableScreen(
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showSpeechDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
+    // 本局输光特效是否已经被「继续观战」关掉；点「再借」时清除。
+    var bustEffectDismissed by remember { mutableStateOf(false) }
     BackHandler { showLeaveConfirm = true }
 
     Box(
@@ -149,16 +151,26 @@ fun TableScreen(
                     onShowProfile = { showProfile = true },
                     onRewind = onRewind,
                     onTurnTimeout = { onAction(Action.Fold) },
+                    bustEffectDismissed = bustEffectDismissed,
                 )
             }
             ActionPanel(
-                ui,
-                onAction,
-                onNextHand,
-                onContinueSpectating,
-                onLeave,
-                onRestart,
-                onRebuy,
+                ui = ui,
+                onAction = onAction,
+                onNextHand = onNextHand,
+                onContinueSpectating = {
+                    bustEffectDismissed = true
+                    onContinueSpectating()
+                },
+                onLeave = onLeave,
+                onRestart = {
+                    bustEffectDismissed = false
+                    onRestart()
+                },
+                onRebuy = {
+                    bustEffectDismissed = false
+                    onRebuy()
+                },
             )
         }
     }
@@ -764,6 +776,7 @@ private fun TableArea(
     onShowProfile: () -> Unit,
     onRewind: (Int) -> Unit,
     onTurnTimeout: () -> Unit,
+    bustEffectDismissed: Boolean = false,
 ) {
     var trayExpanded by remember { mutableStateOf(false) }
     var logExpanded by remember { mutableStateOf(false) }
@@ -783,15 +796,13 @@ private fun TableArea(
         }
     }
     // 多人桌自己输光不会立刻终局（可以观战/再借），单独补一次「输光」特效。
+    // 不自动隐藏：点「继续观战」才关掉并记住本局不再弹；点「再借」才清除标记。
     var showBustEffect by remember { mutableStateOf(false) }
-    LaunchedEffect(ui.humanBusted, ui.gameOver, chipsFlying.value) {
-        if (ui.humanBusted && !ui.gameOver && !chipsFlying.value) {
-            showBustEffect = true
-            delay(3000)
-            showBustEffect = false
-        } else if (!ui.humanBusted) {
-            showBustEffect = false
-        }
+    LaunchedEffect(ui.humanBusted, ui.gameOver, chipsFlying.value, bustEffectDismissed) {
+        showBustEffect = ui.humanBusted &&
+            !ui.gameOver &&
+            !chipsFlying.value &&
+            !bustEffectDismissed
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
