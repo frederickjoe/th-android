@@ -26,6 +26,14 @@ class TrashTalkPromptTest {
     }
 
     @Test
+    fun systemPromptPrefersSingleTarget() {
+        val prompt = TrashTalkPrompt.system("阿福")
+        assertFalse("不应再鼓励点名两个玩家", prompt.contains("两个玩家"))
+        assertTrue(prompt.contains("只挑一个"))
+        assertTrue(prompt.contains("唯一对象"))
+    }
+
+    @Test
     fun ownCardsAreInsertedAfterCurrentHandStart() {
         val events = listOf(
             TalkEvent(11, "第 11 手开始，盲注 10/20"),
