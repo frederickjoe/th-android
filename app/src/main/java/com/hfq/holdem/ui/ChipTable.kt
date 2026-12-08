@@ -15,11 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -788,7 +791,31 @@ private fun DrawScope.drawSideChip(chip: Chip) {
         size = Size(w, h),
         cornerRadius = radius,
     )
-    // 柱面：下半进入阴影，顶部受光。
+    // 侧面花纹：和正面同一组 8 块色斑、同样的相位和颜色，
+    // 但按圆柱侧视的真实投影来画，宽度由 cos 端点差得到（中间宽、两侧窄）。
+    val spot = lightenChip(base, 0.55f).copy(alpha = 0.78f)
+    val step = (2f * PI.toFloat() / CHIP_SPOT_COUNT)
+    val half = CHIP_SPOT_ANGLE_RAD / 2f
+    val centerX = left + w / 2f
+    val outline = Path().apply {
+        addRoundRect(RoundRect(left, top, left + w, top + h, radius.x, radius.y))
+    }
+    clipPath(outline) {
+        for (index in 0 until CHIP_SPOT_COUNT) {
+            // 正面 drawArc 从 phase + index * step 开始，扫过 CHIP_SPOT_ANGLE_RAD；
+            // 侧视图用弧的中点做投影，保证和正面花纹严格对齐。
+            val centerAngle = chip.phaseRad + index * step + half
+            val span = projectSideSpot(w / 2f, centerAngle, half) ?: continue
+            val spotWidth = span.endInclusive - span.start
+            if (spotWidth <= 0.05f) continue
+            drawRect(
+                color = spot,
+                topLeft = Offset(centerX + span.start, top),
+                size = Size(spotWidth, h),
+            )
+        }
+    }
+    // 柱面：下半进入阴影，顶部受光。画在花纹之后，让投影后的花纹也接受同样的明暗。
     drawRoundRect(
         color = Color(0x4D000000),
         topLeft = Offset(left, top + h * 0.45f),
@@ -801,22 +828,6 @@ private fun DrawScope.drawSideChip(chip: Chip) {
         size = Size(w, h * 0.34f),
         cornerRadius = radius,
     )
-    // 侧面花纹：圆周上的色块投影到侧视面，中间宽两边窄。
-    val spot = lightenChip(base, 0.55f)
-    val step = (2f * PI.toFloat() / CHIP_SPOT_COUNT)
-    for (index in 0 until CHIP_SPOT_COUNT) {
-        val theta = chip.phaseRad + index * step
-        val facing = sin(theta)
-        if (facing <= 0.05f) continue
-        val centerX = left + w / 2f + (w / 2f) * cos(theta)
-        // 投影到侧面后收窄一点，避免浅色条纹太宽、看起来像糖果棒。
-        val spotWidth = (w / 2f) * CHIP_SPOT_ANGLE_RAD * facing * 0.55f
-        drawRect(
-            color = spot.copy(alpha = 0.22f + 0.30f * facing),
-            topLeft = Offset(centerX - spotWidth / 2f, top),
-            size = Size(spotWidth.coerceAtLeast(0.6f), h),
-        )
-    }
     // 深色滚边，区分每一片。
     drawRoundRect(
         color = Color(0xAA000000),
