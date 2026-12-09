@@ -54,11 +54,33 @@ import kotlin.random.Random
 private const val CHIP_SPOT_COUNT = 8
 private const val CHIP_SPOT_ANGLE_RAD = 0.30f
 
-/** 座位前筹码堆的缩放：底池和飞行中的正面筹码保持原尺寸。 */
-private const val SIDE_CHIP_SCALE = 0.72f
+/**
+ * 座位筹码的侧视尺寸（相对筹码直径）。
+ *
+ * 侧视图是矩形，同样直径下比圆形正面更显大，所以宽度取正面的 86%；
+ * 厚度在此基础上再按 [SIDE_CHIP_THICKNESS] 收薄，避免看着笨重。
+ */
+private const val SIDE_CHIP_WIDTH_SCALE = 0.72f
+private const val SIDE_CHIP_THICKNESS = 0.15f
+
+/**
+ * 侧视图柱面的横向明暗 stops。
+ *
+ * 侧面看到的是圆柱轮廓的一半：中间正对观察者（θ=0），两侧是切线（θ=±π/2）。
+ * 亮度按 cos(θ) 衰减，这里换算成「叠加多少黑色」：中间 0，两侧最深。
+ * 用 24 段折线逼近余弦，确保渐变平滑，不会在中间或边缘出现明显的条带。
+ */
+private const val CHIP_CYLINDER_STEPS = 24
+private val chipCylinderStops: Array<Pair<Float, Color>> =
+    Array(CHIP_CYLINDER_STEPS + 1) { index ->
+        val u = index.toFloat() / CHIP_CYLINDER_STEPS
+        val normalized = 2f * u - 1f
+        val profile = sqrt((1f - normalized * normalized).coerceAtLeast(0f))
+        u to Color.Black.copy(alpha = 0.62f * (1f - profile))
+    }
 
 /** 每摞最多几枚、最多几摞；超过就把小筹码兑成大面额。 */
-private const val ROWS_PER_COLUMN = 10
+private const val ROWS_PER_COLUMN = 12
 private const val MAX_COLUMNS = 4
 private const val MAX_PILE_CHIPS = ROWS_PER_COLUMN * MAX_COLUMNS
 
@@ -103,6 +125,8 @@ private class Chip(
     var shadowDir: Float = 1f,
     /** 筹码在第几摞（0 是最靠近头像的一摞，没有更后面的摞可投影）。 */
     var column: Int = 0,
+    /** 在这一摞里从下往上数第几枚（0 是最底下一枚，不会再压在别的筹码上）。 */
+    var row: Int = 0,
 )
 
 private class Flight(
@@ -572,7 +596,11 @@ internal class ChipTableState {
         // 超过 4 摞就把零散小筹码兑成大面额，保证筹码堆不会越摆越宽。
         if (pile.size > MAX_PILE_CHIPS) colorUp(pile, density)
         pile.sortWith(compareByDescending<Chip> { it.denom }.thenBy { it.id })
-        val stepY = with(density) { 3.3.dp.toPx() }
+        val chipWidth = with(density) { FACE_CHIP_SIZE.toPx() } * SIDE_CHIP_WIDTH_SCALE
+        val chipHeight = chipWidth * SIDE_CHIP_THICKNESS
+        // 叠放间距必须等于筹码的真实厚度：小于它的话每枚只露出一部分，
+        // 而每摞最上面那枚露出完整厚度，看起来就会「有的厚有的薄」。
+        val stepY = chipHeight
         // 摞与摞之间多压一点，屏幕边缘的座位也放得下。
         val columnWidth = with(density) { 8.dp.toPx() }
         val dir = (layout.seatDirections[seat] ?: 1).toFloat()
@@ -581,10 +609,11 @@ internal class ChipTableState {
             val row = index % ROWS_PER_COLUMN
             chip.shadowDir = dir
             chip.column = column
+            chip.row = row
             // 锚点是整摞的底边：最下面一枚筹码的底边正好落在锚点上。
-            val halfHeight = chip.sizePx * SIDE_CHIP_SCALE * 0.30f / 2f
+            val halfHeight = chipHeight / 2f
             chip.x = anchor.x + dir * column * columnWidth + jitterX(chip.id)
-            chip.y = anchor.y - row * stepY - halfHeight + jitterY(chip.id)
+            chip.y = anchor.y - row * stepY - halfHeight
         }
     }
 
@@ -748,13 +777,48 @@ private fun DrawScope.drawFaceChip(
 }
 
 private fun DrawScope.drawSideChip(chip: Chip) {
-    // 座位前的筹码堆整体缩小：底池和飞行中的正面筹码保持原尺寸。
-    val w = chip.sizePx * SIDE_CHIP_SCALE
-    val h = w * 0.30f
+    // 侧视图宽度略小于圆形正面，厚度再按比例收薄。
+    val w = chip.sizePx * SIDE_CHIP_WIDTH_SCALE
+    val h = w * SIDE_CHIP_THICKNESS
     val left = chip.x - w / 2f
     val top = chip.y - h / 2f
     val base = chipColor(chip.denom)
-    val radius = CornerRadius(h / 2f)
+
+    // 筹码堆是放在桌面上的：不向下投到桌面，只让前面的摞把影子投到后面的摞上。
+    // 最靠近头像的一摞后面没有筹码，不画阴影（否则会在桌面上留一条暗边）。
+    if (chip.column > 0) {
+        // 从前一摞的背光边向后渐隐，看起来是整摞压在后面那摞上。
+        val spread = 4.5.dp.toPx()
+        val shadow = Color.Black.copy(alpha = 0.48f)
+        if (chip.shadowDir > 0f) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, shadow),
+                    startX = left - spread,
+                    endX = left,
+                ),
+                topLeft = Offset(left - spread, top),
+                size = Size(spread, h),
+            )
+        } else {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(shadow, Color.Transparent),
+                    startX = left + w,
+                    endX = left + w + spread,
+                ),
+                topLeft = Offset(left + w, top),
+                size = Size(spread, h),
+            )
+        }
+    }
+
+    // 侧面是圆柱的轮廓：左右基本垂直，只留一丁点圆角做倒角，
+    // 太方会像贴图，太圆又会变成胶囊。
+    val radius = CornerRadius(h * 0.20f)
+    val shape = Path().apply {
+        addRoundRect(RoundRect(left, top, left + w, top + h, radius.x, radius.y))
+    }
 
     // 筹码堆是放在桌面上的：不向下投到桌面，只让前面的摞把影子投到后面的摞上。
     // 最靠近头像的一摞后面没有筹码，不画阴影（否则会在桌面上留一条暗边）。
@@ -797,10 +861,7 @@ private fun DrawScope.drawSideChip(chip: Chip) {
     val step = (2f * PI.toFloat() / CHIP_SPOT_COUNT)
     val half = CHIP_SPOT_ANGLE_RAD / 2f
     val centerX = left + w / 2f
-    val outline = Path().apply {
-        addRoundRect(RoundRect(left, top, left + w, top + h, radius.x, radius.y))
-    }
-    clipPath(outline) {
+    clipPath(shape) {
         for (index in 0 until CHIP_SPOT_COUNT) {
             // 正面 drawArc 从 phase + index * step 开始，扫过 CHIP_SPOT_ANGLE_RAD；
             // 侧视图用弧的中点做投影，保证和正面花纹严格对齐。
@@ -815,17 +876,12 @@ private fun DrawScope.drawSideChip(chip: Chip) {
             )
         }
     }
-    // 柱面横向明暗：正对观察者的中央受光，两侧边缘背光压暗，让侧面呈圆柱感。
-    // 画在花纹之后，花纹同样接受明暗；先于上下明暗叠加，两者共同构成光照。
+    // 柱面横向明暗：正对观察者的中央保持底色，靠近轮廓逐渐压暗。
+    // 亮度按 cos(θ) 分布，用多档 stop 平滑逼近余弦曲线；
+    // 只做压暗、不加中央白光，避免在筹码中间出现一条高光带。
     drawRoundRect(
         brush = Brush.horizontalGradient(
-            *arrayOf(
-                0.00f to Color(0x42000000),
-                0.20f to Color(0x00000000),
-                0.50f to Color(0x22FFFFFF),
-                0.80f to Color(0x00000000),
-                1.00f to Color(0x42000000),
-            ),
+            *chipCylinderStops,
             startX = left,
             endX = left + w,
         ),
@@ -833,26 +889,44 @@ private fun DrawScope.drawSideChip(chip: Chip) {
         size = Size(w, h),
         cornerRadius = radius,
     )
-    // 柱面：下半进入阴影，顶部受光。画在花纹之后，让投影后的花纹也接受同样的明暗。
+    // 上方筹码压在下方筹码上：只在接缝处投一圈很窄的接触阴影。
+    // 不做上亮下暗的整面渐变，那样看起来像假高光。
+    if (chip.row > 0) {
+        val seam = (h * 0.30f).coerceAtLeast(0.8f)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Black.copy(alpha = 0.30f), Color.Transparent),
+                startY = top + h,
+                endY = top + h + seam,
+            ),
+            topLeft = Offset(left, top + h),
+            size = Size(w, seam),
+        )
+    }
+    // 倒角高光：沿上边缘和圆角位置勾一条很细的亮边，
+    // 只在圆角处转折，不是整面的上亮下暗。
     drawRoundRect(
-        color = Color(0x4D000000),
-        topLeft = Offset(left, top + h * 0.45f),
-        size = Size(w, h * 0.55f),
-        cornerRadius = radius,
-    )
-    drawRoundRect(
-        color = Color(0x30FFFFFF),
-        topLeft = Offset(left, top),
-        size = Size(w, h * 0.34f),
-        cornerRadius = radius,
-    )
-    // 深色滚边，区分每一片。
-    drawRoundRect(
-        color = Color(0xAA000000),
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x3DFFFFFF), Color(0x00FFFFFF)),
+            startY = top,
+            endY = top + h * 0.55f,
+        ),
         topLeft = Offset(left, top),
         size = Size(w, h),
         cornerRadius = radius,
-        style = Stroke(width = (h * 0.14f).coerceAtLeast(0.4.dp.toPx())),
+        style = Stroke(width = 0.7.dp.toPx()),
+    )
+    // 下缘背光：和上缘高光对称，贴着底部圆角勾一条暗边。
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x00000000), Color(0x59000000)),
+            startY = top + h * 0.55f,
+            endY = top + h,
+        ),
+        topLeft = Offset(left, top),
+        size = Size(w, h),
+        cornerRadius = radius,
+        style = Stroke(width = 0.8.dp.toPx()),
     )
 }
 
@@ -895,9 +969,8 @@ private fun arcHeight(length: Float, density: Density): Float {
 
 private fun arcSign(id: Long): Float = if (id and 1L == 0L) 1f else -1f
 
+// 一摞筹码不是机器码出来的：每枚左右错开一点点，让上下接缝的接触阴影有自然变化。
 private fun jitterX(id: Long): Float = (((id * 37) % 5) - 2).toFloat() * 0.9f
-
-private fun jitterY(id: Long): Float = (((id * 53) % 3) - 1).toFloat() * 0.6f
 
 /** 玩家在当前下注之前的整摞筹码：结算后筹码已含奖金，要减掉才能还原下注前的样子。 */
 private fun stackBeforeBets(player: PlayerUi): Int {
