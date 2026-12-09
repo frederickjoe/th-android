@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -70,13 +71,21 @@ private const val SIDE_CHIP_THICKNESS = 0.17f
  * 亮度按 cos(θ) 衰减，这里换算成「叠加多少黑色」：中间 0，两侧最深。
  * 用 24 段折线逼近余弦，确保渐变平滑，不会在中间或边缘出现明显的条带。
  */
-private const val CHIP_CYLINDER_STEPS = 24
+private const val CHIP_CYLINDER_STEPS = 32
+
+/**
+ * 压暗曲线：中间保持底色，越靠近左右切线越暗；指数 1.15 让暗部更集中在两侧，
+ * 把「中间亮、两侧暗」的对比拉开，但中间仍是一条干净的亮带而不是勾边。
+ */
+private const val CHIP_CYLINDER_DARK_MAX = 0.80f
+private const val CHIP_CYLINDER_DARK_POWER = 1.15f
 private val chipCylinderStops: Array<Pair<Float, Color>> =
     Array(CHIP_CYLINDER_STEPS + 1) { index ->
         val u = index.toFloat() / CHIP_CYLINDER_STEPS
         val normalized = 2f * u - 1f
         val profile = sqrt((1f - normalized * normalized).coerceAtLeast(0f))
-        u to Color.Black.copy(alpha = 0.62f * (1f - profile))
+        val dark = (1f - profile).pow(CHIP_CYLINDER_DARK_POWER)
+        u to Color.Black.copy(alpha = CHIP_CYLINDER_DARK_MAX * dark)
     }
 
 /** 每摞最多几枚、最多几摞；超过就把小筹码兑成大面额。 */
