@@ -61,7 +61,7 @@ private const val CHIP_SPOT_ANGLE_RAD = 0.30f
  * 厚度在此基础上再按 [SIDE_CHIP_THICKNESS] 收薄，避免看着笨重。
  */
 private const val SIDE_CHIP_WIDTH_SCALE = 0.72f
-private const val SIDE_CHIP_THICKNESS = 0.15f
+private const val SIDE_CHIP_THICKNESS = 0.17f
 
 /**
  * 侧视图柱面的横向明暗 stops。
@@ -703,19 +703,44 @@ private fun DrawScope.drawFaceChip(
     val r = d / 2f
     val center = Offset(chip.x, chip.y)
     val base = chipColor(chip.denom)
-    val band = d * 0.17f
+    val band = d * 0.12f
     val spot = lightenChip(base, 0.55f)
 
-    // 牌桌灯光在正上方：底池筹码的阴影基本居中，只留一圈很淡的接触阴影。
-    val shadowCenter = Offset(center.x, center.y + 0.4.dp.toPx())
+    // 阴影分两层，都是径向渐变：贴着筹码边缘最深，向外柔和衰减，
+    // 而不是两圈等深的死板圆环。
+    val shadowCenter = Offset(center.x, center.y + 0.5.dp.toPx())
+
+    // 环境阴影：只留很窄的一圈柔光，范围到 1.28r。
+    val ambientRadius = r * 1.28f
     drawCircle(
-        color = Color.Black.copy(alpha = 0.08f),
-        radius = r * 1.20f,
+        brush = Brush.radialGradient(
+            *arrayOf(
+                0.00f to Color.Transparent,
+                0.70f to Color.Transparent,
+                0.781f to Color(0x14000000),
+                1.00f to Color.Transparent,
+            ),
+            center = shadowCenter,
+            radius = ambientRadius,
+        ),
+        radius = ambientRadius,
         center = shadowCenter,
     )
+    // 接触阴影：紧贴筹码轮廓一窄圈，0.862 = r / 1.16r。
+    val contactRadius = r * 1.16f
     drawCircle(
-        color = Color.Black.copy(alpha = 0.16f),
-        radius = r * 1.05f,
+        brush = Brush.radialGradient(
+            *arrayOf(
+                0.00f to Color.Transparent,
+                0.78f to Color.Transparent,
+                0.862f to Color(0x33000000),
+                0.94f to Color(0x12000000),
+                1.00f to Color.Transparent,
+            ),
+            center = shadowCenter,
+            radius = contactRadius,
+        ),
+        radius = contactRadius,
         center = shadowCenter,
     )
 
@@ -735,19 +760,45 @@ private fun DrawScope.drawFaceChip(
             style = Stroke(width = band),
         )
     }
-    // 白芯放面额，外圈一道很淡的高光。
-    drawCircle(color = Color.White, radius = r * 0.62f, center = center)
+    // 内芯：暖白而不是纯白，靠近上缘略亮；下方压一圈接触阴影，看起来像嵌进去的。
+    val coreRadius = r * 0.68f
     drawCircle(
-        color = Color(0x22000000),
-        radius = r * 0.62f,
-        center = center,
-        style = Stroke(width = 0.6.dp.toPx()),
+        color = Color(0x18000000),
+        radius = coreRadius + 1.dp.toPx(),
+        center = Offset(center.x, center.y + 0.7.dp.toPx()),
     )
     drawCircle(
-        color = Color(0x55FFFFFF),
-        radius = r - 0.5.dp.toPx(),
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0xFFFFFCF4), Color(0xFFEDE3CF)),
+            center = Offset(center.x, center.y - coreRadius * 0.25f),
+            radius = coreRadius * 1.25f,
+        ),
+        radius = coreRadius,
         center = center,
-        style = Stroke(width = 1.dp.toPx()),
+    )
+    drawCircle(
+        color = Color(0x30000000),
+        radius = coreRadius,
+        center = center,
+        style = Stroke(width = 0.8.dp.toPx()),
+    )
+    // 外圈高光：直接压在圆形轮廓线上，宽度比侧视图更细（0.5dp），
+    // 只保留最外沿的一条亮边。
+    drawCircle(
+        color = Color(0x40FFFFFF),
+        radius = r,
+        center = center,
+        style = Stroke(width = 0.5.dp.toPx()),
+    )
+    // 顶视光照：上缘略亮、下缘略暗，让圆面有轻微厚度感，而不是一张平面贴图。
+    drawCircle(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0x14FFFFFF), Color(0x00FFFFFF), Color(0x16000000)),
+            startY = center.y - r,
+            endY = center.y + r,
+        ),
+        radius = r,
+        center = center,
     )
 
     val key = chip.denom * 100_000L + d.toLong()
