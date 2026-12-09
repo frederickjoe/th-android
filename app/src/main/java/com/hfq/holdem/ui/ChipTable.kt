@@ -815,6 +815,24 @@ private fun DrawScope.drawSideChip(chip: Chip) {
             )
         }
     }
+    // 柱面横向明暗：正对观察者的中央受光，两侧边缘背光压暗，让侧面呈圆柱感。
+    // 画在花纹之后，花纹同样接受明暗；先于上下明暗叠加，两者共同构成光照。
+    drawRoundRect(
+        brush = Brush.horizontalGradient(
+            *arrayOf(
+                0.00f to Color(0x42000000),
+                0.20f to Color(0x00000000),
+                0.50f to Color(0x22FFFFFF),
+                0.80f to Color(0x00000000),
+                1.00f to Color(0x42000000),
+            ),
+            startX = left,
+            endX = left + w,
+        ),
+        topLeft = Offset(left, top),
+        size = Size(w, h),
+        cornerRadius = radius,
+    )
     // 柱面：下半进入阴影，顶部受光。画在花纹之后，让投影后的花纹也接受同样的明暗。
     drawRoundRect(
         color = Color(0x4D000000),
