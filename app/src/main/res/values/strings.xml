@@ -138,6 +138,7 @@
     <string name="table_trash_talk_count">%1$d</string>
     <string name="table_typing">Typing…</string>
     <string name="table_out">Out</string>
+    <string name="table_busted_stamp">OUT</string>
     <string name="table_thinking">Thinking…</string>
     <string name="table_all_in">All in</string>
     <string name="table_spectating_thinking">Spectating · %1$s is thinking…</string>

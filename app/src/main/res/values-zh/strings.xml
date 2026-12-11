@@ -132,6 +132,7 @@
     <string name="table_trash_talk_count">%1$d 条</string>
     <string name="table_typing">正在吐槽…</string>
     <string name="table_out">已出局</string>
+    <string name="table_busted_stamp">出局</string>
     <string name="table_thinking">思考中…</string>
     <string name="table_all_in">全下</string>
     <string name="table_spectating_thinking">观战中 · %1$s 思考中…</string>

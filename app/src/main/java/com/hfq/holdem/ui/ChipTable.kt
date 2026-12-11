@@ -99,6 +99,10 @@ internal data class ChipLayout(
     /** 每个座位新摞的叠放方向（朝手牌一侧）：+1 向右，-1 向左。 */
     val seatDirections: Map<Int, Int>,
     val potZone: Rect,
+    /** 每个座位手牌区域的中心（像素，相对牌桌层左上角），弃牌动画从这里起飞。 */
+    val cardCenters: Map<Int, Offset> = emptyMap(),
+    /** 每个座位手牌的宽度（像素）。 */
+    val cardWidths: Map<Int, Float> = emptyMap(),
 )
 
 /** 筹码面额配色：5 深灰、10 黑、20 蓝、50 绿、100 红、500 黄、1000 紫。 */

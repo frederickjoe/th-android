@@ -135,6 +135,7 @@ object FallbackTexts : Texts {
             R.string.table_trash_talk_count -> "%1\$d 条"
             R.string.table_typing -> "正在吐槽…"
             R.string.table_out -> "已出局"
+            R.string.table_busted_stamp -> "出局"
             R.string.table_thinking -> "思考中…"
             R.string.table_all_in -> "全下"
             R.string.table_spectating_thinking -> "观战中 · %1\$s 思考中…"

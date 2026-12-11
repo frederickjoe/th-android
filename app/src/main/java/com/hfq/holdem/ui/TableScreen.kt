@@ -2,6 +2,7 @@ package com.hfq.holdem.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.animateFloat
@@ -56,9 +57,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +98,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -106,6 +111,7 @@ import com.hfq.holdem.i18n.tr
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -971,6 +977,8 @@ private fun TableArea(
             val edgeGap = with(density) { 5.dp.toPx() }
             val anchors = mutableMapOf<Int, Offset>()
             val directions = mutableMapOf<Int, Int>()
+            val cardCenters = mutableMapOf<Int, Offset>()
+            val cardWidths = mutableMapOf<Int, Float>()
             ui.players.forEach { player ->
                 val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
                 val inPx = with(density) {
@@ -1006,6 +1014,15 @@ private fun TableArea(
                 // 靠近屏幕左右边缘的座位，筹码堆叠在头顶（底边贴头像上沿），
                 // 新摞从头像朝手牌方向排；其余座位仍放在手牌对面、与头像底边对齐。
                 val cardsDir = if (avatarOnRight) -1 else 1
+                // 手牌区域中心：弃牌动画从这里起飞（行内手牌和头像并排、垂直居中对齐）。
+                val cardsTotalWidth = cw * 2 + cardGap
+                val cardsCx = if (avatarOnRight) {
+                    avatarCx - av / 2f - gap - cardsTotalWidth / 2f
+                } else {
+                    avatarCx + av / 2f + gap + cardsTotalWidth / 2f
+                }
+                cardCenters[player.seat] = Offset(cardsCx, avatarCy)
+                cardWidths[player.seat] = cw
                 // 0.75：7 人桌的两个下侧座位（|cos|≈0.78）也按「头顶」放，
                 // 否则四摞筹码朝屏幕外侧叠会放不下；8 人桌（0.707）保持原样。
                 if (abs(cos(angle)) > 0.75) {
@@ -1036,8 +1053,16 @@ private fun TableArea(
                     right = cxPx + halfWidth,
                     bottom = cyPx - with(density) { 16.dp.toPx() },
                 ),
+                cardCenters = cardCenters,
+                cardWidths = cardWidths,
             )
         }
+        FoldFlightLayer(
+            ui = ui,
+            cardCenters = chipLayout.cardCenters,
+            cardWidths = chipLayout.cardWidths,
+            center = Offset(cxPx, cyPx),
+        )
         ChipTableLayer(
             ui = ui,
             layout = chipLayout,
@@ -1746,6 +1771,120 @@ private fun SpeechTray(
     }
 }
 
+/**
+ * 弃牌动画层：弃牌玩家的手牌从座位上飘向桌心并淡出。
+ *
+ * 座位本身在 [SeatView] 里一旦 `folded` 就不再绘制手牌，由这一层接管飞行；
+ * 恢复存档时已经处于弃牌状态的座位不补播动画（首次观察只记录基线）。
+ */
+@Composable
+private fun FoldFlightLayer(
+    ui: GameUi,
+    cardCenters: Map<Int, Offset>,
+    cardWidths: Map<Int, Float>,
+    center: Offset,
+    modifier: Modifier = Modifier,
+) {
+    data class FlightKey(val hand: Int, val seat: Int)
+    data class Flight(
+        val cards: List<Int>,
+        val faceUp: Boolean,
+        val widthPx: Float,
+        val from: Offset,
+    )
+
+    val flights = remember { mutableStateMapOf<FlightKey, Flight>() }
+    val latestUi by rememberUpdatedState(ui)
+    val latestCenters by rememberUpdatedState(cardCenters)
+    val latestWidths by rememberUpdatedState(cardWidths)
+
+    LaunchedEffect(ui.handNumber) {
+        var previous: Set<Int>? = null
+        snapshotFlow { latestUi.players.map { it.seat to it.folded } }.collect { states ->
+            if (states.isEmpty()) return@collect
+            val folded = states.filter { it.second }.map { it.first }.toSet()
+            val before = previous
+            previous = folded
+            // 首次观察（例如进程被杀后恢复存档）只记录基线，不重播旧动画。
+            if (before == null) return@collect
+            (folded - before).forEach { seat ->
+                val player = latestUi.players.firstOrNull { it.seat == seat } ?: return@forEach
+                val from = latestCenters[seat] ?: return@forEach
+                if (player.hole.size < 2) return@forEach
+                flights[FlightKey(latestUi.handNumber, seat)] = Flight(
+                    cards = player.hole.take(2),
+                    faceUp = player.faceUp,
+                    widthPx = latestWidths[seat] ?: 44f,
+                    from = from,
+                )
+            }
+        }
+    }
+
+    Box(modifier.fillMaxSize()) {
+        flights.forEach { (flightKey, flight) ->
+            key(flightKey) {
+                FlyingFoldCards(
+                    cards = flight.cards,
+                    faceUp = flight.faceUp,
+                    widthPx = flight.widthPx,
+                    from = flight.from,
+                    center = center,
+                    onFinished = { flights.remove(flightKey) },
+                )
+            }
+        }
+    }
+}
+
+/** 一组飞向桌心的手牌：位移、轻微上抛弧线、缩小和尾部淡出同时进行。 */
+@Composable
+private fun FlyingFoldCards(
+    cards: List<Int>,
+    faceUp: Boolean,
+    widthPx: Float,
+    from: Offset,
+    center: Offset,
+    onFinished: () -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(640, easing = FastOutSlowInEasing))
+        onFinished()
+    }
+    val density = LocalDensity.current
+    val width = with(density) { widthPx.toDp() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val totalWidth = widthPx * cards.size + gapPx * (cards.size - 1).coerceAtLeast(0)
+    val totalHeight = widthPx * 1.4f
+    val startX = from.x - totalWidth / 2f
+    val startY = from.y - totalHeight / 2f
+    val dx = center.x - from.x
+    val dy = center.y - from.y
+    val arcPx = with(density) { 12.dp.toPx() }
+
+    Row(
+        modifier = Modifier
+            .offset { IntOffset(startX.roundToInt(), startY.roundToInt()) }
+            .graphicsLayer {
+                val p = progress.value
+                translationX = dx * p
+                translationY = dy * p - sin(p * PI.toFloat()) * arcPx
+                // 前 30% 保持清晰，之后渐隐，飞到桌心时完全消失。
+                val fadeStart = 0.3f
+                alpha = 1f - ((p - fadeStart) / (1f - fadeStart)).coerceIn(0f, 1f)
+                val scale = 1f - 0.10f * p
+                scaleX = scale
+                scaleY = scale
+            },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        cards.forEach { card ->
+            PlayingCard(card = card, faceUp = faceUp, width = width)
+        }
+    }
+}
+
 /** 发牌 / 翻牌时的入场动画：轻微放大 + 上移淡入，按顺序错开。 */
 @Composable
 private fun DealtCard(
@@ -1755,7 +1894,6 @@ private fun DealtCard(
     handNumber: Int,
     index: Int,
     highlighted: Boolean = false,
-    dimmed: Boolean = false,
 ) {
     var entered by remember(handNumber, card, index, faceUp) { mutableStateOf(false) }
     LaunchedEffect(handNumber, card, index, faceUp) { entered = true }
@@ -1776,7 +1914,6 @@ private fun DealtCard(
             faceUp = faceUp,
             width = width,
             highlighted = highlighted,
-            dimmed = dimmed,
         )
     }
 }
@@ -1815,6 +1952,13 @@ private fun SeatView(
     val cardWidth = if (big) 26.dp else 22.dp
     val cardsWidth = cardWidth * 2 + 2.dp
     val cardHeight = cardWidth * 1.4f
+    // 头像和手牌在座位里的位置：名字、筹码、状态要和头像外侧边缘对齐。
+    val rowGap = if (big) 4.dp else 3.dp
+    val rowWidth = avatarSize + rowGap + cardsWidth
+    val rowLeft = (seatW - rowWidth) / 2
+    val avatarLeft = if (avatarOnRight) rowLeft + cardsWidth + rowGap else rowLeft
+    val avatarRight = avatarLeft + avatarSize
+    val avatarTop = 2.dp + (maxOf(avatarSize, cardHeight) - avatarSize) / 2
     val avatarColors = listOf(
         Color(0xFF2A4A3C),
         Color(0xFF3B3048),
@@ -1901,7 +2045,7 @@ private fun SeatView(
                     }
                 }
                 val cardsContent: @Composable () -> Unit = {
-                    if (player.inHand && player.hole.isNotEmpty()) {
+                    if (player.inHand && player.hole.isNotEmpty() && !player.folded) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             player.hole.take(2).forEachIndexed { index, card ->
                                 DealtCard(
@@ -1911,12 +2055,11 @@ private fun SeatView(
                                     handNumber = handNumber,
                                     index = index,
                                     highlighted = isWinner && card in highlightCards,
-                                    dimmed = player.folded,
                                 )
                             }
                         }
                     } else {
-                        // 出局或未参与本手时也占住手牌的位置，避免头像被挤到座位正中。
+                        // 出局、弃牌或未参与本手时也占住手牌的位置，避免头像被挤到座位正中。
                         Spacer(Modifier.width(cardsWidth).height(cardHeight))
                     }
                 }
@@ -1929,52 +2072,86 @@ private fun SeatView(
                     cardsContent()
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (player.isDealer) {
-                    Box(
-                        Modifier
-                            .size(13.dp)
-                            .clip(CircleShape)
-                            .background(HoldemColors.Gold)
-                            .border(1.dp, HoldemColors.GoldDeep, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "D",
-                            color = Color(0xFF231704),
-                            fontSize = 8.sp,
-                            lineHeight = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+            // 名字/筹码/状态贴着头像的外侧边对齐：头像在左就左对齐，头像在右就右对齐。
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (avatarOnRight) 0.dp else avatarLeft,
+                        end = if (avatarOnRight) seatW - avatarRight else 0.dp,
+                    ),
+                horizontalAlignment = if (avatarOnRight) Alignment.End else Alignment.Start,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (player.isDealer) {
+                        Box(
+                            Modifier
+                                .size(13.dp)
+                                .clip(CircleShape)
+                                .background(HoldemColors.Gold)
+                                .border(1.dp, HoldemColors.GoldDeep, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "D",
+                                color = Color(0xFF231704),
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.width(3.dp))
                     }
-                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = player.name,
+                        color = if (player.isHuman) HoldemColors.Gold else HoldemColors.TextPrimary,
+                        fontSize = if (big) 11.sp else 10.sp,
+                        lineHeight = if (big) 12.sp else 11.sp,
+                        fontWeight = if (player.isHuman) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Text(
-                    text = player.name,
-                    color = if (player.isHuman) HoldemColors.Gold else HoldemColors.TextPrimary,
-                    fontSize = if (big) 11.sp else 10.sp,
-                    lineHeight = if (big) 12.sp else 11.sp,
-                    fontWeight = if (player.isHuman) FontWeight.Bold else FontWeight.Normal,
+                    text = CardUtil.formatChips(player.chips),
+                    color = HoldemColors.Gold.copy(alpha = 0.95f),
+                    fontSize = if (big) 12.sp else 11.sp,
+                    lineHeight = if (big) 13.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = status,
+                    color = statusColor,
+                    fontSize = if (big) 9.sp else 8.5.sp,
+                    lineHeight = if (big) 10.sp else 9.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = CardUtil.formatChips(player.chips),
-                color = HoldemColors.Gold.copy(alpha = 0.95f),
-                fontSize = if (big) 12.sp else 11.sp,
-                lineHeight = if (big) 13.sp else 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            Text(
-                text = status,
-                color = statusColor,
-                fontSize = if (big) 9.sp else 8.5.sp,
-                lineHeight = if (big) 10.sp else 9.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        }
+        // 出局玩家在头像上盖一枚「出局」章：画在整列透明度之外，保证清晰醒目。
+        if (player.out) {
+            Box(
+                modifier = Modifier
+                    .offset(x = avatarLeft, y = avatarTop)
+                    .size(avatarSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.table_busted_stamp),
+                    color = Color(0xFFD97A6C),
+                    fontSize = if (big) 10.sp else 8.5.sp,
+                    lineHeight = if (big) 11.sp else 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .rotate(-15f)
+                        .background(Color(0x99000000), RoundedCornerShape(3.dp))
+                        .border(1.5.dp, Color(0xBFC25A4C), RoundedCornerShape(3.dp))
+                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                )
+            }
         }
         // 胜率小标签：悬浮在自己座位的头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
         if (player.isHuman && winRate != null) {
