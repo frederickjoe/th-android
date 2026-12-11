@@ -2,6 +2,7 @@ package com.hfq.holdem.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.keyframes
@@ -54,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1923,62 +1925,112 @@ private fun DealtCard(
 
 /**
  * 出局印章：只有朱红描边和字、中间完全透明，再用 DstOut 擦掉几处形成「印泥缺墨」的斑驳感。
- * 内容先画进独立的离屏层，擦除只影响印章本身，不会透掉下面的头像。
+ * 玩家刚出局时从大号、上方快速压下，落章后轻微回弹并扩散一圈冲击波，像真的盖章。
  */
 @Composable
-private fun BustedStamp(big: Boolean) {
+private fun BustedStamp(
+    big: Boolean,
+    size: Dp,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val ink = Color(0xFFC0473C)
-    Box(
-        modifier = Modifier
-            .rotate(-15f)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val unit = size.minDimension
-                fun speck(px: Float, py: Float, r: Float, alpha: Float) {
-                    drawCircle(
+    val scale = remember { Animatable(if (animate) 2.2f else 1f) }
+    val alpha = remember { Animatable(if (animate) 0f else 1f) }
+    val spin = remember { Animatable(if (animate) -30f else -15f) }
+    val shock = remember { Animatable(if (animate) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (!animate) return@LaunchedEffect
+        launch { alpha.animateTo(1f, tween(110)) }
+        launch { spin.animateTo(-15f, tween(320, easing = FastOutSlowInEasing)) }
+        launch {
+            delay(230)
+            shock.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        }
+        // 先加速压下，轻微压扁回弹一下，再落定，模拟盖章的“啪”一下。
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = keyframes {
+                durationMillis = 360
+                2.2f at 0
+                0.90f at 220 using FastOutLinearInEasing
+                1.05f at 290
+                1f at 360
+            },
+        )
+    }
+
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        // 落章瞬间从头像边缘荡开的一圈淡红冲击波。
+        Canvas(Modifier.fillMaxSize()) {
+            val p = shock.value
+            if (p > 0f && p < 1f) {
+                drawCircle(
+                    color = ink.copy(alpha = 0.40f * (1f - p)),
+                    radius = this.size.minDimension * (0.34f + 0.42f * p),
+                    style = Stroke(width = 2.dp.toPx() * (1f - 0.5f * p)),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    rotationZ = spin.value
+                    this.alpha = alpha.value
+                    // 放大状态时略微上移，缩回原大小时正好压在头像上。
+                    translationY = (scale.value - 1f) * -6.dp.toPx()
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    val unit = this.size.minDimension
+                    fun speck(px: Float, py: Float, r: Float, alpha: Float) {
+                        drawCircle(
+                            color = Color.Black,
+                            radius = unit * r,
+                            center = Offset(this.size.width * px, this.size.height * py),
+                            alpha = alpha,
+                            blendMode = BlendMode.DstOut,
+                        )
+                    }
+                    // 缺口主要落在描边上，笔画里只点两个很小的，保证还能读清。
+                    speck(0.05f, 0.16f, 0.050f, 0.95f)
+                    speck(0.50f, 0.03f, 0.035f, 0.90f)
+                    speck(0.95f, 0.32f, 0.045f, 0.90f)
+                    speck(0.72f, 0.97f, 0.040f, 0.90f)
+                    speck(0.03f, 0.72f, 0.032f, 0.90f)
+                    speck(0.36f, 0.55f, 0.020f, 0.65f)
+                    speck(0.64f, 0.42f, 0.018f, 0.60f)
+                    drawLine(
                         color = Color.Black,
-                        radius = unit * r,
-                        center = Offset(size.width * px, size.height * py),
-                        alpha = alpha,
+                        start = Offset(this.size.width * 0.76f, this.size.height * 0.04f),
+                        end = Offset(this.size.width * 0.97f, this.size.height * 0.26f),
+                        strokeWidth = unit * 0.020f,
+                        alpha = 0.55f,
                         blendMode = BlendMode.DstOut,
                     )
                 }
-                // 缺口主要落在描边上，笔画里只点两个很小的，保证还能读清。
-                speck(0.05f, 0.16f, 0.050f, 0.95f)
-                speck(0.50f, 0.03f, 0.035f, 0.90f)
-                speck(0.95f, 0.32f, 0.045f, 0.90f)
-                speck(0.72f, 0.97f, 0.040f, 0.90f)
-                speck(0.03f, 0.72f, 0.032f, 0.90f)
-                speck(0.36f, 0.55f, 0.020f, 0.65f)
-                speck(0.64f, 0.42f, 0.018f, 0.60f)
-                drawLine(
-                    color = Color.Black,
-                    start = Offset(size.width * 0.76f, size.height * 0.04f),
-                    end = Offset(size.width * 0.97f, size.height * 0.26f),
-                    strokeWidth = unit * 0.020f,
-                    alpha = 0.55f,
-                    blendMode = BlendMode.DstOut,
-                )
-            }
-            .border(1.5.dp, ink, RoundedCornerShape(3.dp))
-            .padding(horizontal = 4.dp, vertical = 1.5.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.table_busted_stamp),
-            color = ink,
-            fontSize = if (big) 11.sp else 9.5.sp,
-            lineHeight = if (big) 12.sp else 10.5.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = Color(0xA6000000),
-                    offset = Offset(0.8f, 0.8f),
-                    blurRadius = 0f,
+                .border(1.5.dp, ink, RoundedCornerShape(3.dp))
+                .padding(horizontal = 4.dp, vertical = 1.5.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.table_busted_stamp),
+                color = ink,
+                fontSize = if (big) 11.sp else 9.5.sp,
+                lineHeight = if (big) 12.sp else 10.5.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                style = TextStyle(
+                    shadow = Shadow(
+                        color = Color(0xA6000000),
+                        offset = Offset(0.8f, 0.8f),
+                        blurRadius = 0f,
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 }
 
@@ -2011,6 +2063,9 @@ private fun SeatView(
     )
     val isWinner = player.winAmount > 0
     val big = player.isHuman
+    val wasOut = remember { mutableStateOf(player.out) }
+    val justBecameOut = player.out && !wasOut.value
+    SideEffect { wasOut.value = player.out }
     val seatW = if (big) 100.dp else 88.dp
     val avatarSize = if (big) 32.dp else 27.dp
     val cardWidth = if (big) 26.dp else 22.dp
@@ -2211,14 +2266,12 @@ private fun SeatView(
         }
         // 出局玩家在头像上盖一枚「出局」章：画在整列透明度之外，保证清晰醒目。
         if (player.out) {
-            Box(
-                modifier = Modifier
-                    .offset(x = avatarLeft, y = avatarTop)
-                    .size(avatarSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                BustedStamp(big = big)
-            }
+            BustedStamp(
+                big = big,
+                size = avatarSize,
+                animate = justBecameOut,
+                modifier = Modifier.offset(x = avatarLeft, y = avatarTop),
+            )
         }
         // 胜率小标签：悬浮在自己座位的头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
         if (player.isHuman && winRate != null) {
