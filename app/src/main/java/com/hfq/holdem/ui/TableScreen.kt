@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -75,6 +76,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -1918,6 +1921,67 @@ private fun DealtCard(
     }
 }
 
+/**
+ * 出局印章：只有朱红描边和字、中间完全透明，再用 DstOut 擦掉几处形成「印泥缺墨」的斑驳感。
+ * 内容先画进独立的离屏层，擦除只影响印章本身，不会透掉下面的头像。
+ */
+@Composable
+private fun BustedStamp(big: Boolean) {
+    val ink = Color(0xFFC0473C)
+    Box(
+        modifier = Modifier
+            .rotate(-15f)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val unit = size.minDimension
+                fun speck(px: Float, py: Float, r: Float, alpha: Float) {
+                    drawCircle(
+                        color = Color.Black,
+                        radius = unit * r,
+                        center = Offset(size.width * px, size.height * py),
+                        alpha = alpha,
+                        blendMode = BlendMode.DstOut,
+                    )
+                }
+                // 缺口主要落在描边上，笔画里只点两个很小的，保证还能读清。
+                speck(0.05f, 0.16f, 0.050f, 0.95f)
+                speck(0.50f, 0.03f, 0.035f, 0.90f)
+                speck(0.95f, 0.32f, 0.045f, 0.90f)
+                speck(0.72f, 0.97f, 0.040f, 0.90f)
+                speck(0.03f, 0.72f, 0.032f, 0.90f)
+                speck(0.36f, 0.55f, 0.020f, 0.65f)
+                speck(0.64f, 0.42f, 0.018f, 0.60f)
+                drawLine(
+                    color = Color.Black,
+                    start = Offset(size.width * 0.76f, size.height * 0.04f),
+                    end = Offset(size.width * 0.97f, size.height * 0.26f),
+                    strokeWidth = unit * 0.020f,
+                    alpha = 0.55f,
+                    blendMode = BlendMode.DstOut,
+                )
+            }
+            .border(1.5.dp, ink, RoundedCornerShape(3.dp))
+            .padding(horizontal = 4.dp, vertical = 1.5.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.table_busted_stamp),
+            color = ink,
+            fontSize = if (big) 11.sp else 9.5.sp,
+            lineHeight = if (big) 12.sp else 10.5.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = Color(0xA6000000),
+                    offset = Offset(0.8f, 0.8f),
+                    blurRadius = 0f,
+                ),
+            ),
+        )
+    }
+}
+
 @Composable
 private fun SeatView(
     player: PlayerUi,
@@ -2153,19 +2217,7 @@ private fun SeatView(
                     .size(avatarSize),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stringResource(R.string.table_busted_stamp),
-                    color = Color(0xFFD97A6C),
-                    fontSize = if (big) 10.sp else 8.5.sp,
-                    lineHeight = if (big) 11.sp else 9.5.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .rotate(-15f)
-                        .background(Color(0x99000000), RoundedCornerShape(3.dp))
-                        .border(1.5.dp, Color(0xBFC25A4C), RoundedCornerShape(3.dp))
-                        .padding(horizontal = 3.dp, vertical = 1.dp),
-                )
+                BustedStamp(big = big)
             }
         }
         // 胜率小标签：悬浮在自己座位的头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
