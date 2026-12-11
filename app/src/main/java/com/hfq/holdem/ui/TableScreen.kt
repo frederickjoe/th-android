@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1974,6 +1975,8 @@ private fun BustedStamp(
         }
         Box(
             modifier = Modifier
+                // 允许印章按文字自然宽度测量，英文 OUT 不会被头像宽度裁掉最后一个 T。
+                .wrapContentSize(Alignment.Center, unbounded = true)
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
