@@ -2083,7 +2083,7 @@ private fun SeatView(
                 horizontalAlignment = if (avatarOnRight) Alignment.End else Alignment.Start,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (player.isDealer) {
+                    val dealerBadge: @Composable () -> Unit = {
                         Box(
                             Modifier
                                 .size(13.dp)
@@ -2100,17 +2100,32 @@ private fun SeatView(
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        Spacer(Modifier.width(3.dp))
                     }
-                    Text(
-                        text = player.name,
-                        color = if (player.isHuman) HoldemColors.Gold else HoldemColors.TextPrimary,
-                        fontSize = if (big) 11.sp else 10.sp,
-                        lineHeight = if (big) 12.sp else 11.sp,
-                        fontWeight = if (player.isHuman) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    val nameText: @Composable () -> Unit = {
+                        Text(
+                            text = player.name,
+                            color = if (player.isHuman) HoldemColors.Gold else HoldemColors.TextPrimary,
+                            fontSize = if (big) 11.sp else 10.sp,
+                            lineHeight = if (big) 12.sp else 11.sp,
+                            fontWeight = if (player.isHuman) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // Dealer 徽章放在靠近手牌的一侧：牌在左边放名字左边，牌在右边放名字右边。
+                    if (avatarOnRight) {
+                        if (player.isDealer) {
+                            dealerBadge()
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        nameText()
+                    } else {
+                        nameText()
+                        if (player.isDealer) {
+                            Spacer(Modifier.width(3.dp))
+                            dealerBadge()
+                        }
+                    }
                 }
                 Text(
                     text = CardUtil.formatChips(player.chips),
