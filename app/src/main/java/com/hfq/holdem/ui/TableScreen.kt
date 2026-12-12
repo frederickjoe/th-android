@@ -933,6 +933,8 @@ private fun TableArea(
                 } else {
                     null
                 },
+                // 观战时其他玩家头顶只显示百分数，不再带「胜率」二字。
+                winRateCompact = !player.isHuman,
                 modifier = Modifier.offset(
                     x = px - seatW / 2,
                     y = py - seatH / 2 + seatShift + seatDrop + topNudge,
@@ -1604,7 +1606,11 @@ private fun SpeechBubble(
 }
 
 @Composable
-private fun WinRateChip(rate: Double?, modifier: Modifier = Modifier) {
+private fun WinRateChip(
+    rate: Double?,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val percent = rate?.let { (it * 100).roundToInt() }
     val color = when {
         percent == null -> HoldemColors.TextSecondary
@@ -1620,7 +1626,11 @@ private fun WinRateChip(rate: Double?, modifier: Modifier = Modifier) {
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         Text(
-            text = if (percent == null) stringResource(R.string.table_win_rate) else stringResource(R.string.table_win_rate_pct, percent),
+            text = when {
+                percent == null -> stringResource(R.string.table_win_rate)
+                compact -> stringResource(R.string.table_win_rate_compact, percent)
+                else -> stringResource(R.string.table_win_rate_pct, percent)
+            },
             color = color,
             fontSize = 9.5.sp,
             lineHeight = 10.5.sp,
@@ -2058,6 +2068,7 @@ private fun SeatView(
     onTalk: () -> Unit,
     onShowProfile: () -> Unit,
     winRate: Double? = null,
+    winRateCompact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val infinite = rememberInfiniteTransition(label = "turn")
@@ -2293,6 +2304,7 @@ private fun SeatView(
         if (winRate != null) {
             WinRateChip(
                 rate = winRate,
+                compact = winRateCompact,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (-22).dp),

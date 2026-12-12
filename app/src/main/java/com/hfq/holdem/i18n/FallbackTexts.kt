@@ -130,6 +130,7 @@ object FallbackTexts : Texts {
             R.string.table_log_empty -> "还没有行动记录"
             R.string.table_win_rate -> "胜率 …"
             R.string.table_win_rate_pct -> "胜率 %1\$d%%"
+            R.string.table_win_rate_compact -> "%1\$d%%"
             R.string.table_organizing_talk -> "%1\$s 组织吐槽中…"
             R.string.table_trash_talk -> "吐槽"
             R.string.table_trash_talk_count -> "%1\$d 条"

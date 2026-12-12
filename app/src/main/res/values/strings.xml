@@ -133,6 +133,7 @@
     <string name="table_log_empty">No actions yet</string>
     <string name="table_win_rate">Win rate …</string>
     <string name="table_win_rate_pct">Win rate %1$d%%</string>
+    <string name="table_win_rate_compact">%1$d%%</string>
     <string name="table_organizing_talk">%1$s is thinking of a line…</string>
     <string name="table_trash_talk">Trash talk</string>
     <string name="table_trash_talk_count">%1$d</string>
