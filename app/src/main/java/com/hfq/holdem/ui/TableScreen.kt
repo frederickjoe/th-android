@@ -1623,7 +1623,10 @@ private fun WinRateChip(
             .clip(RoundedCornerShape(50))
             .background(Color(0x66000000))
             .border(0.8.dp, Color(0x33EBCB83), RoundedCornerShape(50))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = if (compact) 0.dp else 2.dp,
+            ),
     ) {
         Text(
             text = when {
@@ -1632,8 +1635,8 @@ private fun WinRateChip(
                 else -> stringResource(R.string.table_win_rate_pct, percent)
             },
             color = color,
-            fontSize = 9.5.sp,
-            lineHeight = 10.5.sp,
+            fontSize = if (compact) 9.sp else 9.5.sp,
+            lineHeight = if (compact) 9.5.sp else 10.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
@@ -2100,7 +2103,11 @@ private fun SeatView(
     val rowLeft = (seatW - rowWidth) / 2
     val avatarLeft = if (avatarOnRight) rowLeft + cardsWidth + rowGap else rowLeft
     val avatarRight = avatarLeft + avatarSize
+    // 手牌区在座位里的横向起点，用来把胜率标签摆在手牌正下方。
+    val cardsLeft = if (avatarOnRight) rowLeft else avatarLeft + avatarSize + rowGap
     val avatarTop = 2.dp + (maxOf(avatarSize, cardHeight) - avatarSize) / 2
+    // 名字行的高度：Dealer 徽章比文字高，筹码行从名字行下面开始。
+    val headerHeight = if (player.isDealer) 13.dp else if (big) 12.dp else 11.dp
     val avatarColors = listOf(
         Color(0xFF2A4A3C),
         Color(0xFF3B3048),
@@ -2290,6 +2297,22 @@ private fun SeatView(
                 )
             }
         }
+        // 观战时把底池份额摆在手牌正下方；名字太长时下移一行，避免和名字/Dealer 徽章重叠。
+        if (winRate != null && winRateCompact) {
+            // 名字不长（中文 2~3 字、英文 5 字母以内）时放在名字行，长名字下移一行避免重叠。
+            val rateRow = if (player.name.length <= 5) 0.dp else headerHeight
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = cardsLeft,
+                        y = 2.dp + maxOf(avatarSize, cardHeight) + rateRow,
+                    )
+                    .width(cardsWidth),
+                contentAlignment = Alignment.Center,
+            ) {
+                WinRateChip(rate = winRate, compact = true)
+            }
+        }
         // 出局玩家在头像上盖一枚「出局」章：画在整列透明度之外，保证清晰醒目。
         if (player.out) {
             BustedStamp(
@@ -2299,9 +2322,8 @@ private fun SeatView(
                 modifier = Modifier.offset(x = avatarLeft, y = avatarTop),
             )
         }
-        // 胜率小标签：悬浮在座位头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
-        // 真人只在自己行动时显示；观战时每个在局玩家各显示自己的底池份额。
-        if (winRate != null) {
+        // 真人自己的胜率悬浮在座位头顶；观战其他玩家的百分数显示在各自手牌正下方。
+        if (winRate != null && !winRateCompact) {
             WinRateChip(
                 rate = winRate,
                 compact = winRateCompact,
