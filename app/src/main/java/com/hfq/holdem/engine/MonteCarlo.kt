@@ -1,5 +1,6 @@
 package com.hfq.holdem.engine
 
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -97,6 +98,111 @@ class MonteCarlo(private val rng: Random) {
         return equity / sims
     }
 
+    /**
+     * 多人底池份额：同时计算每位在局玩家的胜率，返回值总和恒为 1。
+     *
+     * [holes] 只传仍在牌局中的玩家（已弃牌的不要传）；[deadCards] 传已弃牌玩家
+     * 已经扣下的底牌，这些牌不会再出现在公共牌里。已发 3 张以上公共牌时直接枚举
+     * 剩余公共牌，结果精确；翻牌前用 [sims] 次蒙特卡洛采样。
+     * 平局按人数均分，所以各玩家份额相加一定是 100%。
+     */
+    fun equities(
+        holes: List<IntArray>,
+        board: List<Int>,
+        sims: Int,
+        deadCards: List<Int> = emptyList(),
+    ): DoubleArray {
+        val n = holes.size
+        val equity = DoubleArray(n)
+        if (n == 0) return equity
+        if (n == 1) {
+            equity[0] = 1.0
+            return equity
+        }
+        if (holes.any { it.size < 2 } || board.size > 5) return equity
+
+        val dead = BooleanArray(52)
+        for (hole in holes) {
+            for (c in hole) dead[c] = true
+        }
+        for (c in board) dead[c] = true
+        for (c in deadCards) {
+            if (c !in 0 until 52) return equity
+            dead[c] = true
+        }
+        val unknown = IntArray(52)
+        var unknownCount = 0
+        for (c in 0 until 52) {
+            if (!dead[c]) unknown[unknownCount++] = c
+        }
+        if (unknownCount != 52 - board.size - n * 2 - deadCards.size) return equity
+
+        val fullBoard = IntArray(5)
+        for (i in board.indices) fullBoard[i] = board[i]
+        val scores = IntArray(n)
+        val hand = IntArray(7)
+        val boardStart = board.size
+
+        fun award() {
+            var best = -1
+            var winners = 0
+            for (i in 0 until n) {
+                hand[0] = holes[i][0]
+                hand[1] = holes[i][1]
+                for (k in 0 until 5) hand[2 + k] = fullBoard[k]
+                val score = HandEvaluator.score(hand)
+                scores[i] = score
+                if (score > best) {
+                    best = score
+                    winners = 1
+                } else if (score == best) {
+                    winners++
+                }
+            }
+            val portion = 1.0 / winners
+            for (i in 0 until n) {
+                if (scores[i] == best) equity[i] += portion
+            }
+        }
+
+        val needBoard = 5 - boardStart
+        when (needBoard) {
+            0 -> award()
+            1 -> {
+                for (i in 0 until unknownCount) {
+                    fullBoard[boardStart] = unknown[i]
+                    award()
+                }
+            }
+            2 -> {
+                for (i in 0 until unknownCount - 1) {
+                    fullBoard[boardStart] = unknown[i]
+                    for (j in i + 1 until unknownCount) {
+                        fullBoard[boardStart + 1] = unknown[j]
+                        award()
+                    }
+                }
+            }
+            else -> {
+                val runs = sims.coerceAtLeast(1)
+                repeat(runs) {
+                    for (i in 0 until needBoard) {
+                        val j = i + rng.nextInt(unknownCount - i)
+                        val t = unknown[i]
+                        unknown[i] = unknown[j]
+                        unknown[j] = t
+                    }
+                    for (i in 0 until needBoard) {
+                        fullBoard[boardStart + i] = unknown[i]
+                    }
+                    award()
+                }
+                for (i in 0 until n) equity[i] /= runs
+            }
+        }
+        return equity
+    }
+
     private fun opponentPercentile(
         c1: Int,
         c2: Int,
@@ -122,5 +228,30 @@ class MonteCarlo(private val rng: Random) {
         HandEvaluator.FULL_HOUSE -> 0.975
         HandEvaluator.QUADS -> 0.99
         else -> 0.998
+    }
+
+    companion object {
+        /**
+         * 把多人底池份额换算成整数百分比，并用最大余数法保证加起来正好 100。
+         *
+         * 直接逐项四舍五入会出现 33% + 33% + 33% = 99% 的情况，
+         * 观战界面要求所有胜率之和必须是 100%，所以这里统一分配余数。
+         */
+        fun percentShares(shares: DoubleArray): IntArray {
+            if (shares.isEmpty()) return IntArray(0)
+            val total = shares.sum()
+            if (total <= 0.0) return IntArray(shares.size)
+            val exact = DoubleArray(shares.size) { shares[it] / total * 100.0 }
+            val percent = IntArray(shares.size) { floor(exact[it]).toInt() }
+            var left = 100 - percent.sum()
+            val order = shares.indices.sortedByDescending { exact[it] - floor(exact[it]) }
+            var k = 0
+            while (left > 0) {
+                percent[order[k % order.size]]++
+                left--
+                k++
+            }
+            return percent
+        }
     }
 }

@@ -86,6 +86,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var winRateCalculating = false
     private var winRateJob: Job? = null
     private var winRateToken = 0
+    /** 观战模式下每个在局玩家的底池份额（整数百分比，总和 100）。 */
+    private var spectateWinRates: Map<Int, Int> = emptyMap()
+    private var spectateWinRateJob: Job? = null
+    private var spectateWinRateToken = 0
+    private var spectateWinRateKey: String? = null
     private var timeMachineEnabled = false
     private val timeMachinePoints = ArrayDeque<TimeMachinePoint>()
     private var nextTimeMachinePointId = 1
@@ -514,6 +519,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         speechJob?.cancel()
         talkQueue.clear()
         clearWinRate()
+        clearSpectateWinRates()
         GameStateStore.clear(getApplication())
         gameEpoch++
         rewinding = false
@@ -1260,11 +1266,14 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         }
         val human = e.human
         val humanTurn = e.phase == Phase.BETTING && e.toAct == 0 && e.canAct(0)
+        // 观战模式下亮出还在牌局里的玩家底牌；联机不亮，避免把客人的底牌泄露给房主。
+        val spectateReveal = !mpMode && ui.spectating
         if ((!humanTurn || !showWinRate) &&
             (winRate != null || winRateCalculating || winRateJob != null)
         ) {
             clearWinRate()
         }
+        updateSpectateWinRates(e)
         val toCall = max(0, e.currentBet - human.streetBet)
         val maxTo = e.maxRaiseToFor(0)
         val canRaise = humanTurn && maxTo > e.currentBet && human.chips > 0
@@ -1282,7 +1291,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 chips = p.chips,
                 bet = p.streetBet,
                 hole = p.hole.toList(),
-                faceUp = p.hole.isNotEmpty() && (p.isHuman || (e.showdownReveal && !p.folded)),
+                faceUp = p.hole.isNotEmpty() &&
+                    (
+                        p.isHuman ||
+                            (spectateReveal && p.inHand) ||
+                            (e.showdownReveal && !p.folded)
+                        ),
                 folded = p.folded,
                 allIn = p.allIn,
                 inHand = p.inHand,
@@ -1342,6 +1356,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             showWinRate = showWinRate,
             winRate = winRate,
             winRateCalculating = winRateCalculating,
+            spectateWinRates = spectateWinRates,
             speeches = speechList.toList(),
             speechBusySeat = speechBusySeat,
             speechError = speechError,
@@ -1523,6 +1538,64 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         winRateCalculating = false
     }
 
+    /**
+     * 观战时给每位在局玩家算底池份额。
+     *
+     * 只有手牌公开（观战）且至少两人还在局中时才算；同一手牌、同一公共牌、
+     * 同一批在局玩家只算一次。结果按最大余数法转成整数百分比，保证相加正好 100。
+     */
+    private fun updateSpectateWinRates(e: GameEngine) {
+        // 观战胜率与「轮到自己时显示胜率」开关无关：那个开关只控制真人自己的胜率。
+        val active = !mpMode && ui.spectating &&
+            (e.phase == Phase.BETTING || e.phase == Phase.ADVANCE)
+        val live = if (active) {
+            e.players.filter { it.inHand && !it.folded && it.hole.size >= 2 }
+        } else {
+            emptyList()
+        }
+        if (live.size < 2) {
+            if (spectateWinRates.isNotEmpty() || spectateWinRateJob != null) {
+                clearSpectateWinRates()
+            }
+            return
+        }
+        val key = buildString {
+            append(e.handNumber).append('|').append(e.board.joinToString(","))
+            live.forEach { append('|').append(it.seat).append(':').append(it.hole.joinToString("-")) }
+        }
+        if (key == spectateWinRateKey) return
+        spectateWinRateKey = key
+        val token = ++spectateWinRateToken
+        spectateWinRateJob?.cancel()
+        val holes = live.map { it.hole.copyOf() }
+        val seats = live.map { it.seat }
+        // 弃牌玩家的底牌已经扣下，不能再被发到公共牌里。
+        val deadCards = e.players
+            .filter { it.inHand && it.folded && it.hole.size >= 2 }
+            .flatMap { p -> p.hole.map { it } }
+        val board = e.board.toList()
+        spectateWinRateJob = viewModelScope.launch {
+            val shares = withContext(Dispatchers.Default) {
+                MonteCarlo(Random(System.nanoTime()))
+                    .equities(holes, board, SPECTATE_WIN_RATE_SIMS, deadCards)
+            }
+            if (isActive && token == spectateWinRateToken) {
+                val percents = MonteCarlo.percentShares(shares)
+                spectateWinRates = seats.indices.associate { seats[it] to percents[it] }
+                spectateWinRateJob = null
+                refresh()
+            }
+        }
+    }
+
+    private fun clearSpectateWinRates() {
+        spectateWinRateJob?.cancel()
+        spectateWinRateJob = null
+        spectateWinRateToken++
+        spectateWinRateKey = null
+        spectateWinRates = emptyMap()
+    }
+
     private fun loadShowWinRate(): Boolean {
         val prefs = getApplication<Application>()
             .getSharedPreferences("holdem_lobby", Context.MODE_PRIVATE)
@@ -1537,6 +1610,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
 
     private companion object {
         const val WIN_RATE_SIMS = 2200
+        const val SPECTATE_WIN_RATE_SIMS = 4000
         const val SESSION_LOG_LIMIT = 3000
         const val TALK_TIMELINE_LIMIT = 300
         const val TALK_PROMPT_ACTIONS = 90

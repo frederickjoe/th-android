@@ -83,4 +83,87 @@ class MonteCarloTest {
         )
         assertTrue("loose=$loose tight=$tight", loose - tight > 0.02)
     }
+
+    @Test
+    fun equities_splitBoardTieBetweenAllLivePlayers() {
+        val board = listOf(
+            card(14, CardUtil.SPADE),
+            card(13, CardUtil.SPADE),
+            card(12, CardUtil.SPADE),
+            card(11, CardUtil.SPADE),
+            card(10, CardUtil.SPADE),
+        )
+        val holes = listOf(
+            intArrayOf(card(2, CardUtil.HEART), card(3, CardUtil.CLUB)),
+            intArrayOf(card(4, CardUtil.HEART), card(5, CardUtil.CLUB)),
+            intArrayOf(card(6, CardUtil.HEART), card(7, CardUtil.CLUB)),
+        )
+        val shares = MonteCarlo(Random(4)).equities(holes, board, 100)
+        assertEquals(1.0, shares.sum(), 1e-9)
+        shares.forEach { assertEquals(1.0 / 3.0, it, 1e-9) }
+    }
+
+    @Test
+    fun equities_exactOnRiverAndSumToOne() {
+        val board = listOf(
+            card(12, CardUtil.SPADE),
+            card(11, CardUtil.SPADE),
+            card(10, CardUtil.SPADE),
+            card(2, CardUtil.DIAMOND),
+            card(3, CardUtil.CLUB),
+        )
+        val hero = intArrayOf(card(14, CardUtil.SPADE), card(13, CardUtil.SPADE))
+        val villain = intArrayOf(card(14, CardUtil.HEART), card(14, CardUtil.CLUB))
+        val shares = MonteCarlo(Random(5)).equities(listOf(hero, villain), board, 100)
+        assertEquals(1.0, shares.sum(), 1e-9)
+        assertEquals(1.0, shares[0], 1e-9)
+        assertEquals(0.0, shares[1], 1e-9)
+    }
+
+    @Test
+    fun equities_foldedCardsAreDeadAndCannotHitTheBoard() {
+        val board = listOf(
+            card(14, CardUtil.SPADE),
+            card(13, CardUtil.SPADE),
+            card(12, CardUtil.SPADE),
+            card(11, CardUtil.SPADE),
+            card(2, CardUtil.DIAMOND),
+        )
+        val hero = intArrayOf(card(10, CardUtil.SPADE), card(3, CardUtil.CLUB))
+        val villain = intArrayOf(card(14, CardUtil.HEART), card(14, CardUtil.CLUB))
+        val folded = listOf(card(3, CardUtil.HEART), card(3, CardUtil.DIAMOND))
+        val shares = MonteCarlo(Random(6)).equities(
+            listOf(hero, villain),
+            board,
+            100,
+            folded,
+        )
+        assertEquals(1.0, shares.sum(), 1e-9)
+        assertEquals(1.0, shares[0], 1e-9)
+        assertEquals(0.0, shares[1], 1e-9)
+    }
+
+    @Test
+    fun equities_preflopSharesSumToOne() {        val hero = intArrayOf(card(14, CardUtil.SPADE), card(14, CardUtil.HEART))
+        val villain = intArrayOf(card(13, CardUtil.SPADE), card(13, CardUtil.HEART))
+        val shares = MonteCarlo(Random(7)).equities(listOf(hero, villain), emptyList(), 2000)
+        assertEquals(1.0, shares.sum(), 1e-9)
+        assertTrue("hero=${shares[0]}", shares[0] in 0.75..0.90)
+    }
+
+    @Test
+    fun percentShares_alwaysAddUpTo100() {
+        val thirds = MonteCarlo.percentShares(doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3))
+        assertEquals(100, thirds.sum())
+        thirds.forEach { assertTrue("p=$it", it == 33 || it == 34) }
+
+        val uneven = MonteCarlo.percentShares(
+            doubleArrayOf(0.7777, 0.1111, 0.1112),
+        )
+        assertEquals(100, uneven.sum())
+        assertEquals(78, uneven[0])
+
+        val zeros = MonteCarlo.percentShares(DoubleArray(4))
+        assertEquals(0, zeros.sum())
+    }
 }

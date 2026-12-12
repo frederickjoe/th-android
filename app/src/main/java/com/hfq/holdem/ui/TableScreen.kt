@@ -925,8 +925,14 @@ private fun TableArea(
                 isSpeaking = ui.speechBusySeat == player.seat,
                 onTalk = { onBotTalk(player.seat) },
                 onShowProfile = onShowProfile,
-                // 胜率只挂在自己座位的头顶；ui.winRate 非空时一定轮到自己行动。
-                winRate = if (player.isHuman) ui.winRate else null,
+                // 自己的胜率只在轮到自己时出现；观战时每个在局玩家头顶挂各自的底池份额。
+                winRate = if (player.isHuman) {
+                    ui.winRate
+                } else if (ui.spectating && !ui.multiplayer && player.inHand && !player.folded) {
+                    ui.spectateWinRates[player.seat]?.takeIf { it > 0 }?.div(100.0)
+                } else {
+                    null
+                },
                 modifier = Modifier.offset(
                     x = px - seatW / 2,
                     y = py - seatH / 2 + seatShift + seatDrop + topNudge,
@@ -1814,6 +1820,9 @@ private fun FoldFlightLayer(
             // 首次观察（例如进程被杀后恢复存档）只记录基线，不重播旧动画。
             if (before == null) return@collect
             (folded - before).forEach { seat ->
+                // 观战时弃牌玩家的底牌会留在座位上继续展示，不再播放飞向桌心的动画，
+                // 否则同一手牌会同时出现在座位和飞行层里。
+                if (latestUi.spectating && !latestUi.multiplayer) return@forEach
                 val player = latestUi.players.firstOrNull { it.seat == seat } ?: return@forEach
                 val from = latestCenters[seat] ?: return@forEach
                 if (player.hole.size < 2) return@forEach
@@ -2167,7 +2176,10 @@ private fun SeatView(
                     }
                 }
                 val cardsContent: @Composable () -> Unit = {
-                    if (player.inHand && player.hole.isNotEmpty() && !player.folded) {
+                    // 观战时连已弃牌的底牌也亮出来；平时弃牌就收起手牌。
+                    if (player.inHand && player.hole.isNotEmpty() &&
+                        (!player.folded || player.faceUp)
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             player.hole.take(2).forEachIndexed { index, card ->
                                 DealtCard(
@@ -2276,8 +2288,9 @@ private fun SeatView(
                 modifier = Modifier.offset(x = avatarLeft, y = avatarTop),
             )
         }
-        // 胜率小标签：悬浮在自己座位的头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
-        if (player.isHuman && winRate != null) {
+        // 胜率小标签：悬浮在座位头顶（留出几 dp 空隙，不贴住牌面），不占座位布局。
+        // 真人只在自己行动时显示；观战时每个在局玩家各显示自己的底池份额。
+        if (winRate != null) {
             WinRateChip(
                 rate = winRate,
                 modifier = Modifier

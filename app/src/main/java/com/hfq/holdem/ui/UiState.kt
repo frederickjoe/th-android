@@ -195,6 +195,8 @@ data class GameUi(
     val showWinRate: Boolean = true,
     val winRate: Double? = null,
     val winRateCalculating: Boolean = false,
+    /** 观战模式：每个在局玩家的底池份额（整数百分比，总和 100）。 */
+    val spectateWinRates: Map<Int, Int> = emptyMap(),
     val speeches: List<SpeechUi> = emptyList(),
     val speechBusySeat: Int = -1,
     val speechError: String? = null,
