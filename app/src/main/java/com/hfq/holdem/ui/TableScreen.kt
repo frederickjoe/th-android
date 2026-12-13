@@ -1833,15 +1833,13 @@ private fun FoldFlightLayer(
             // 首次观察（例如进程被杀后恢复存档）只记录基线，不重播旧动画。
             if (before == null) return@collect
             (folded - before).forEach { seat ->
-                // 观战时弃牌玩家的底牌会留在座位上继续展示，不再播放飞向桌心的动画，
-                // 否则同一手牌会同时出现在座位和飞行层里。
-                if (latestUi.spectating && !latestUi.multiplayer) return@forEach
                 val player = latestUi.players.firstOrNull { it.seat == seat } ?: return@forEach
                 val from = latestCenters[seat] ?: return@forEach
                 if (player.hole.size < 2) return@forEach
                 flights[FlightKey(latestUi.handNumber, seat)] = Flight(
                     cards = player.hole.take(2),
-                    faceUp = player.faceUp,
+                    // 观战时弃牌前底牌是亮着的，飞走的牌也保持正面。
+                    faceUp = player.faceUp || (latestUi.spectating && !latestUi.multiplayer),
                     widthPx = latestWidths[seat] ?: 44f,
                     from = from,
                 )
@@ -2194,10 +2192,8 @@ private fun SeatView(
                     }
                 }
                 val cardsContent: @Composable () -> Unit = {
-                    // 观战时连已弃牌的底牌也亮出来；平时弃牌就收起手牌。
-                    if (player.inHand && player.hole.isNotEmpty() &&
-                        (!player.folded || player.faceUp)
-                    ) {
+                    // 弃牌后手牌交给 FoldFlightLayer 飞向桌心，座位里不再保留。
+                    if (player.inHand && player.hole.isNotEmpty() && !player.folded) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             player.hole.take(2).forEachIndexed { index, card ->
                                 DealtCard(

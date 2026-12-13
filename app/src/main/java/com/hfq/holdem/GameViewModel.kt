@@ -1292,11 +1292,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 bet = p.streetBet,
                 hole = p.hole.toList(),
                 faceUp = p.hole.isNotEmpty() &&
-                    (
-                        p.isHuman ||
-                            (spectateReveal && p.inHand) ||
-                            (e.showdownReveal && !p.folded)
-                        ),
+                    (p.isHuman || ((spectateReveal || e.showdownReveal) && !p.folded)),
                 folded = p.folded,
                 allIn = p.allIn,
                 inHand = p.inHand,
