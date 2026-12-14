@@ -382,6 +382,36 @@ class OpponentModelTest {
         assertEquals(model.styleLabel(0, tableSize = 9), model.styleLabel(0, tableSize = 10))
     }
 
+    @Test
+    fun tighterPlayerGetsTighterRaiseFloorThanLoosePlayer() {
+        val tight = buildModel(
+            hands = 30,
+            vpipHands = 6,
+            pfrHands = 1,
+            postflopRaises = 0,
+            postflopCalls = 0,
+            postflopFolds = 0,
+            calibrated = true,
+        )
+        val loose = buildModel(
+            hands = 30,
+            vpipHands = 22,
+            pfrHands = 10,
+            postflopRaises = 3,
+            postflopCalls = 8,
+            postflopFolds = 0,
+            calibrated = true,
+        )
+        tight.onHandStarted(listOf(0))
+        loose.onHandStarted(listOf(0))
+        tight.record(0, Street.PREFLOP, Action.Raise(60), facingBet = false, allIn = false)
+        loose.record(0, Street.PREFLOP, Action.Raise(60), facingBet = false, allIn = false)
+        assertTrue(
+            "tight=${tight.floorFor(0)} loose=${loose.floorFor(0)}",
+            tight.floorFor(0) > loose.floorFor(0),
+        )
+    }
+
     private fun buildModel(
         hands: Int,
         vpipHands: Int,
@@ -389,8 +419,9 @@ class OpponentModelTest {
         postflopRaises: Int,
         postflopCalls: Int,
         postflopFolds: Int,
+        calibrated: Boolean = false,
     ): OpponentModel {
-        val model = OpponentModel()
+        val model = OpponentModel(calibrated = calibrated)
         repeat(hands) { index ->
             model.onHandStarted(listOf(0))
             if (index < pfrHands) {

@@ -47,7 +47,13 @@ data class ExploitProfile(
  * 统计量都做了小样本收缩（贝叶斯式先验），前十几手不会因为一两次
  * 诈唬就被误判成疯子。风格只用于调整频率和范围，不直接决定动作。
  */
-class OpponentModel {
+class OpponentModel(
+    /**
+     * 是否按对手 VPIP 校准本手范围下限。
+     * 只有高手难度开启；轻松/标准沿用固定阈值，避免影响原有的难度梯度。
+     */
+    private val calibrated: Boolean = false,
+) {
 
     private class Stats {
         var hands = 0
@@ -110,16 +116,33 @@ class OpponentModel {
         }
 
         // 本手范围下限：动作越强，范围越窄。
+        // 高手难度按对手自己的松紧校准：松凶玩家加注范围很宽，不能一律按 0.80 收紧。
         val base = baseFloor(seat)
         val current = handFloors[seat] ?: base
-        val next = when {
-            allIn -> max(current, 0.90)
-            street == Street.PREFLOP && action is Action.Raise -> max(current, 0.80)
-            street == Street.PREFLOP && action is Action.Call -> max(current, 0.52)
-            action is Action.Raise -> max(current, base + 0.05)
-            action is Action.Call && facingBet -> max(current, base + 0.02)
-            action is Action.Check -> max(base, current - 0.03)
-            else -> current
+        val next = if (calibrated) {
+            val v = vpip(seat)
+            val preflopRaiseFloor = (0.55 + (1.0 - v) * 0.30).coerceIn(0.55, 0.88)
+            val preflopCallFloor = (0.45 + (1.0 - v) * 0.20).coerceIn(0.45, 0.70)
+            val postflopRaiseFloor = (base + 0.16).coerceIn(0.45, 0.88)
+            when {
+                allIn -> max(current, 0.90)
+                street == Street.PREFLOP && action is Action.Raise -> max(current, preflopRaiseFloor)
+                street == Street.PREFLOP && action is Action.Call -> max(current, preflopCallFloor)
+                action is Action.Raise -> max(current, postflopRaiseFloor)
+                action is Action.Call && facingBet -> max(current, base + 0.01)
+                action is Action.Check -> max(base, current - 0.03)
+                else -> current
+            }
+        } else {
+            when {
+                allIn -> max(current, 0.90)
+                street == Street.PREFLOP && action is Action.Raise -> max(current, 0.80)
+                street == Street.PREFLOP && action is Action.Call -> max(current, 0.52)
+                action is Action.Raise -> max(current, base + 0.05)
+                action is Action.Call && facingBet -> max(current, base + 0.02)
+                action is Action.Check -> max(base, current - 0.03)
+                else -> current
+            }
         }
         handFloors[seat] = next.coerceIn(0.05, 0.92)
     }

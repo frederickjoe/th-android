@@ -19,10 +19,16 @@ data class BotProfile(
 class BotBrain(
     private val difficulty: Difficulty,
     seed: Long = System.nanoTime(),
+    /** 仅用于自博弈回归：关闭后高手难度退回旧策略，方便 A/B 对比。 */
+    internal val advancedStrategies: Boolean = true,
+    /** 仅用于自博弈回归：按位开关高手策略，定位哪一项在拖后腿。 */
+    internal val advancedFeatures: Int = ADVANCED_ALL,
 ) {
     private val rng = Random(seed)
     private val mc = MonteCarlo(Random(seed xor 0x5DEECE66DL))
-    private val model = OpponentModel()
+    private val model = OpponentModel(
+        calibrated = difficulty == Difficulty.HARD && advancedStrategies,
+    )
     private val profiles: List<BotProfile>
 
     private var trackedHand = -1
@@ -77,6 +83,10 @@ class BotBrain(
     fun restoreStats(raw: String?) {
         model.restore(raw)
     }
+
+    private fun featureOn(feature: Int): Boolean =
+        difficulty == Difficulty.HARD && advancedStrategies &&
+            (advancedFeatures and feature) != 0
 
     fun styleLabel(seat: Int, tableSize: Int = 6): String = model.styleLabel(seat, tableSize)
 
@@ -301,6 +311,12 @@ class BotBrain(
         val valueMul = rawExploit.valueMultiplier
         val callMul = rawExploit.callMultiplier
         val baseFold = rawExploit.foldToBet
+        val advanced = difficulty == Difficulty.HARD && advancedStrategies
+        val read = if (advanced) HandAnalyzer.read(p.hole, e.board) else null
+        val oppAggr = activeSeats
+            .map { model.aggression(it) }
+            .average()
+            .let { if (it.isNaN()) 0.35 else it }
 
         val strong = if (opponents <= 1) {
             equity >= 0.68
@@ -311,10 +327,14 @@ class BotBrain(
         val drawish = equity >= 0.18 && equity < 0.52
 
         // 下注/加注尺度和弃牌率。
-        val sizeFrac = when {
-            strong -> 0.60 + rng.nextDouble() * 0.24
-            equity < 0.35 -> 0.42 + rng.nextDouble() * 0.12
-            else -> 0.50 + rng.nextDouble() * 0.20
+        val sizeFrac = if (read != null && featureOn(ADVANCED_SIZING)) {
+            advancedBetFraction(e, read, strong, equity, callMul)
+        } else {
+            when {
+                strong -> 0.60 + rng.nextDouble() * 0.24
+                equity < 0.35 -> 0.42 + rng.nextDouble() * 0.12
+                else -> 0.50 + rng.nextDouble() * 0.20
+            }
         }
         val target = raiseTarget(e, p, pot, sizeFrac, toCall, minTo, maxTo)
         val raiseCost = (target - p.streetBet).coerceAtMost(p.chips)
@@ -340,7 +360,8 @@ class BotBrain(
         }
 
         if (canRaise && strong) {
-            val chance = (0.72 + profile.aggression * 0.28) * valueMul.coerceIn(0.8, 1.25)
+            val chance = (0.72 + profile.aggression * 0.28) * valueMul.coerceIn(0.8, 1.25) *
+                if (read != null && featureOn(ADVANCED_SIZING) && read.vulnerable) 1.10 else 1.0
             if (rng.nextDouble() < chance) return Action.Raise(target)
         }
 
@@ -351,29 +372,69 @@ class BotBrain(
             return Action.Raise(target)
         }
 
-        // 半诈唬：听牌 + 弃牌率。
+        // 半诈唬：听牌 + 弃牌率，高手按真实补张数提高频率。
         if (canRaise && drawish && foldEquity >= 0.30) {
-            val chance = (0.14 + profile.bluff * 0.65 + (bluffMul - 1.0) * 0.20)
-                .coerceIn(0.02, 0.55)
+            val drawBonus = if (read != null && featureOn(ADVANCED_DRAW) && read.outs >= 8) {
+                ((read.outs - 6) / 14.0).coerceIn(0.0, 0.5) * 0.14
+            } else {
+                0.0
+            }
+            val chance = (0.14 + profile.bluff * 0.65 + (bluffMul - 1.0) * 0.20 + drawBonus)
+                .coerceIn(0.02, 0.62)
             if (rng.nextDouble() < chance) return Action.Raise(target)
         }
 
-        // 纯诈唬：范围很弱但对手弃牌率高。
-        if (canRaise && equity < 0.32 && foldEquity >= 0.38) {
-            val chance = (0.03 + profile.bluff * 0.45) * bluffMul
+        // 纯诈唬：范围很弱但对手弃牌率高。高手在河牌用坚果花/顺子阻断牌更敢开火。
+        val blockerBluff = read != null && featureOn(ADVANCED_BLOCKER) &&
+            e.street == Street.RIVER && read.blockerScore >= 0.35
+        val bluffFloor = if (blockerBluff) 0.28 else 0.38
+        if (canRaise && equity < 0.32 && foldEquity >= bluffFloor) {
+            val baseChance = 0.03 + profile.bluff * 0.45 + if (blockerBluff) 0.12 else 0.0
+            val chance = (baseChance / opponents.coerceAtLeast(1)) * bluffMul
                 .coerceIn(0.01, 0.45)
             if (rng.nextDouble() < chance) return Action.Raise(target)
         }
 
+        // 高手：河牌用中等强度牌向跟注站做薄价值下注。
+        if (read != null && featureOn(ADVANCED_THIN_VALUE) && canRaise && toCall <= 0 &&
+            e.street == Street.RIVER && opponents == 1 && !strong && callMul > 1.03 &&
+            (read.topPair || read.overpair || read.category >= HandEvaluator.TWO_PAIR) &&
+            equity >= 0.54 && equity < 0.68 && read.texture.wetness < 0.62 &&
+            rng.nextDouble() < 0.35 * valueMul
+        ) {
+            return Action.Raise(target)
+        }
+
         if (toCall <= 0) return Action.Check
 
+        val advancedMargin = if (read != null && featureOn(ADVANCED_EXPLOIT)) {
+            when {
+                oppAggr > 0.58 -> -0.02
+                oppAggr < 0.28 -> 0.025
+                else -> 0.0
+            }
+        } else {
+            0.0
+        }
         val callMargin = when (difficulty) {
             Difficulty.EASY -> 0.07
             Difficulty.NORMAL -> 0.04
             Difficulty.HARD -> 0.0
         } + (opponents - 1) * 0.025 - (if (inPosition) 0.01 else 0.0) +
-            (if (toCall >= p.chips) 0.02 else 0.0)
+            (if (toCall >= p.chips) 0.02 else 0.0) + advancedMargin
         val callThreshold = (potOdds + callMargin).coerceIn(0.0, 0.98)
+
+        // 高手：河牌面对被动玩家的大注，边缘牌该弃就弃；面对疯子则多抓诈唬。
+        if (read != null && featureOn(ADVANCED_EXPLOIT) && e.street == Street.RIVER &&
+            toCall > bb && oppAggr < 0.28 && equity < max(0.46, fair * 1.15)
+        ) {
+            return Action.Fold
+        }
+        if (read != null && featureOn(ADVANCED_EXPLOIT) && e.street == Street.RIVER &&
+            toCall > pot * 0.90 && equity < 0.55 && !read.strongMade
+        ) {
+            return Action.Fold
+        }
 
         if (evCall > 0 && equity >= callThreshold) return Action.Call
         // 听牌看隐含赔率：只在便宜、非河牌时放宽，避免用空气跟大注。
@@ -388,6 +449,12 @@ class BotBrain(
         ) {
             return Action.Call
         }
+        // 高手：对手整体很激进时，河牌用中等牌抓诈唬。
+        if (read != null && featureOn(ADVANCED_EXPLOIT) && e.street == Street.RIVER &&
+            oppAggr > 0.55 && equity >= max(fair * 1.15, 0.30) && toCall <= pot * 0.65
+        ) {
+            return Action.Call
+        }
         // 便宜的跟注只在前两条街放宽，河牌不再用空气送钱。
         if (toCall <= bb && e.street != Street.RIVER && equity >= 0.18) {
             return Action.Call
@@ -396,6 +463,41 @@ class BotBrain(
             return Action.Call
         }
         return Action.Fold
+    }
+
+    /**
+     * 高手的下注尺度：
+     *  - 干燥面用小球，湿润面/容易被反超时大注保护；
+     *  - 河牌坚果对跟注站可以超池，中等牌只做薄价值；
+     *  - 听牌用中等偏大的半诈唬尺度。
+     */
+    private fun advancedBetFraction(
+        e: GameEngine,
+        read: HandRead,
+        strong: Boolean,
+        equity: Double,
+        callMul: Double,
+    ): Double {
+        val roll = rng.nextDouble()
+        return when (e.street) {
+            Street.RIVER -> when {
+                read.relativeStrength >= 0.82 || equity >= 0.82 ->
+                    if (callMul > 1.02) 1.05 + roll * 0.35 else 0.72 + roll * 0.16
+                strong -> 0.62 + roll * 0.16
+                read.relativeStrength >= 0.45 && equity >= 0.52 -> 0.38 + roll * 0.14
+                read.texture.wetness < 0.50 -> 0.50 + roll * 0.12
+                else -> 0.62 + roll * 0.18
+            }
+            else -> when {
+                strong && read.vulnerable -> 0.72 + roll * 0.18
+                strong && read.texture.wetness < 0.35 -> 0.55 + roll * 0.14
+                strong -> 0.60 + roll * 0.15
+                read.comboDraw -> 0.58 + roll * 0.14
+                read.flushDraw || read.openEnded -> 0.50 + roll * 0.12
+                read.texture.wetness < 0.35 -> 0.38 + roll * 0.10
+                else -> 0.48 + roll * 0.14
+            }
+        }
     }
 
     private fun raiseTarget(
@@ -485,4 +587,13 @@ class BotBrain(
 
     private fun seatDistance(from: Int, to: Int, n: Int): Int =
         ((to - from) % n + n) % n
+
+    companion object {
+        internal const val ADVANCED_SIZING = 1
+        internal const val ADVANCED_THIN_VALUE = 1 shl 1
+        internal const val ADVANCED_BLOCKER = 1 shl 2
+        internal const val ADVANCED_DRAW = 1 shl 3
+        internal const val ADVANCED_EXPLOIT = 1 shl 4
+        internal const val ADVANCED_ALL = (1 shl 5) - 1
+    }
 }

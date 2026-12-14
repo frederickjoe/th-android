@@ -68,7 +68,7 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **142 个单元测试**，覆盖：
+当前共 **152 个单元测试**，覆盖：
 
 - 牌型评估、蒙特卡洛胜率
 - 多人底池份额：观战胜率按在局玩家计算且相加恒为 100%，整数百分比用最大余数法取整
@@ -78,6 +78,8 @@ $GRADLE -p . testDebugUnitTest --console=plain
 - 筹码面额拆分、同额一致性、底池筹码组成与收支
 - 筹码侧视图花纹投影：正面花纹宽度、边缘细条、跨 2π 与背面不可见
 - 翻前范围百分位
+- 高手读牌：牌面纹理、成牌相对强度、听牌/补张、阻断牌
+- 高手按对手 VPIP 校准本手范围下限（仅 HARD 生效）
 - 对手建模统计与序列化
 - 风格判定全部分支、优先级与 2/3/4/6/7/9 人桌阈值
 - 提示词时间线窗口：30 条吐槽 + 90 条动作、顺序与穿插
@@ -157,6 +159,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 |---|---|
 | `engine/GameEngine.kt` | 牌局状态机、下注轮、发牌、摊牌、`toJson/restoreFrom` |
 | `engine/BotBrain.kt` | AI 决策、翻前范围、翻后 EV、对手建模接入 |
+| `engine/HandAnalyzer.kt` | 高手难度读牌：牌面纹理、成牌相对强度、听牌/补张、阻断牌 |
 | `engine/MonteCarlo.kt` | 范围化胜率模拟 |
 | `engine/PreflopRanges.kt` | 169 手牌类百分位、位置开池/跟注阈值 |
 | `engine/OpponentModel.kt` | VPIP/PFR/弃牌率/激进度统计、按桌人数校准的风格标签 |
@@ -194,6 +197,17 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 | EASY | 否（随机牌） | 否 | 320 | 0.090 | 2.5% 多跟/乱开一枪 |
 | NORMAL | 半精度（×0.5） | 否 | 600 | 0.055 | 无 |
 | HARD | 完整 | 完整 | 1400 | 0.010 | 无 |
+
+高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
+
+- 按牌面干湿选择下注尺度：干燥面小球、湿润面大注保护；河牌坚果对跟注站可以超池。
+- 8 张以上强听加注、河牌阻断牌诈唬、对跟注站做薄价值下注。
+- 对被动玩家少抓诈唬、对激进玩家多抓。
+- 对手本手范围下限按对手 VPIP 校准，不再一律按固定阈值收紧。
+
+高级策略由 `BotBrain.advancedStrategies` 与 `advancedFeatures` 位掩码控制，默认全开且仅 HARD 生效。这两个开关是自博弈 A/B 回归用的内部参数，不要在 UI 暴露。
+
+自博弈回归（6 人桌、100BB、400 组种子 × 300 手）：这组策略对旧高手 AI 为 -21.2 ± 31.0 bb/100（t=-1.34，无显著差异），对标准 AI 为 +126.6 ± 44.1（t=5.63）。**曾经试过的 c-bet、强牌过牌埋伏、翻前挤压/4bet 诈唬会让高手显著变弱（全开时 -51.7 ± 36.6，t=-2.77），已移除，不要重新加回。**
 
 调整 AI 后必须跑单元测试，并做一次 AI 自博弈回归（见 5.8）。
 
@@ -507,6 +521,8 @@ adb logcat -d -t 300 | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR"
 
 设计目标：轻松不吊打旧版、标准略强、高手明显更强；**不要为了“三档都赢旧版”把梯度抹平**。
 
+高手高级策略的 A/B 回归：同一批种子下，用 `BotBrain(advancedStrategies = false)` 作为旧高手，与默认新高手配对跑 400 组 × 300 手；结果记录在 4.2，避免把已经证明会变弱的策略重新加回来。
+
 ---
 
 ## 6. Git 约定
@@ -546,7 +562,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 142 个）
+- [ ] `testDebugUnitTest` 全绿（当前 152 个）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志
