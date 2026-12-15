@@ -303,7 +303,11 @@ class BotBrain(
         val inPosition = position.inPosition
 
         val rawExploit = if (difficulty == Difficulty.HARD) {
-            model.exploitFor(activeSeats)
+            if (featureOn(ADVANCED_STREET_EXPLOIT)) {
+                model.exploitFor(activeSeats, e.street)
+            } else {
+                model.exploitFor(activeSeats)
+            }
         } else {
             ExploitProfile()
         }
@@ -317,9 +321,25 @@ class BotBrain(
             .map { model.aggression(it) }
             .average()
             .let { if (it.isNaN()) 0.35 else it }
+        val spr = if (pot > 0) {
+            val oppMax = activeSeats.maxOfOrNull { e.players[it].chips } ?: 0
+            min(p.chips, oppMax).toDouble() / pot
+        } else {
+            10.0
+        }
+        val advancedSpr = featureOn(ADVANCED_SPR)
 
+        val strongThreshold = if (advancedSpr && opponents <= 1) {
+            when {
+                spr <= 2.0 -> 0.52
+                spr <= 4.0 -> 0.60
+                else -> 0.68
+            }
+        } else {
+            0.68
+        }
         val strong = if (opponents <= 1) {
-            equity >= 0.68
+            equity >= strongThreshold
         } else {
             equity >= max(0.52, fair * 2.2)
         }
@@ -327,7 +347,7 @@ class BotBrain(
         val drawish = equity >= 0.18 && equity < 0.52
 
         // 下注/加注尺度和弃牌率。
-        val sizeFrac = if (read != null && featureOn(ADVANCED_SIZING)) {
+        val baseSizeFrac = if (read != null && featureOn(ADVANCED_SIZING)) {
             advancedBetFraction(e, read, strong, equity, callMul)
         } else {
             when {
@@ -336,18 +356,45 @@ class BotBrain(
                 else -> 0.50 + rng.nextDouble() * 0.20
             }
         }
+        val sizeFrac = if (advancedSpr && spr <= 3.0 && (strong || equity >= 0.50)) {
+            max(baseSizeFrac, 0.75)
+        } else {
+            baseSizeFrac
+        }
         val target = raiseTarget(e, p, pot, sizeFrac, toCall, minTo, maxTo)
         val raiseCost = (target - p.streetBet).coerceAtMost(p.chips)
         val callerExtra = (target - e.currentBet).coerceAtLeast(0)
         val sizeRatio = if (pot > 0) raiseCost.toDouble() / pot else 0.5
         val multiway = 1.0 / (1.0 + 0.55 * (opponents - 1).coerceAtLeast(0))
-        var foldEquity = baseFold *
-            (0.82 + 0.28 * sizeRatio.coerceIn(0.0, 1.8)) *
-            multiway
-        if (inPosition) foldEquity += 0.03
-        if (e.lastAggressor == seat) foldEquity += 0.02
-        if (e.street == Street.RIVER) foldEquity -= 0.03
-        foldEquity = foldEquity.coerceIn(0.05, 0.75)
+        val sizeFactor = 0.82 + 0.28 * sizeRatio.coerceIn(0.0, 1.8)
+        val foldEquity = if (featureOn(ADVANCED_MULTIWAY)) {
+            // 多路底池：所有对手都弃牌才算拿下底池，概率是各自弃牌率的连乘。
+            var allFold = 1.0
+            activeSeats.forEach { s ->
+                val base = if (featureOn(ADVANCED_STREET)) {
+                    model.foldToBetOn(s, e.street)
+                } else {
+                    model.foldToBet(s)
+                }
+                var pFold = base * sizeFactor
+                if (inPosition) pFold += 0.03
+                if (e.lastAggressor == seat) pFold += 0.02
+                if (e.street == Street.RIVER) pFold -= 0.03
+                allFold *= pFold.coerceIn(0.05, 0.85)
+            }
+            allFold.coerceIn(0.03, 0.80)
+        } else {
+            val base = if (featureOn(ADVANCED_STREET) && activeSeats.isNotEmpty()) {
+                activeSeats.map { model.foldToBetOn(it, e.street) }.average()
+            } else {
+                baseFold
+            }
+            var fe = base * sizeFactor * multiway
+            if (inPosition) fe += 0.03
+            if (e.lastAggressor == seat) fe += 0.02
+            if (e.street == Street.RIVER) fe -= 0.03
+            fe.coerceIn(0.05, 0.75)
+        }
 
         val evCall = if (toCall > 0) equity * pot - (1.0 - equity) * toCall else 0.0
         val evRaise = foldEquity * pot +
@@ -357,6 +404,11 @@ class BotBrain(
         // 短筹码：手里是怪兽牌才直接压满，避免用边缘胜率送死。
         if (canRaise && strong && p.chips <= pot + toCall) {
             return Action.Raise(maxTo)
+        }
+        // 高手 SPR：低筹码底池比时，顶对/强听可以直接投入剩余筹码。
+        if (advancedSpr && canRaise && p.chips > 0 && p.chips <= pot * 5 / 4) {
+            val commitEq = if (opponents <= 1) 0.50 else max(0.40, fair + 0.10)
+            if (equity >= commitEq) return Action.Raise(maxTo)
         }
 
         if (canRaise && strong) {
@@ -594,6 +646,10 @@ class BotBrain(
         internal const val ADVANCED_BLOCKER = 1 shl 2
         internal const val ADVANCED_DRAW = 1 shl 3
         internal const val ADVANCED_EXPLOIT = 1 shl 4
-        internal const val ADVANCED_ALL = (1 shl 5) - 1
+        internal const val ADVANCED_STREET = 1 shl 5
+        internal const val ADVANCED_MULTIWAY = 1 shl 6
+        internal const val ADVANCED_SPR = 1 shl 7
+        internal const val ADVANCED_STREET_EXPLOIT = 1 shl 8
+        internal const val ADVANCED_ALL = (1 shl 9) - 1
     }
 }

@@ -412,6 +412,46 @@ class OpponentModelTest {
         )
     }
 
+    @Test
+    fun streetFoldRatesDifferAndSurviveSerialization() {
+        val model = OpponentModel()
+        repeat(12) {
+            model.onHandStarted(listOf(0))
+            // 翻牌跟注、转牌弃牌、河牌跟注。
+            model.record(0, Street.FLOP, Action.Call, facingBet = true, allIn = false)
+            model.record(0, Street.TURN, Action.Fold, facingBet = true, allIn = false)
+            model.record(0, Street.RIVER, Action.Call, facingBet = true, allIn = false)
+        }
+        val flop = model.foldToBetOn(0, Street.FLOP)
+        val turn = model.foldToBetOn(0, Street.TURN)
+        val river = model.foldToBetOn(0, Street.RIVER)
+        assertTrue("flop=$flop turn=$turn", turn > flop + 0.15)
+        assertTrue("river=$river turn=$turn", turn > river + 0.15)
+
+        val restored = OpponentModel()
+        restored.restore(model.toJson())
+        assertEquals(turn, restored.foldToBetOn(0, Street.TURN), 1e-9)
+        assertEquals(flop, restored.foldToBetOn(0, Street.FLOP), 1e-9)
+    }
+
+    @Test
+    fun exploitForUsesStreetSpecificFoldRate() {
+        val model = OpponentModel()
+        repeat(20) {
+            model.onHandStarted(listOf(0))
+            model.record(0, Street.FLOP, Action.Call, facingBet = true, allIn = false)
+            model.record(0, Street.TURN, Action.Fold, facingBet = true, allIn = false)
+            model.record(0, Street.RIVER, Action.Call, facingBet = true, allIn = false)
+        }
+        val turn = model.exploitFor(listOf(0), Street.TURN)
+        val river = model.exploitFor(listOf(0), Street.RIVER)
+        assertTrue(
+            "turnBluff=${turn.bluffMultiplier} riverBluff=${river.bluffMultiplier}",
+            turn.bluffMultiplier > river.bluffMultiplier,
+        )
+        assertEquals(model.exploitFor(listOf(0)).foldToBet, model.exploitFor(listOf(0), Street.PREFLOP).foldToBet, 1e-9)
+    }
+
     private fun buildModel(
         hands: Int,
         vpipHands: Int,

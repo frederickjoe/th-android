@@ -65,6 +65,12 @@ class OpponentModel(
         var raisesVsBet = 0
         var aggressiveActions = 0
         var passiveActions = 0
+        var flopFaced = 0
+        var flopFolds = 0
+        var turnFaced = 0
+        var turnFolds = 0
+        var riverFaced = 0
+        var riverFolds = 0
     }
 
     private val stats = HashMap<Int, Stats>()
@@ -99,6 +105,21 @@ class OpponentModel(
                 Action.Fold -> s.foldsToBet++
                 Action.Call -> s.callsVsBet++
                 is Action.Raise -> s.raisesVsBet++
+                else -> Unit
+            }
+            when (street) {
+                Street.FLOP -> {
+                    s.flopFaced++
+                    if (action == Action.Fold) s.flopFolds++
+                }
+                Street.TURN -> {
+                    s.turnFaced++
+                    if (action == Action.Fold) s.turnFolds++
+                }
+                Street.RIVER -> {
+                    s.riverFaced++
+                    if (action == Action.Fold) s.riverFolds++
+                }
                 else -> Unit
             }
         }
@@ -171,6 +192,35 @@ class OpponentModel(
         return ((s.foldsToBet + 4.0) / (s.betsFaced + 9.0)).coerceIn(0.10, 0.80)
     }
 
+    /**
+     * 某个街道面对下注的弃牌率：样本少时向该玩家的整体弃牌率收缩，
+     * 用来区分「翻牌跟得多、转牌/河牌爱弃牌」和「一路跟到底」的对手。
+     */
+    fun foldToBetOn(seat: Int, street: Street): Double {
+        if (street == Street.PREFLOP) return foldToBet(seat)
+        val s = stats[seat] ?: return 0.45
+        val faced: Int
+        val folds: Int
+        when (street) {
+            Street.FLOP -> {
+                faced = s.flopFaced
+                folds = s.flopFolds
+            }
+            Street.TURN -> {
+                faced = s.turnFaced
+                folds = s.turnFolds
+            }
+            Street.RIVER -> {
+                faced = s.riverFaced
+                folds = s.riverFolds
+            }
+            else -> return foldToBet(seat)
+        }
+        val overall = foldToBet(seat)
+        if (faced < 2) return overall
+        return ((folds + overall * 6.0) / (faced + 6.0)).coerceIn(0.10, 0.80)
+    }
+
     /** 总体激进度：0 偏被动，1 偏激进。 */
     fun aggression(seat: Int): Double {
         val s = stats[seat] ?: return 0.35
@@ -197,14 +247,14 @@ class OpponentModel(
     }
 
     /** 综合所有仍在牌局中的对手，得到诈唬/价值/跟注的调整系数。 */
-    fun exploitFor(seats: List<Int>): ExploitProfile {
+    fun exploitFor(seats: List<Int>, street: Street? = null): ExploitProfile {
         if (seats.isEmpty()) return ExploitProfile()
         var fold = 0.0
         var bluff = 0.0
         var value = 0.0
         var call = 0.0
         seats.forEach { seat ->
-            val f = foldToBet(seat)
+            val f = if (street != null) foldToBetOn(seat, street) else foldToBet(seat)
             val v = vpip(seat)
             val a = aggression(seat)
             fold += f
@@ -285,6 +335,12 @@ class OpponentModel(
                     put("raises", s.raisesVsBet)
                     put("agg", s.aggressiveActions)
                     put("passive", s.passiveActions)
+                    put("flopFaced", s.flopFaced)
+                    put("flopFolds", s.flopFolds)
+                    put("turnFaced", s.turnFaced)
+                    put("turnFolds", s.turnFolds)
+                    put("riverFaced", s.riverFaced)
+                    put("riverFolds", s.riverFolds)
                 },
             )
         }
@@ -312,6 +368,12 @@ class OpponentModel(
                     raisesVsBet = o.optInt("raises")
                     aggressiveActions = o.optInt("agg")
                     passiveActions = o.optInt("passive")
+                    flopFaced = o.optInt("flopFaced")
+                    flopFolds = o.optInt("flopFolds")
+                    turnFaced = o.optInt("turnFaced")
+                    turnFolds = o.optInt("turnFolds")
+                    riverFaced = o.optInt("riverFaced")
+                    riverFolds = o.optInt("riverFolds")
                 }
                 stats[seat] = s
             }
