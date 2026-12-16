@@ -22,15 +22,20 @@ class TrashTalkPromptTest {
         assertTrue(prompt.contains("回应或反驳说话的人"))
         assertTrue(prompt.contains("不要照抄原句"))
         assertTrue(prompt.contains("不要无视它去吐槽别人"))
-        assertTrue(prompt.indexOf("接最后一句发言") < prompt.indexOf("只有完全没有发言可接"))
+        assertTrue(prompt.indexOf("如果时间线里有发言") < prompt.indexOf("针对当前最新局面自由发挥"))
     }
 
     @Test
-    fun systemPromptPrefersSingleTarget() {
+    fun systemPromptIsFreeformAndEntertaining() {
         val prompt = TrashTalkPrompt.system("阿福")
-        assertFalse("不应再鼓励点名两个玩家", prompt.contains("两个玩家"))
-        assertTrue(prompt.contains("只挑一个"))
-        assertTrue(prompt.contains("唯一对象"))
+        assertFalse("不应再限制只挑一个玩家", prompt.contains("只挑一个"))
+        assertFalse("不应再限制唯一对象", prompt.contains("唯一对象"))
+        assertFalse("不应再限制只盯一个对象", prompt.contains("只盯一个对象"))
+        assertTrue(prompt.contains("当前最新局面"))
+        assertTrue(prompt.contains("嘲讽"))
+        assertTrue(prompt.contains("骂人"))
+        assertTrue(prompt.contains("发泄"))
+        assertTrue(prompt.contains("有节目效果"))
     }
 
     @Test

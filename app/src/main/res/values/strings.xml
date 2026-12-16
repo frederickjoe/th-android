@@ -278,7 +278,7 @@
     <string name="vm_to_call">To call: %1$d</string>
     <string name="vm_snapshot_label">Current state (snapshot): %1$s</string>
     <string name="vm_snapshot_note">(The “your cards” in the snapshot are your own two cards this hand; other players’ cards are only visible after showdown.)</string>
-    <string name="vm_targets">Possible target (pick one): </string>
+    <string name="vm_targets">Other players at the table: </string>
     <string name="vm_timeline">Event timeline (chronological, chat and actions interleaved):</string>
     <string name="vm_hand_result_label">This hand:</string>
     <string name="vm_none">- none</string>
@@ -291,10 +291,10 @@
     <string name="vm_folded_hint_2">You can mock a player still in the hand or the one who pushed you out,</string>
     <string name="vm_folded_hint_3">but don\'t talk as if you were still in the hand or pretend there is more betting or a showdown.</string>
     <string name="vm_hand_over_prompt">The hand just ended. As %1$s, say one line about the result or the table,</string>
-    <string name="vm_hand_over_prompt_2">to a single player or the whole table, not only %1$s;</string>
+    <string name="vm_hand_over_prompt_2">to one player, several players, or the whole table, not only %1$s;</string>
     <string name="vm_hand_over_prompt_3">prefer someone you clashed with this hand or recently. If there is no conflict, talk about the situation, the table or a new target. If you won, gloat; if someone else won, answer back. Keep it short.</string>
     <string name="vm_your_turn_note">It\'s %1$s\'s turn now.</string>
-    <string name="vm_speak_now">As %1$s, say one line to a single player, or the whole table.</string>
+    <string name="vm_speak_now">As %1$s, fire off one line of trash talk about the latest situation.</string>
     <string name="vm_victory_text">You beat every bot and won the whole table!</string>
     <string name="vm_busted_text">You\'re out of chips. Rebuy to keep challenging them.</string>
     <string name="vm_host_won">Host %1$s won the whole table!</string>
@@ -377,16 +377,16 @@
     <string name="llm_trash_prefix">Trash talk: </string>
 
     <!-- trash talk prompt -->
-    <string name="talk_timeline_note">(The last line in the timeline must be answered or rebutted; don\'t copy it or switch to mocking someone else.)</string>
+    <string name="talk_timeline_note">(Prioritize answering or rebutting the last line in the timeline; don\'t copy it, and feel free to riff on the latest situation too.)</string>
     <string name="talk_own_cards">- Your cards: %1$s</string>
     <string name="talk_hand_start_marker">starts</string>
     <string name="talk_system_intro">You are “%1$s”, a player at a Texas Hold\'em table.</string>
-    <string name="talk_system_task">Say one line of table trash talk in English. Pick one target: a single player, or the whole table. Don\'t name a second player just to fill the line.</string>
+    <string name="talk_system_task">Say one line of table trash talk in English reacting to the latest situation: mock, curse, vent, taunt, gloat, or be sarcastic — about anyone, the whole table, or just how you feel. Keep it short, sharp and entertaining.</string>
     <string name="talk_system_no_self">Don\'t mock yourself.</string>
-    <string name="talk_system_reply">If the timeline has speech, you must answer the last line first — agree or rebut the speaker, and make them your only target in that line. Paraphrase, don\'t copy, and don\'t ignore it to mock someone else. Vary your replies; don\'t repeat old lines.</string>
-    <string name="talk_system_target">Only when there is no speech to answer, prefer one player you clashed with this hand or recently (mutual raises, trash talk, forcing you to fold, winning your pot). With no clear conflict, talk about the situation, the table, or a new target. Focus on a single target per line; don\'t cram several names in.</string>
+    <string name="talk_system_reply">If the timeline has speech, prioritize answering or rebutting the last line — agree or disagree, paraphrase rather than copy, and don\'t ignore it to mock someone else. You can also riff on anything else in the latest situation. Vary your replies; don\'t repeat old lines.</string>
+    <string name="talk_system_target">Riff freely on the latest situation: recent actions, deals, results, or the table mood — mock a player, several players, the whole table, or just vent. Mockery, cursing, venting, taunting, gloating and sarcasm are all fair game.</string>
     <string name="talk_system_variety">Don\'t reuse the same opener, catchphrase or sentence pattern; vary it within a game.</string>
-    <string name="talk_system_tone">Keep it witty and sharp. Personal attacks, crude language and profanity are allowed. Don\'t worry about politeness. At most 30 words.</string>
+    <string name="talk_system_tone">Keep it short, sharp and entertaining — like the table\'s biggest showman. Personal attacks, crude language, cursing and profanity are allowed. Don\'t worry about politeness. At most 30 words.</string>
     <string name="talk_system_output">Output only the line itself: no quotes, no explanation, no line breaks.</string>
     <string name="talk_system_no_hole">You can\'t see any opponent\'s hole cards; don\'t guess, invent or claim to know them.</string>
     <string name="talk_system_banned_words">Don\'t use the words “pot”, “blame” or “scapegoat”.</string>
