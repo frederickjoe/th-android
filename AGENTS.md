@@ -68,7 +68,7 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **154 个单元测试**，覆盖：
+当前共 **156 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
 
 - 牌型评估、蒙特卡洛胜率
 - 多人底池份额：观战胜率按在局玩家计算且相加恒为 100%，整数百分比用最大余数法取整
@@ -501,16 +501,25 @@ adb logcat -d -t 300 | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR"
 
 ### 5.8 AI 行为回归
 
-不要用一两手牌判断 AI 强弱。推荐临时写一个 JUnit 基准测试（跑完删除）：
+不要用一两手牌判断 AI 强弱。仓库已带自博弈基准 `HardStrategyBenchmarkTest`：
 
-- 6 人桌，3 个新 AI 对 3 个旧 AI
-- 100BB（2000 筹码），盲注 10/20
-- 30 组种子 × 300 手
-- 每组左右座位轮换
-- 破产补码，净输赢扣除补码
-- 统计每座位 bb/100 + 95% 置信区间
+- 日常 `testDebugUnitTest` 只跑 2 组种子 × 8 手的冒烟用例；完整回归默认 `Assume` 跳过。
+- 完整基准：6 人桌，3 个新 AI 对 3 个旧 AI，100BB（2000 筹码），盲注 10/20，左右座位按种子轮换，破产补码但净输赢扣除补码，统计每座位 bb/100 + 95% 置信区间。
+- 并行方式：按 (变体 × 种子) 用 `availableProcessors` 线程并行，每场自建引擎/牌堆/随机种子，互不共享；结果可复现。
+- 运行完整基准：
 
-今天（2026-11）的基线（仅作参考，改动后应重跑）：
+```bash
+HOLDEM_BENCH=1 BENCH_SEEDS=500 BENCH_HANDS=300 \
+  $GRADLE -p . testDebugUnitTest \
+  --tests "com.hfq.holdem.HardStrategyBenchmarkTest" --rerun-tasks --console=plain
+```
+
+- 可用 `BENCH_THREADS` 控制线程数。基准会对比「默认高手 vs 加本轮策略前的高手」和「默认高手 vs 标准 AI」，`diff` 应显著为正；记录结果到 4.2，避免把已经证明会变弱的策略重新加回来。
+- 只跑冒烟：`--tests "com.hfq.holdem.HardStrategyBenchmarkTest.selfPlayHarnessFinishesHands"`（不要设 `HOLDEM_BENCH`）。
+
+当前基线（2026-12，默认高手相对加街道/多路/SPR 策略前的高手）：**+112.7 ± 26.6 bb/100（t=8.29）**，对标准 AI **+278.9 ± 28.9（t=18.93）**。
+
+历史参考（2026-11，仅作参考，改动后应重跑）：
 
 | 难度 | 新 AI bb/100 | 旧 AI bb/100 | 差值 | t |
 |---|---:|---:|---:|---:|
@@ -524,8 +533,6 @@ adb logcat -d -t 300 | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR"
 - 高手 vs 标准：+109.3 ± 70.2（t=3.05）；换一组种子为 +59.3 ± 63.3（t=1.84）
 
 设计目标：轻松不吊打旧版、标准略强、高手明显更强；**不要为了“三档都赢旧版”把梯度抹平**。
-
-高手高级策略的 A/B 回归：同一批种子下，用 `BotBrain` 的 `advancedFeatures` 关闭新位，与默认高手配对跑 500 组 × 300 手；基准测试按 (变体 × 种子) 用 `availableProcessors` 线程并行（每场自建引擎/牌堆/随机种子，互不共享）。结果记录在 4.2，避免把已经证明会变弱的策略重新加回来。
 
 ---
 
@@ -566,7 +573,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 154 个）
+- [ ] `testDebugUnitTest` 全绿（当前 156 个，完整自博弈回归默认跳过）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志
