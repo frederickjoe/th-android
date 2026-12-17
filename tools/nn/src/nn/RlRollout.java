@@ -1,0 +1,176 @@
+package nn;
+
+import com.hfq.holdem.engine.*;
+
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/**
+ * RL 轨迹采集：网络策略 vs HARD/NORMAL 混合对手，导出 (state, action, reward) 给 Python 训练。
+ *
+ * <p>NN 座位自带 OpponentModel（喂全桌动作流），特征里带对手建模摘要 + MC equity，
+ * 让 NN 能像 HARD 一样做针对性调整。
+ *
+ * <p>输出二进制（按手结算，信用分配到单手粒度）：
+ * <pre>
+ * int(trajs)
+ * 每 traj:
+ *   int(nHands)
+ *   每手:
+ *     int(nSteps)
+ *     nSteps × (84*double state + int action)
+ *     double rewardBb   // 该手 NN 方相对收益（bb，已 clamp ±40）
+ * </pre>
+ *
+ * <p>reward = NN 方净筹码 − 桌上人均 × 3，再换算成 bb；补码前计算，
+ * 破产补码不计入盈亏。单手截断防止 all-in 极端回报主导梯度。
+ */
+public final class RlRollout {
+    private static final long BASE_SEED = 20261216L;
+    /** 单手回报截断（bb）。理论边界 ±300（3 座位 × 100bb）；设 40/100 会制造「送栈比稳健更优」的假目标——
+     * 送栈策略的大额亏损被截断抬高、小 pots 照收，PPO 会忠实爬向疯子策略（实测坍缩到 -110bb/手）。 */
+    public static final double REWARD_CLIP = 300.0;
+
+    /** 单手段：该手的决策序列与收益。 */
+    public static final class HandSeg {
+        public final List<double[]> states = new ArrayList<>();
+        public final List<Integer> actions = new ArrayList<>();
+        public double rewardBb;    // 截断后（训练用，写进二进制）
+        public double rewardRawBb; // 未截断（监控用）
+    }
+
+    public static final class Traj {
+        public final List<HandSeg> hands = new ArrayList<>();
+    }
+
+    public static Traj one(int seedIdx, int hands, Mlp net, boolean nnOnEven,
+                           double hardProb, double normalProb, double explore, long seedSalt) {
+        long seed = BASE_SEED + seedIdx * 1_000_003L + seedSalt;
+        RoomConfig cfg = new RoomConfig(AbRunner.TABLE, AbRunner.START, 10, AbRunner.BB,
+                Difficulty.HARD, "P", "😎", 500);
+        GameEngine e = new GameEngine(cfg, seed);
+        Random r = new Random(seed ^ 0xA5A5A5A5L);
+        // hardProb >= 0.999：单一共享 HARD brain 服务所有对手座位（与 AbRunner 评估口径完全一致，
+        // 共享 brain 观察全桌动作并对 NN 建模，比独立 brain 难对付得多）；
+        // 否则按座位混合 HARD/NORMAL 独立 brain（训练多样性用）。
+        boolean sharedBrain = hardProb >= 0.999;
+        BotBrain[] opps = new BotBrain[AbRunner.TABLE];
+        BotBrain shared = sharedBrain
+                ? new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511) : null;
+        boolean[] isNn = new boolean[AbRunner.TABLE];
+        for (int s = 0; s < AbRunner.TABLE; s++) {
+            isNn[s] = ((s & 1) == 0) == nnOnEven;
+            if (!isNn[s] && !sharedBrain) {
+                double u = r.nextDouble();
+                Difficulty d = u < hardProb ? Difficulty.HARD : Difficulty.NORMAL;
+                opps[s] = new BotBrain(d, seed ^ (0x1234L * (s + 1)), true, 511);
+            }
+        }
+        // NN 视角的对手建模：喂全桌动作流，供特征提取。
+        OpponentModel featsModel = new OpponentModel(false);
+        Traj traj = new Traj();
+        for (int h = 0; h < hands; h++) {
+            int[] before = new int[AbRunner.TABLE];
+            for (int s = 0; s < AbRunner.TABLE; s++) before[s] = e.getPlayers().get(s).getChips();
+            if (!e.startHand()) break;
+            if (sharedBrain) shared.onHandStarted(e);
+            for (BotBrain b : opps) if (b != null) b.onHandStarted(e);
+            BcCollector.feedHandStarted(featsModel, e);
+            HandSeg seg = new HandSeg();
+            int guard = 0;
+            while (e.getPhase() != Phase.HAND_OVER && guard++ < 4000) {
+                if (e.getPhase() == Phase.ADVANCE) { e.advanceStreet(); continue; }
+                if (e.getPhase() == Phase.BETTING) {
+                    int seat = e.getToAct();
+                    if (seat < 0) break;
+                    Action a;
+                    if (isNn[seat]) {
+                        double[] x = new double[Features.D];
+                        Features.extract(e, seat, featsModel, x);
+                        int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
+                        seg.states.add(x); seg.actions.add(ai);
+                        a = Actions.toEngine(e, seat, ai);
+                    } else if (sharedBrain) {
+                        a = shared.decide(e, seat);
+                    } else {
+                        a = opps[seat].decide(e, seat);
+                    }
+                    // 对手 brain 观察全桌动作（含 NN）。共享 brain 每动作只记一次；
+                    // 独立 brain 各记一次（与 AbRunner 单 brain 观察全桌同信息量）。
+                    if (sharedBrain) {
+                        shared.observeAction(e, seat, a);
+                    } else {
+                        for (BotBrain b : opps) if (b != null) b.observeAction(e, seat, a);
+                    }
+                    BcCollector.recordAction(featsModel, e, seat, a);
+                    if (!e.applyAction(seat, a)) throw new IllegalStateException("illegal " + a);
+                }
+            }
+            if (e.getPhase() != Phase.HAND_OVER) throw new IllegalStateException("hand stuck");
+            double handNet = 0.0, tableNet = 0.0;
+            for (int s = 0; s < AbRunner.TABLE; s++) {
+                PlayerState p = e.getPlayers().get(s);
+                int after = p.getChips();
+                double delta = after - before[s];
+                if (after <= 0) p.setChips(AbRunner.START);
+                tableNet += delta;
+                if (isNn[s]) handNet += delta;
+            }
+            // 相对收益：网络方净筹码 − 桌上人均 × 3（补码前），换算 bb 并截断。
+            double adv = handNet - tableNet * 3.0 / AbRunner.TABLE;
+            seg.rewardRawBb = adv / AbRunner.BB;
+            seg.rewardBb = Math.max(-REWARD_CLIP, Math.min(REWARD_CLIP, seg.rewardRawBb));
+            if (!seg.states.isEmpty()) traj.hands.add(seg);
+        }
+        return traj;
+    }
+
+    public static void main(String[] args) throws Exception {
+        File model = new File(args[0]);
+        int seeds = Integer.parseInt(args[1]);
+        int hands = Integer.parseInt(args[2]);
+        int threads = Integer.parseInt(args[3]);
+        double hardProb = Double.parseDouble(args[4]);
+        double explore = Double.parseDouble(args[5]);
+        long salt = Long.parseLong(args[6]);
+        File out = new File(args[7]);
+
+        Mlp net = Mlp.deserialize(java.nio.file.Files.readAllBytes(model.toPath()));
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, seeds));
+        List<Future<Traj>> fs = new ArrayList<>();
+        for (int i = 0; i < seeds; i++) {
+            final int idx = i;
+            boolean onEven = (idx & 1) == 0;
+            fs.add(pool.submit(() -> one(idx, hands, net.copy(), onEven, hardProb, 0.15, explore, salt)));
+        }
+        List<Traj> trajs = new ArrayList<>();
+        try { for (Future<Traj> f : fs) trajs.add(f.get()); }
+        catch (Exception ex) { throw new RuntimeException(ex); }
+        finally { pool.shutdownNow(); }
+
+        int totalSteps = 0, totalHands = 0;
+        double bbSum = 0.0, rawSum = 0.0;
+        try (DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(out)))) {
+            dos.writeInt(trajs.size());
+            for (Traj t : trajs) {
+                dos.writeInt(t.hands.size());
+                for (HandSeg seg : t.hands) {
+                    dos.writeInt(seg.states.size());
+                    for (int i = 0; i < seg.states.size(); i++) {
+                        for (double v : seg.states.get(i)) dos.writeDouble(v);
+                        dos.writeInt(seg.actions.get(i));
+                    }
+                    dos.writeDouble(seg.rewardBb);
+                    totalSteps += seg.states.size();
+                    bbSum += seg.rewardBb;
+                    rawSum += seg.rewardRawBb;
+                    totalHands++;
+                }
+            }
+        }
+        System.out.printf("rollout: seeds=%d hands=%d mean_bb=%.3f raw_bb=%.3f (clip ±%.0f) steps=%d -> %s%n",
+                seeds, totalHands, totalHands > 0 ? bbSum / totalHands : 0.0,
+                totalHands > 0 ? rawSum / totalHands : 0.0, REWARD_CLIP, totalSteps, out);
+    }
+}
