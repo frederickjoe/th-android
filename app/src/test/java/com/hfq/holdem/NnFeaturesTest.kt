@@ -16,7 +16,7 @@ import kotlin.math.max
 
 /**
  * NnFeatures 与训练侧参考实现（ReferenceFeatures = tools/nn Features.java 副本）的逐位一致性：
- * 用 HARD 自博弈跑真实牌局，在每个决策点同时用两套实现提特征，84 维逐个断言 delta=0。
+ * 用 HARD 自博弈跑真实牌局，在每个决策点同时用两套实现提特征，153 维逐个断言 delta=0。
  * MC equity（300 sims）因共享同一 MonteCarlo 类 + 相同定种哈希，也必须逐位一致。
  */
 class NnFeaturesTest {
@@ -53,7 +53,7 @@ class NnFeaturesTest {
                     if (e.phase == Phase.BETTING) {
                         val seat = e.toAct
                         if (seat < 0) break
-                        // 同一局面、同一 model 状态，两套实现必须产出逐位一致的 84 维特征
+                        // 同一局面、同一 model 状态，两套实现必须产出逐位一致的 153 维特征
                         val ref = DoubleArray(NnFeatures.D)
                         ReferenceFeatures.extract(e, seat, model, ref)
                         val mine = DoubleArray(NnFeatures.D)
@@ -77,6 +77,42 @@ class NnFeaturesTest {
         }
         // 覆盖量兜底：确保测试真的跑到了足够多的决策点（快速弃牌多，实测 ≈9/手）
         assertTrue("决策点过少: $decisionPoints", decisionPoints >= seeds * handsPerSeed * 5)
+    }
+
+    @Test
+    fun newStructureFeaturesEncodeSuitsAndDraws() {
+        val e = GameEngine(RoomConfig(6, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 20261217L)
+        e.startHand()
+        val spade = com.hfq.holdem.engine.CardUtil.SPADE
+        val heart = com.hfq.holdem.engine.CardUtil.HEART
+        val diamond = com.hfq.holdem.engine.CardUtil.DIAMOND
+        val club = com.hfq.holdem.engine.CardUtil.CLUB
+        fun c(rank: Int, suit: Int) = com.hfq.holdem.engine.CardUtil.card(rank, suit)
+
+        // 坚果同花听牌：A♠2♠ + K♠7♠3♥
+        e.players[0].hole = intArrayOf(c(14, spade), c(2, spade))
+        e.board.clear()
+        e.board.addAll(listOf(c(13, spade), c(7, spade), c(3, heart)))
+        val flushDraw = DoubleArray(NnFeatures.D)
+        NnFeatures.extract(e, 0, null, flushDraw)
+        assertEquals(1.0, flushDraw[122 + spade], 0.0)
+        assertEquals(1.0, flushDraw[126 + spade], 0.0)
+        assertEquals(2.0 / 5.0, flushDraw[130 + spade], 0.0)
+        assertEquals(1.0 / 5.0, flushDraw[130 + heart], 0.0)
+        assertEquals(1.0, flushDraw[143], 0.0) // flush_draw
+        assertEquals(1.0, flushDraw[144], 0.0) // nut_flush_draw
+        assertTrue("应在 122-152 输出非零结构特征", (122 until NnFeatures.D).any { flushDraw[it] != 0.0 })
+
+        // 两头顺听牌：9♣8♦ + 7♥6♠2♣
+        e.players[0].hole = intArrayOf(c(9, club), c(8, diamond))
+        e.board.clear()
+        e.board.addAll(listOf(c(7, heart), c(6, spade), c(2, club)))
+        val straightDraw = DoubleArray(NnFeatures.D)
+        NnFeatures.extract(e, 0, null, straightDraw)
+        assertEquals(1.0, straightDraw[145], 0.0) // open_ended
+        assertEquals(0.0, straightDraw[146], 0.0) // gutshot
+        assertEquals(1.0, straightDraw[147], 0.0) // straight_draw
+        assertEquals(0.0, straightDraw[143], 0.0) // flush_draw
     }
 
     @Test

@@ -22,17 +22,17 @@ import kotlin.math.max
  * 端上全链路验收：MlpPolicy（assets 权重）+ NnFeatures + NnActions 复现训练侧
  * `nn.FixtureDump` 的逐种子结果（同种子、同共享 HARD brain、同 argmax 决策）。
  * 特征/前向/动作任何一位偏差都会改变后续牌局，逐种子净筹码立刻对不上——
- * 这是「端上 = 训练管线」的最强对照。基准值 2026-12-17 由 nn.FixtureDump 对 ppo_v3 生成。
+ * 这是「端上 = 训练管线」的最强对照。基准值 2026-12-17 由 nn.FixtureDump 对 ppo_v4（153 维）生成。
  */
 class NnPolicyGameTest {
 
     /** FixtureDump 对 8 种子 × 100 手输出的 NN 方净筹码（6 人桌 3 NN 座位合计，补码前）。 */
-    private val expectedNnChips = longArrayOf(-3630L, 7250L, 2760L, 100L, -2090L, 1590L, 1030L, 5210L)
+    private val expectedNnChips = longArrayOf(3490L, 10390L, 990L, -1190L, 5100L, 7720L, 5730L, -6130L)
 
     private fun loadPolicy(): MlpPolicy {
         val candidates = listOf(
-            File("src/main/assets/nn/ppo_v3.mlp"),
-            File("app/src/main/assets/nn/ppo_v3.mlp"),
+            File("src/main/assets/nn/ppo_v4.mlp"),
+            File("app/src/main/assets/nn/ppo_v4.mlp"),
         )
         val file = candidates.firstOrNull { it.exists() }
             ?: error("找不到权重文件: $candidates")
@@ -106,13 +106,13 @@ class NnPolicyGameTest {
     /**
      * NnPlayer 包装层验收：通过 PlayerBrain 接口（onHandStarted/observeAction/decide——
      * 与 GameViewModel 驱动方式完全一致）跑同一批定盘种子，逐种子净筹码必须精确相等。
-     * 证明「UI 实际使用的决策对象」=「训练管线验证过的 ppo_v3 策略」（12 族配对 vs ppo_v2 +47.4）。
+     * 证明「UI 实际使用的决策对象」=「训练管线验证过的 ppo_v4 策略」（24 族 2304 种子配对 vs ppo_v3 +92.6）。
      */
     @Test
     fun nnPlayerReproducesTrainingRollout() {
         val candidates = listOf(
-            File("src/main/assets/nn/ppo_v3.mlp"),
-            File("app/src/main/assets/nn/ppo_v3.mlp"),
+            File("src/main/assets/nn/ppo_v4.mlp"),
+            File("app/src/main/assets/nn/ppo_v4.mlp"),
         )
         val file = candidates.firstOrNull { it.exists() }
             ?: error("找不到权重文件: $candidates")

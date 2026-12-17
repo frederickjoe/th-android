@@ -68,9 +68,10 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **156 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
+当前共 **166 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
 
 - 牌型评估、蒙特卡洛胜率
+- NN 153 维特征（花色/听牌/牌面纹理）逐位一致性、旧 122 维 ppo_v3 前缀兼容、ppo_v4 端上全链路逐种子定盘
 - 多人底池份额：观战胜率按在局玩家计算且相加恒为 100%，整数百分比用最大余数法取整
 - 牌局状态序列化 / 恢复
 - 固定种子发牌（时光机一致性）
@@ -193,13 +194,14 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.2 AI 难度
 
-**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v3**）：`GameViewModel.createBrain` 在 HARD 档创建
-`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v3.mlp`，524KB，122 维特征 256×128 网络），权重缺失/损坏自动回退
+**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v4**）：`GameViewModel.createBrain` 在 HARD 档创建
+`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v4.mlp`，586KB，153 维特征 256×128 网络），权重缺失/损坏自动回退
 `BotBrain(HARD)`。`PlayerBrain` 接口统一两套实现，对手统计/风格画像/存档 opponentStats 无缝共用。
-战绩（12 族 1152 种子 vs 旧高手规则引擎，每族 96×200）：**+178.6 bb/100**；逐种子配对 vs 前任 ppo_v2
-**+47.4（t=4.61，种子胜率 54.9%）**——确认层（55G/65G/75G 预定族）单独看 +29.2（t=1.25）不显著，
-靠扩样到 12 族过线，选型偏差的教训再次凸显。端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线
-精确相等）与 `NnFeaturesTest`（122 维 bit 级一致）守护。训练管线与历史见 `tools/nn/`。
+ppo_v4 在 ppo_v3 的 122 维特征后 append-only 追加 31 维花色/听牌/牌面纹理（见 4.2 下文）；24 个独立种子族 /
+2304 种子逐种子配对 vs ppo_v3 均值 **+92.6 bb/100**（开发 12 族 +95.2±22.0，t=8.48，胜率 61.4%；
+全新确认 12 族 +89.9±21.0，t=8.39，胜率 60.9%）。端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线
+精确相等）与 `NnFeaturesTest`（153 维 bit 级一致）守护；`MlpPolicyTest` 同时保留旧 122 维 ppo_v3 的前缀兼容检查。
+训练管线与历史见 `tools/nn/`。
 
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
 |---|---|---|---|---|---|---|
@@ -234,11 +236,26 @@ iter340 逐种子配对（同种子同牌局同对手，AbRunner dump + 配对 t
 12 族 1152 对后 **+47.4（t=4.61）** 过线，正式换代为 `ppo_v3`。方法沉淀：多族盲测 + 逐种子配对检验
 （同种子=同牌局同对手，差值即纯策略差）是把「跟踪峰值」和「真实差距」分开的可靠工具。
 
-**v4 自迭代封版**（2026-12-17）：从 ppo_v3 续训共 465 轮（池 HARD 60%/冠军 ppo_v3 20%/标准 20%，lr 5e-5），
+**v4 纯续训自迭代尝试（未换代）**（2026-12-17）：从 ppo_v3 续训共 465 轮（池 HARD 60%/冠军 ppo_v3 20%/标准 20%，lr 5e-5），
 跟踪值从 ~+400 一路滑到 -25；最有希望的两个 checkpoint 逐种子配对 vs ppo_v3 均显著为负
 （≈iter85：6 族 -54.0，t=-3.15；≈iter185：-48.1，t=-2.80；65G/75G 族崩 150~250）。
 结论：静态对手池的信息在 ppo_v3 已耗尽，对池继续训练只会向池特化漂移、丢掉对真实对手的稳健性。
 **ppo_v3 封版**；进一步提升需换信息源——更深网络、CFR 族、新特征维度（结构级改动），属新项目。
+
+**ppo_v4 特征升级换代成功**（2026-12-17）：特征从 122 维扩到 **153 维**（append-only，前 122 维逐位不变）：
+122-129 较大/较小底牌花色 one-hot；130-133 公共牌四种花色张数/5；134-138 牌面纹理
+paired/monotone/twoTone/connected/wetness；139-152 `HandAnalyzer.read` 的 topPair/overpair/strongMade/
+relativeStrength/flushDraw/nutFlushDraw/openEnded/gutshot/straightDraw/comboDraw/overcards/outs/
+blockerScore/vulnerable。`NnFeatures.kt`、`tools/nn/src/nn/Features.java`、`ReferenceFeatures.java` 三端一致。
+
+- 全量 PPO 尝试（扩展初始化 ppo_v3 权重 + 新行置零，320 轮 lr 5e-5）：新增 31 行权重范数只从 0 长到 ~0.94
+  （旧行范数 44.8 伴随漂移），选 ckpt 80 在 12 族（96×200）vs ppo_v3 仅 +16.2±25.3（t=1.26），不显著；
+  153 维从零 BC 更差（6 族均值 vs ppo_v3 -376.2），均放弃。
+- 差分学习率（成功路线）：冻结旧 122 行；新增 31 行 lr `2e-4`、其余层/偏置 lr `2e-5`；对手池 **HARD 60% /
+  冠军 ppo_v3 20% / 标准 20%**，64 种子×60 手/轮，共 120 轮，`PPO_DIFF_LR=1 PPO_NEW_LR=0.0002
+  PPO_BASE_LR=0.00002`。选 iter70（新行范数 ~1.10），开发 12 族（320G-540G）+95.2±22.0（t=8.48，胜率 61.4%），
+  全新确认 12 族（560G-780G）+89.9±21.0（t=8.39，胜率 60.9%），合计均值 +92.6 bb/100，正式换代为 `ppo_v4`。
+- 旧 `ppo_v3.mlp` 仍留在 assets 作兼容回归；`MlpPolicy.forward` 接受 `x.size >= inDim`，旧模型只读前 122 维。
 
 高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
 
@@ -613,7 +630,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 156 个，完整自博弈回归默认跳过）
+- [ ] `testDebugUnitTest` 全绿（当前 166 个，完整自博弈回归默认跳过）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志

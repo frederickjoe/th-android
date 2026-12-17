@@ -26,12 +26,14 @@ CHAMPION="${12:-}"
 LEAGUE_HARD_P="${13:-0.4}"
 LEAGUE_CHAMP_P="${14:-0.4}"
 EVAL_EVERY="${15:-20}"
-ROOT="/home/huangfq/warehouse/code/th-android"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-CP="$(cat /tmp/thbench/cp.txt)"
-OUT="$ROOT/tools/nn/build"
-JAVA="/home/huangfq/tools/jdk21/bin/java"
-PY="/home/huangfq/data/.venv/bin/python"
+CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
+OUT="${NN_BUILD_DIR:-$ROOT/tools/nn/build}"
+JAVA="${JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
+JAVA="${JAVA:-java}"
+PY="${PY:-$ROOT/.venv/bin/python}"
+THREADS="${THREADS:-16}"
 CMP="$OUT/ppo_current.mlp"
 BEST="$OUT/ppo_best.mlp"
 CRITIC="$OUT/critic.pt"
@@ -85,7 +87,7 @@ for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))
   TRAJ="$OUT/ppo_traj.dat"
   ITER_NO=$((it+1))
-  $JAVA -cp "$OUT:$CP" nn.RlRollout "$CMP" "$SEEDS" "$HANDS" 24 "$HARD_PROB" "$EXPLORE" "$SALT" "$TRAJ" "${CHAMP_ARG[@]}" >> "$OUT/ppo_rollout.log" 2>&1
+  $JAVA -cp "$OUT:$CP" nn.RlRollout "$CMP" "$SEEDS" "$HANDS" "$THREADS" "$HARD_PROB" "$EXPLORE" "$SALT" "$TRAJ" "${CHAMP_ARG[@]}" >> "$OUT/ppo_rollout.log" 2>&1
   NEXT="$OUT/ppo_next_$ITER_NO.mlp"
   rm -f "$NEXT"
   if [ -n "$SERVE_PID" ]; then
@@ -103,7 +105,7 @@ for ((it=0; it<ITERS; it++)); do
     cp "$CMP" "$OUT/ckpt3/ppo_$(printf '%03d' $ITER_NO).mlp"
   fi
   if (( ITER_NO % EVAL_EVERY == 0 )); then
-    RES=$($JAVA -cp "$OUT:$CP" nn.AbRunner "$CMP" "$EVAL_SEEDS" "$EVAL_HANDS" 24 "$EVAL_OFF" 2>> "$OUT/ppo_eval_err.log" | tail -1)
+    RES=$($JAVA -cp "$OUT:$CP" nn.AbRunner "$CMP" "$EVAL_SEEDS" "$EVAL_HANDS" "$THREADS" "$EVAL_OFF" 2>> "$OUT/ppo_eval_err.log" | tail -1)
     BB=$(echo "$RES" | grep -oP 'NN\s+\K[+-]?[0-9]+\.?[0-9]*' | head -1)
     if [ -z "$BB" ]; then
       echo "iter $ITER_NO: EVAL FAILED res='$RES' (见 ppo_eval_err.log)"

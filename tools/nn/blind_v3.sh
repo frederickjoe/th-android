@@ -8,16 +8,17 @@ set -e
 MODEL="${1:?用法: blind_v3.sh <模型路径> [seeds] [hands] [threads] [种子族...]}"
 SEEDS="${2:-96}"
 HANDS="${3:-200}"
-THREADS="${4:-24}"
+THREADS="${4:-16}"
 FAMILIES=(25000000000 35000000000 45000000000)
 if [ "$#" -gt 4 ]; then
   shift 4
   FAMILIES=("$@")
 fi
-ROOT="/home/huangfq/warehouse/code/th-android"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-CP="$(cat /tmp/thbench/cp.txt)"
-JAVA="/home/huangfq/tools/jdk21/bin/java"
+CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
+JAVA="${JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
+JAVA="${JAVA:-java}"
 
 echo "=== 盲测 $MODEL  ${SEEDS}x${HANDS} × ${#FAMILIES[@]} 族 × {HARD,NORMAL} ==="
 for off in "${FAMILIES[@]}"; do

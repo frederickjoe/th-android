@@ -2,6 +2,7 @@ package com.hfq.holdem.nn
 
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.GameEngine
+import com.hfq.holdem.engine.HandAnalyzer
 import com.hfq.holdem.engine.HandEvaluator
 import com.hfq.holdem.engine.MonteCarlo
 import com.hfq.holdem.engine.OpponentModel
@@ -13,11 +14,13 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * 把引擎局面编码成 84 维向量，与训练侧 `tools/nn/src/nn/Features.java` 逐位一致：
+ * 把引擎局面编码成 153 维向量，与训练侧 `tools/nn/src/nn/Features.java` 逐位一致：
  *
  * - 0-63 牌局本体（底池/赔率/位置/成牌/牌面）
  * - 64-79 对手建模摘要（HARD 决策依赖 `OpponentModel` 读牌）
  * - 80-83 蒙特卡洛 equity（300 sims，按状态哈希定种，同一局面结果恒定）
+ * - 84-121 逐座位对手块与本街道动作历史
+ * - 122-152 v4 追加：花色与听牌/牌面纹理（HandAnalyzer 读牌结果），前 122 维逐位不变
  *
  * 与 Java 版相同循环序 + 共享同一套引擎类（MonteCarlo/OpponentModel/PreflopRanges），
  * 同一 JVM 上对同一局面产出 bit 级一致的特征；`MlpPolicyTest`/`NnFeaturesTest` 守护此不变量。
@@ -25,7 +28,7 @@ import kotlin.random.Random
  */
 object NnFeatures {
 
-    const val D = 122
+    const val D = 153
 
     /** 牌局本体维度（对手特征从这开始）。 */
     const val CORE = 64
@@ -43,6 +46,7 @@ object NnFeatures {
         require(dst.size >= D) { "输出数组 ${dst.size} < $D" }
         extractCore(e, seat, dst)
         extractOpponents(e, seat, model, dst)
+        extractHandStructure(e, seat, dst)
     }
 
     private fun extractCore(e: GameEngine, seat: Int, dst: DoubleArray) {
@@ -344,6 +348,52 @@ object NnFeatures {
         dst[119] = allinActive / 3.0
         dst[120] = if (players[seat].hasActed) 1.0 else 0.0
         dst[121] = streetBetSum / (pot + 1).toDouble()
+    }
+
+    /**
+     * 花色与听牌/牌面纹理（122-152）：v4 追加，前 122 维行为不变。
+     * - 122-125：较大底牌花色 one-hot；126-129：较小底牌花色 one-hot
+     * - 130-133：公共牌四种花色张数 /5
+     * - 134-138：牌面纹理 paired / monotone / twoTone / connected / wetness
+     * - 139-152：HandAnalyzer 读牌（成牌相对强度、听牌、补张、阻断牌、脆弱度）
+     */
+    private fun extractHandStructure(e: GameEngine, seat: Int, dst: DoubleArray) {
+        for (i in 122 until D) dst[i] = 0.0
+        val hole = e.players[seat].hole
+        if (hole.size >= 2) {
+            val r0 = CardUtil.rank(hole[0])
+            val r1 = CardUtil.rank(hole[1])
+            val hi = if (r0 >= r1) hole[0] else hole[1]
+            val lo = if (r0 >= r1) hole[1] else hole[0]
+            dst[122 + CardUtil.suit(hi)] = 1.0
+            dst[126 + CardUtil.suit(lo)] = 1.0
+        }
+        val board = e.board
+        val boardSuits = IntArray(4)
+        for (c in board) boardSuits[CardUtil.suit(c)]++
+        for (suit in 0..3) dst[130 + suit] = boardSuits[suit] / 5.0
+        if (hole.size < 2) return
+        val read = HandAnalyzer.read(hole, board)
+        val texture = read.texture
+        dst[134] = if (texture.paired) 1.0 else 0.0
+        dst[135] = if (texture.monotone) 1.0 else 0.0
+        dst[136] = if (texture.twoTone) 1.0 else 0.0
+        dst[137] = if (texture.connected) 1.0 else 0.0
+        dst[138] = texture.wetness
+        dst[139] = if (read.topPair) 1.0 else 0.0
+        dst[140] = if (read.overpair) 1.0 else 0.0
+        dst[141] = if (read.strongMade) 1.0 else 0.0
+        dst[142] = read.relativeStrength
+        dst[143] = if (read.flushDraw) 1.0 else 0.0
+        dst[144] = if (read.nutFlushDraw) 1.0 else 0.0
+        dst[145] = if (read.openEnded) 1.0 else 0.0
+        dst[146] = if (read.gutshot) 1.0 else 0.0
+        dst[147] = if (read.straightDraw) 1.0 else 0.0
+        dst[148] = if (read.comboDraw) 1.0 else 0.0
+        dst[149] = read.overcards / 2.0
+        dst[150] = read.outs / 20.0
+        dst[151] = read.blockerScore
+        dst[152] = if (read.vulnerable) 1.0 else 0.0
     }
 
     /** 动作文案关键词（中英双语；英文先 lowercase 再匹配——"Raise to" 首字母大写）。 */

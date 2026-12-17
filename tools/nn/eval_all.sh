@@ -5,11 +5,12 @@ set -e
 DIR="${1:-tools/nn/build/ckpt}"
 SEEDS="${2:-20}"
 HANDS="${3:-100}"
-THREADS="${4:-24}"
-ROOT="/home/huangfq/warehouse/code/th-android"
-CP="$(cat /tmp/thbench/cp.txt)"
+THREADS="${4:-16}"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
 OUT="$ROOT/tools/nn/build"
-JAVA="/home/huangfq/tools/jdk21/bin/java"
+JAVA="${JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
+JAVA="${JAVA:-java}"
 
 echo "=== eval all models in $DIR (${SEEDS}x${HANDS}) ==="
 for f in "$DIR"/*.mlp; do

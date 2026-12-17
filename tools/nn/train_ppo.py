@@ -18,11 +18,17 @@ import sys, os, struct, time, torch
 import torch.nn.functional as F
 from torch_bridge import D, load_mlp, save_mlp
 
-torch.set_num_threads(24)
+torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "16")))
 
 EPOCHS, CLIP, ENT, KL_STOP, BATCH = 3, 0.2, 0.02, 0.015, 4096
 # 熵下限保护：批次熵跌破 ENT_FLOOR 时熵系数放大 ENT_BOOST 倍，防止策略坍缩成确定性
 ENT_FLOOR, ENT_BOOST = 0.5, 5.0
+# 差分学习率（新特征适配）：前 OLD_D 维是旧 ppo_v3 特征，122 维之后的追加特征单独用高 lr，
+# 旧行用小 lr 或冻结，避免 320 轮全量微调时新行几乎学不动、旧行先漂移。
+OLD_D = 122
+DIFF_LR = os.environ.get('PPO_DIFF_LR') == '1'
+NEW_LR = float(os.environ.get('PPO_NEW_LR', '0.0005'))
+BASE_LR = float(os.environ.get('PPO_BASE_LR', '0.00001'))
 
 
 class Critic(torch.nn.Module):
@@ -58,8 +64,46 @@ def read_traj(path):
             torch.tensor(hand_rewards, dtype=torch.float32))
 
 
-def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_state, out_path, t0):
-    """PPO clip 更新：critic 基线 + advantage 标准化 + KL 早停。params 原地更新并写出。
+def make_net(model_path):
+    """加载模型为可训练状态；DIFF_LR 时把 W1 拆成旧特征行(冻结) + 新特征行(高 lr)。"""
+    W1, b1, W2, b2, W3, b3 = load_mlp(model_path)
+    if DIFF_LR:
+        if W1.shape[0] != D:
+            raise ValueError(f'DIFF_LR 需要 {D} 维模型，得到 {W1.shape[0]}')
+        w_old = W1[:OLD_D].detach().clone()
+        w_new = W1[OLD_D:].clone().requires_grad_(True)
+        trainable_rest = BASE_LR > 0
+        rest = []
+        for t in (b1, W2, b2, W3, b3):
+            rest.append(t.clone().requires_grad_(trainable_rest))
+        return {'diff': True, 'w_old': w_old, 'w_new': w_new, 'rest': rest}
+    params = [p.detach().clone().requires_grad_(True) for p in (W1, b1, W2, b2, W3, b3)]
+    return {'diff': False, 'params': params}
+
+
+def forward_logits(net, x):
+    if net['diff']:
+        b1, W2, b2, W3, b3 = net['rest']
+        h = F.relu(x[:, :OLD_D] @ net['w_old'] + x[:, OLD_D:] @ net['w_new'] + b1)
+    else:
+        W1, b1, W2, b2, W3, b3 = net['params']
+        h = F.relu(x @ W1 + b1)
+    h = F.relu(h @ W2 + b2)
+    return h @ W3 + b3
+
+
+def save_net(net, out_path):
+    if net['diff']:
+        W1 = torch.cat([net['w_old'], net['w_new'].detach()], dim=0)
+        rest = net['rest']
+        arrays = [W1] + rest
+    else:
+        arrays = net['params']
+    save_mlp(out_path, tuple(p.detach().cpu().numpy() for p in arrays))
+
+
+def policy_update(net, X, A, R, HAND, lr, critic_lr, critic_path, critic_state, out_path, t0):
+    """PPO clip 更新：critic 基线 + advantage 标准化 + KL 早停。net 原地更新并写出。
 
     critic_state：上一迭代的 critic 权重（None = 全新初始化）；训练后落盘并返回新状态。
     """
@@ -87,15 +131,21 @@ def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_stat
     ADV = (ADV - ADV.mean()) / (ADV.std() + 1e-8)
 
     # ---- policy：PPO clip 更新 ----
-    opt = torch.optim.Adam(params, lr=lr)
-
-    def forward_logits(x):
-        h = F.relu(x @ params[0] + params[1])
-        h = F.relu(h @ params[2] + params[3])
-        return h @ params[4] + params[5]
+    if net['diff']:
+        trainable = [net['w_new']]
+        opt_new = torch.optim.Adam([net['w_new']], lr=NEW_LR)
+        opt_base = None
+        if BASE_LR > 0:
+            opt_base = torch.optim.Adam(net['rest'], lr=BASE_LR)
+            trainable += net['rest']
+        opt = None
+    else:
+        opt = torch.optim.Adam(net['params'], lr=lr)
+        opt_new = opt_base = None
+        trainable = net['params']
 
     with torch.no_grad():
-        LOGP_OLD = F.log_softmax(forward_logits(X), 1).gather(1, A.unsqueeze(1)).squeeze(1)
+        LOGP_OLD = F.log_softmax(forward_logits(net, X), 1).gather(1, A.unsqueeze(1)).squeeze(1)
 
     def entropy_of(logits):
         logp = F.log_softmax(logits, 1)
@@ -108,7 +158,7 @@ def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_stat
             break
         for idx in torch.randperm(len(X)).split(BATCH):
             x, a, adv, lo = X[idx], A[idx], ADV[idx], LOGP_OLD[idx]
-            logits = forward_logits(x)
+            logits = forward_logits(net, x)
             logp = F.log_softmax(logits, 1).gather(1, a.unsqueeze(1)).squeeze(1)
             ratio = (logp - lo).exp()
             s1 = ratio * adv
@@ -118,9 +168,20 @@ def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_stat
             # 熵下限：跌破 ENT_FLOOR 时加强熵正则，防坍缩
             ent_coef = ENT * (ENT_BOOST if ent.item() < ENT_FLOOR else 1.0)
             loss = pi_loss - ent_coef * ent
-            opt.zero_grad(); loss.backward()
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
-            opt.step()
+            if net['diff']:
+                opt_new.zero_grad()
+                if opt_base is not None:
+                    opt_base.zero_grad()
+            else:
+                opt.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+            if net['diff']:
+                opt_new.step()
+                if opt_base is not None:
+                    opt_base.step()
+            else:
+                opt.step()
             with torch.no_grad():
                 kl = (lo - logp).mean().abs()
             if kl > KL_STOP:
@@ -128,7 +189,7 @@ def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_stat
                 stop = True
                 break
 
-    save_mlp(out_path, tuple(p.detach().numpy() for p in params))
+    save_net(net, out_path)
     print(f'updated -> {out_path} ({time.time()-t0:.1f}s) entropy={ent:.3f} stopped={stop}', flush=True)
     return new_critic_state
 
@@ -136,7 +197,7 @@ def policy_update(params, X, A, R, HAND, lr, critic_lr, critic_path, critic_stat
 def serve(model_path, critic_path, out_dir, lr, critic_lr):
     """常驻模式：轮询 out_dir/ppo_cmd.txt（bash 原子 mv 写入），处理完删除并写应答文件。"""
     cmd_file = os.path.join(out_dir, 'ppo_cmd.txt')
-    params = [p.detach().clone().requires_grad_(True) for p in load_mlp(model_path)]
+    net = make_net(model_path)
     critic_state = None
     if os.path.exists(critic_path):
         critic_state = torch.load(critic_path, weights_only=True)
@@ -155,8 +216,8 @@ def serve(model_path, critic_path, out_dir, lr, critic_lr):
             print('serve: quit', flush=True)
             return
         if op == 'LOAD':
-            params = [p.detach().clone().requires_grad_(True) for p in load_mlp(parts[1])]
-            save_mlp(out_next, tuple(p.detach().numpy() for p in params))
+            net = make_net(parts[1])
+            save_net(net, out_next)
             print(f'serve: loaded {parts[1]} (iter {iter_no})', flush=True)
             continue
         if op != 'STEP':
@@ -165,7 +226,7 @@ def serve(model_path, critic_path, out_dir, lr, critic_lr):
         t0 = time.time()
         X, A, HAND, R = read_traj(parts[1])
         print(f'PPO batch: steps={len(A)} hands={len(R)} r_mean={R.mean():.3f} r_std={R.std():.3f}', flush=True)
-        critic_state = policy_update(params, X, A, R, HAND, lr, critic_lr,
+        critic_state = policy_update(net, X, A, R, HAND, lr, critic_lr,
                                      critic_path, critic_state, out_next, t0)
 
 
@@ -190,5 +251,5 @@ if os.path.exists(CRITIC_PATH):
 else:
     print('critic: fresh init', flush=True)
 t0 = time.time()
-params = [p.detach().clone().requires_grad_(True) for p in load_mlp(MODEL)]
-policy_update(params, X, A, R, HAND, LR, CRITIC_LR, CRITIC_PATH, critic_state, OUT, t0)
+net = make_net(MODEL)
+policy_update(net, X, A, R, HAND, LR, CRITIC_LR, CRITIC_PATH, critic_state, OUT, t0)

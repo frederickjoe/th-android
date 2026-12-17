@@ -2,8 +2,11 @@ package nn;
 
 import com.hfq.holdem.engine.CardUtil;
 import com.hfq.holdem.engine.ExploitProfile;
+import com.hfq.holdem.engine.BoardTexture;
 import com.hfq.holdem.engine.GameEngine;
+import com.hfq.holdem.engine.HandAnalyzer;
 import com.hfq.holdem.engine.HandEvaluator;
+import com.hfq.holdem.engine.HandRead;
 import com.hfq.holdem.engine.MonteCarlo;
 import com.hfq.holdem.engine.OpponentModel;
 import com.hfq.holdem.engine.Phase;
@@ -17,13 +20,14 @@ import java.util.List;
  * 把引擎局面编码成定长向量。纯查表/整数运算，不跑蒙特卡洛，训练时足够快；
  * 端上推理用 Kotlin 复刻同一套编码。
  *
- * <p>维度固定为 {@link #D}=84：前 64 维是牌局本体，64-79 是对手建模摘要
+ * <p>维度固定为 {@link #D}=153：前 64 维是牌局本体，64-79 是对手建模摘要
  * （HARD 决策依赖 OpponentModel 的读牌，特征里没有这些量 NN 永远学不到针对性），
  * 80-83 是蒙特卡洛 equity（HARD 翻后决策的核心信号，静态牌力学不出听牌/半诈唬）。
+ * 122-152 是 v4 追加的花色/听牌/牌面纹理特征（append-only，前 122 维逐位不变）。
  * 改动维度必须同步端上实现与权重第一维。
  */
 public final class Features {
-    public static final int D = 122;
+    public static final int D = 153;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
     /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
@@ -36,6 +40,15 @@ public final class Features {
      *   槽首为 active 门控位）：active / vpip / pfr / 分街道弃牌率 / 激进度 / 手数
      * - 114-121：本街道动作历史：加注数 / 跟注数 / 弃牌数 / 对手最大街注(bb) /
      *   上次加注者在局 / 在局全下数 / 我已行动 / 街注占底池比
+     *
+     * <p>v4 特征（花色与听牌）：在 122 维之后追加 31 维（122-152），前 122 维逐位不变。
+     * - 122-125：较大底牌花色 one-hot（黑桃/红桃/方块/梅花）
+     * - 126-129：较小底牌花色 one-hot
+     * - 130-133：公共牌四种花色张数 /5
+     * - 134-138：牌面纹理 paired / monotone / twoTone / connected / wetness
+     * - 139-152：HandAnalyzer 读牌（topPair / overpair / strongMade / relativeStrength /
+     *   flushDraw / nutFlushDraw / openEnded / gutshot / straightDraw / comboDraw /
+     *   overcards / outs / blockerScore / vulnerable）
      */
     public static final String[] FEATURE_NAMES = {
         "bias", "pot_bb", "tocall_bb", "stack_bb", "pot_odds", "spr",
@@ -67,6 +80,14 @@ public final class Features {
         // ---- 本街道动作历史（114-121）----
         "street_raises", "street_calls", "street_folds", "max_opp_streetbet_bb",
         "last_aggr_active", "active_allin", "me_has_acted", "street_pot_frac",
+        // ---- 花色 / 听牌 / 牌面纹理（122-152，v4 追加）----
+        "hole_hi_suit_s", "hole_hi_suit_h", "hole_hi_suit_d", "hole_hi_suit_c",
+        "hole_lo_suit_s", "hole_lo_suit_h", "hole_lo_suit_d", "hole_lo_suit_c",
+        "board_suit_s", "board_suit_h", "board_suit_d", "board_suit_c",
+        "board_paired", "board_monotone", "board_two_tone", "board_connected", "board_wetness",
+        "top_pair", "overpair", "strong_made", "relative_strength",
+        "flush_draw", "nut_flush_draw", "open_ended", "gutshot", "straight_draw", "combo_draw",
+        "overcards", "outs", "blocker_score", "vulnerable",
     };
 
     static {
@@ -86,6 +107,7 @@ public final class Features {
     public static void extract(GameEngine e, int seat, OpponentModel model, double[] out) {
         extractCore(e, seat, out);
         extractOpponents(e, seat, model, out);
+        extractHandStructure(e, seat, out);
     }
 
     /** 兼容旧签名：无对手建模，对手特征全用中性先验。 */
@@ -357,6 +379,49 @@ public final class Features {
         out[119] = allinActive / 3.0;
         out[120] = players.get(seat).getHasActed() ? 1.0 : 0.0;
         out[121] = streetBetSum / (double) (pot + 1);
+    }
+
+    /**
+     * 花色与听牌/牌面纹理（122-152）：v4 追加，前 122 维行为不变。
+     */
+    private static void extractHandStructure(GameEngine e, int seat, double[] out) {
+        for (int i = 122; i < D; i++) out[i] = 0.0;
+        PlayerState p = e.getPlayers().get(seat);
+        int[] hole = p.getHole();
+        if (hole.length >= 2) {
+            int r0 = CardUtil.INSTANCE.rank(hole[0]);
+            int r1 = CardUtil.INSTANCE.rank(hole[1]);
+            int hi = r0 >= r1 ? hole[0] : hole[1];
+            int lo = r0 >= r1 ? hole[1] : hole[0];
+            out[122 + CardUtil.INSTANCE.suit(hi)] = 1.0;
+            out[126 + CardUtil.INSTANCE.suit(lo)] = 1.0;
+        }
+        List<Integer> board = e.getBoard();
+        int[] boardSuits = new int[4];
+        for (int c : board) boardSuits[CardUtil.INSTANCE.suit(c)]++;
+        for (int suit = 0; suit < 4; suit++) out[130 + suit] = boardSuits[suit] / 5.0;
+        if (hole.length < 2) return;
+        HandRead read = HandAnalyzer.INSTANCE.read(hole, board);
+        BoardTexture texture = read.getTexture();
+        out[134] = texture.getPaired() ? 1.0 : 0.0;
+        out[135] = texture.getMonotone() ? 1.0 : 0.0;
+        out[136] = texture.getTwoTone() ? 1.0 : 0.0;
+        out[137] = texture.getConnected() ? 1.0 : 0.0;
+        out[138] = texture.getWetness();
+        out[139] = read.getTopPair() ? 1.0 : 0.0;
+        out[140] = read.getOverpair() ? 1.0 : 0.0;
+        out[141] = read.getStrongMade() ? 1.0 : 0.0;
+        out[142] = read.getRelativeStrength();
+        out[143] = read.getFlushDraw() ? 1.0 : 0.0;
+        out[144] = read.getNutFlushDraw() ? 1.0 : 0.0;
+        out[145] = read.getOpenEnded() ? 1.0 : 0.0;
+        out[146] = read.getGutshot() ? 1.0 : 0.0;
+        out[147] = read.getStraightDraw() ? 1.0 : 0.0;
+        out[148] = read.getComboDraw() ? 1.0 : 0.0;
+        out[149] = read.getOvercards() / 2.0;
+        out[150] = read.getOuts() / 20.0;
+        out[151] = read.getBlockerScore();
+        out[152] = read.getVulnerable() ? 1.0 : 0.0;
     }
 
     /** 动作文案关键词（中英双语；英文先 lowercase 再匹配——"Raise to" 首字母大写）。 */
