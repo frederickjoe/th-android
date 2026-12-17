@@ -25,7 +25,7 @@ import kotlin.random.Random
  */
 object NnFeatures {
 
-    const val D = 84
+    const val D = 122
 
     /** 牌局本体维度（对手特征从这开始）。 */
     const val CORE = 64
@@ -90,9 +90,7 @@ object NnFeatures {
             if (q.allIn) allin++
             if (q.hasActed) acted++
             val act = q.lastAction
-            if (act != null && (act.contains("raise") || act.contains("加注") || act.contains("bet") || act.contains("下注"))) {
-                oppRaised++
-            }
+            if (isRaiseAct(act)) oppRaised++
             if (q.inHand && !q.folded && q.hasActed && q.streetBet == bb) limpers++
         }
         dst[8] = opponents / 5.0
@@ -293,6 +291,78 @@ object NnFeatures {
             dst[82] = 0.0
             dst[83] = 0.0
         }
+
+        // ---- 逐座位对手块（84-113）：5 槽 × 6 维，相对座位序 (seat+k+1)%n ----
+        val players = e.players
+        val n = players.size
+        for (k in 0 until 5) {
+            val base = 84 + k * 6
+            if (k + 1 >= n) {
+                for (j in 0 until 6) dst[base + j] = 0.0
+                continue
+            }
+            val s = (seat + k + 1) % n
+            val q = players[s]
+            val act = q.inHand && !q.folded
+            dst[base] = if (act) 1.0 else 0.0
+            if (act && model != null) {
+                dst[base + 1] = model.vpip(s)
+                dst[base + 2] = model.pfr(s)
+                dst[base + 3] = model.foldToBetOn(s, e.street)
+                dst[base + 4] = model.aggression(s)
+                dst[base + 5] = min(1.0, model.handsSeen(s) / 30.0)
+            } else {
+                for (j in 1 until 6) dst[base + j] = 0.0
+            }
+        }
+
+        // ---- 本街道动作历史（114-121）----
+        var raises = 0
+        var calls = 0
+        var folds = 0
+        var allinActive = 0
+        var maxOppStreetBet = 0
+        var streetBetSum = 0
+        for (q in players) {
+            if (q.hasActed) {
+                val actStr = q.lastAction
+                if (isRaiseAct(actStr)) raises++
+                else if (isCallAct(actStr)) calls++
+                else if (isFoldAct(actStr)) folds++
+            }
+            streetBetSum += q.streetBet
+            if (q.seat != seat) maxOppStreetBet = max(maxOppStreetBet, q.streetBet)
+            if (q.inHand && !q.folded && q.allIn) allinActive++
+        }
+        val la = e.lastAggressor
+        val laActive = la >= 0 && la != seat && players[la].inHand && !players[la].folded
+        dst[114] = raises / 3.0
+        dst[115] = calls / 5.0
+        dst[116] = folds / 5.0
+        dst[117] = maxOppStreetBet / e.bigBlind.toDouble()
+        dst[118] = if (laActive) 1.0 else 0.0
+        dst[119] = allinActive / 3.0
+        dst[120] = if (players[seat].hasActed) 1.0 else 0.0
+        dst[121] = streetBetSum / (pot + 1).toDouble()
+    }
+
+    /** 动作文案关键词（中英双语；英文先 lowercase 再匹配——"Raise to" 首字母大写）。 */
+    private fun isRaiseAct(act: String?): Boolean {
+        if (act == null) return false
+        val low = act.lowercase()
+        return low.contains("raise") || low.contains("bet") || act.contains("加注") || act.contains("下注")
+    }
+
+    private fun isCallAct(act: String?): Boolean {
+        if (act == null) return false
+        val low = act.lowercase()
+        return low.contains("call") || act.contains("跟注")
+    }
+
+    private fun isFoldAct(act: String?): Boolean {
+        if (act == null) return false
+        val low = act.lowercase()
+        return low.contains("fold") || act.contains("弃牌")
     }
 
     private fun blindSeats(e: GameEngine, n: Int, dealer: Int): IntArray {

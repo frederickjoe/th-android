@@ -23,12 +23,20 @@ import java.util.List;
  * 改动维度必须同步端上实现与权重第一维。
  */
 public final class Features {
-    public static final int D = 84;
+    public static final int D = 122;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
     /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
     public static final int MC_SIMS = 300;
 
+    /**
+     * v2 特征（2026-12-17）：在 v1 的 84 维之后追加 38 维（84-121），前 84 维逐位不变——
+     * 旧模型（ppo_v2 等 84 维网络）读新向量时只取前 84 维，行为完全不变（append-only 演进）。
+     * - 84-113：逐座位对手块，5 槽 × 6 维（相对座位序 (seat+k+1)%n，超出人数的槽全 0，
+     *   槽首为 active 门控位）：active / vpip / pfr / 分街道弃牌率 / 激进度 / 手数
+     * - 114-121：本街道动作历史：加注数 / 跟注数 / 弃牌数 / 对手最大街注(bb) /
+     *   上次加注者在局 / 在局全下数 / 我已行动 / 街注占底池比
+     */
     public static final String[] FEATURE_NAMES = {
         "bias", "pot_bb", "tocall_bb", "stack_bb", "pot_odds", "spr",
         "curbet_bb", "minraise_bb", "opponents", "active_frac",
@@ -50,6 +58,15 @@ public final class Features {
         "opp_avg_hands", "opp_frac_loose", "opp_frac_tight",
         "last_raiser_vpip", "my_vpip",
         "mc_equity", "mc_equity_minus_odds", "mc_equity_hu", "mc_valid",
+        // ---- 逐座位对手块（84-113，5 槽 × 6 维）----
+        "opp0_active", "opp0_vpip", "opp0_pfr", "opp0_fold_street", "opp0_aggr", "opp0_hands",
+        "opp1_active", "opp1_vpip", "opp1_pfr", "opp1_fold_street", "opp1_aggr", "opp1_hands",
+        "opp2_active", "opp2_vpip", "opp2_pfr", "opp2_fold_street", "opp2_aggr", "opp2_hands",
+        "opp3_active", "opp3_vpip", "opp3_pfr", "opp3_fold_street", "opp3_aggr", "opp3_hands",
+        "opp4_active", "opp4_vpip", "opp4_pfr", "opp4_fold_street", "opp4_aggr", "opp4_hands",
+        // ---- 本街道动作历史（114-121）----
+        "street_raises", "street_calls", "street_folds", "max_opp_streetbet_bb",
+        "last_aggr_active", "active_allin", "me_has_acted", "street_pot_frac",
     };
 
     static {
@@ -114,7 +131,7 @@ public final class Features {
             if (q.getAllIn()) allin++;
             if (q.getHasActed()) acted++;
             String act = q.getLastAction();
-            if (act != null && (act.contains("raise") || act.contains("加注") || act.contains("bet") || act.contains("下注"))) oppRaised++;
+            if (isRaiseAct(act)) oppRaised++;
             if (q.getInHand() && !q.getFolded() && q.getHasActed() && q.getStreetBet() == bb) limpers++;
         }
         out[8] = opponents / 5.0;
@@ -290,6 +307,75 @@ public final class Features {
             out[82] = 0.0;
             out[83] = 0.0;
         }
+
+        // ---- 逐座位对手块（84-113）：5 槽 × 6 维，相对座位序 (seat+k+1)%n ----
+        List<PlayerState> players = e.getPlayers();
+        int n = players.size();
+        for (int k = 0; k < 5; k++) {
+            int base = 84 + k * 6;
+            if (k + 1 >= n) {
+                for (int j = 0; j < 6; j++) out[base + j] = 0.0;
+                continue;
+            }
+            int s = (seat + k + 1) % n;
+            PlayerState q = players.get(s);
+            boolean act = q.getInHand() && !q.getFolded();
+            out[base] = act ? 1.0 : 0.0;
+            if (act && model != null) {
+                out[base + 1] = model.vpip(s);
+                out[base + 2] = model.pfr(s);
+                out[base + 3] = model.foldToBetOn(s, e.getStreet());
+                out[base + 4] = model.aggression(s);
+                out[base + 5] = Math.min(1.0, model.handsSeen(s) / 30.0);
+            } else {
+                for (int j = 1; j < 6; j++) out[base + j] = 0.0;
+            }
+        }
+
+        // ---- 本街道动作历史（114-121）----
+        int raises = 0, calls = 0, folds = 0, allinActive = 0;
+        int maxOppStreetBet = 0, streetBetSum = 0;
+        for (PlayerState q : players) {
+            if (q.getHasActed()) {
+                String actStr = q.getLastAction();
+                if (isRaiseAct(actStr)) raises++;
+                else if (isCallAct(actStr)) calls++;
+                else if (isFoldAct(actStr)) folds++;
+            }
+            streetBetSum += q.getStreetBet();
+            if (q.getSeat() != seat) maxOppStreetBet = Math.max(maxOppStreetBet, q.getStreetBet());
+            if (q.getInHand() && !q.getFolded() && q.getAllIn()) allinActive++;
+        }
+        int la = e.getLastAggressor();
+        boolean laActive = la >= 0 && la != seat && players.get(la).getInHand()
+                && !players.get(la).getFolded();
+        out[114] = raises / 3.0;
+        out[115] = calls / 5.0;
+        out[116] = folds / 5.0;
+        out[117] = maxOppStreetBet / (double) e.getBigBlind();
+        out[118] = laActive ? 1.0 : 0.0;
+        out[119] = allinActive / 3.0;
+        out[120] = players.get(seat).getHasActed() ? 1.0 : 0.0;
+        out[121] = streetBetSum / (double) (pot + 1);
+    }
+
+    /** 动作文案关键词（中英双语；英文先 lowercase 再匹配——"Raise to" 首字母大写）。 */
+    private static boolean isRaiseAct(String act) {
+        if (act == null) return false;
+        String low = act.toLowerCase();
+        return low.contains("raise") || low.contains("bet") || act.contains("加注") || act.contains("下注");
+    }
+
+    private static boolean isCallAct(String act) {
+        if (act == null) return false;
+        String low = act.toLowerCase();
+        return low.contains("call") || act.contains("跟注");
+    }
+
+    private static boolean isFoldAct(String act) {
+        if (act == null) return false;
+        String low = act.toLowerCase();
+        return low.contains("fold") || act.contains("弃牌");
     }
 
     private static int[] blindSeats(GameEngine e, int n, int dealer) {

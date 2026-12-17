@@ -12,6 +12,12 @@ import java.util.concurrent.*;
  * <p>NN 座位自带 OpponentModel（喂全桌动作流），特征里带对手建模摘要 + MC equity，
  * 让 NN 能像 HARD 一样做针对性调整。
  *
+ * <p>联盟模式（main 可选 args[8]=冠军模型路径）：每种子从对手池抽一种类型——
+ * 共享 HARD 40% / 冠军 NN 40% / 共享 NORMAL 20%。冠军座位用 argmax 前向
+ * （无状态可跨线程共享，特征与 learner 共享同一 featsModel），让策略在「打自己」中
+ * 持续进化，而不是只会剥削 HARD 的固定习惯。champion 缺省时为 legacy 纯对手模式，
+ * 随机流与旧版逐位一致。
+ *
  * <p>输出二进制（按手结算，信用分配到单手粒度）：
  * <pre>
  * int(trajs)
@@ -28,6 +34,9 @@ import java.util.concurrent.*;
  */
 public final class RlRollout {
     private static final long BASE_SEED = 20261216L;
+    /** 联盟对手池（champion 非空时启用）：HARD / 冠军 NN / NORMAL 的抽取概率，余下归 NORMAL。 */
+    public static final double LEAGUE_HARD = 0.4;
+    public static final double LEAGUE_CHAMPION = 0.4;
     /** 单手回报截断（bb）。理论边界 ±300（3 座位 × 100bb）；设 40/100 会制造「送栈比稳健更优」的假目标——
      * 送栈策略的大额亏损被截断抬高、小 pots 照收，PPO 会忠实爬向疯子策略（实测坍缩到 -110bb/手）。 */
     public static final double REWARD_CLIP = 300.0;
@@ -45,19 +54,38 @@ public final class RlRollout {
     }
 
     public static Traj one(int seedIdx, int hands, Mlp net, boolean nnOnEven,
-                           double hardProb, double normalProb, double explore, long seedSalt) {
+                           double hardProb, double normalProb, double explore, long seedSalt,
+                           Mlp champion) {
         long seed = BASE_SEED + seedIdx * 1_000_003L + seedSalt;
         RoomConfig cfg = new RoomConfig(AbRunner.TABLE, AbRunner.START, 10, AbRunner.BB,
                 Difficulty.HARD, "P", "😎", 500);
         GameEngine e = new GameEngine(cfg, seed);
         Random r = new Random(seed ^ 0xA5A5A5A5L);
-        // hardProb >= 0.999：单一共享 HARD brain 服务所有对手座位（与 AbRunner 评估口径完全一致，
-        // 共享 brain 观察全桌动作并对 NN 建模，比独立 brain 难对付得多）；
+        // 联盟模式（champion 非空）：每种子抽一次对手类型，全桌对手统一——
+        // 0=共享 HARD（40%）/ 1=冠军 NN（40%）/ 2=共享 NORMAL（20%）。
+        // 冠军 Mlp 无状态，跨座位共享同一实例（forward 只读，无并发冲突）；
+        // 冠军座位特征与 learner 共享同一 featsModel（各自按座位视角提取，提取不写模型）。
+        // champion == null：legacy 路径，随机流与旧版逐位一致（评估/定盘器依赖）。
+        boolean league = champion != null;
+        int oppKind = 0;
+        if (league) {
+            double u = r.nextDouble();
+            oppKind = u < LEAGUE_HARD ? 0 : (u < LEAGUE_HARD + LEAGUE_CHAMPION ? 1 : 2);
+        }
+        // legacy 语义：hardProb >= 0.999 → 单一共享 HARD brain 服务所有对手座位（与 AbRunner
+        // 评估口径一致，共享 brain 观察全桌动作并对 NN 建模，比独立 brain 难对付）；
         // 否则按座位混合 HARD/NORMAL 独立 brain（训练多样性用）。
-        boolean sharedBrain = hardProb >= 0.999;
+        boolean sharedBrain = league || hardProb >= 0.999;
         BotBrain[] opps = new BotBrain[AbRunner.TABLE];
-        BotBrain shared = sharedBrain
-                ? new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511) : null;
+        BotBrain shared;
+        if (league) {
+            shared = oppKind == 1 ? null
+                    : new BotBrain(oppKind == 0 ? Difficulty.HARD : Difficulty.NORMAL,
+                            seed ^ 0x5DEECE66DL, true, 511);
+        } else {
+            shared = sharedBrain
+                    ? new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511) : null;
+        }
         boolean[] isNn = new boolean[AbRunner.TABLE];
         for (int s = 0; s < AbRunner.TABLE; s++) {
             isNn[s] = ((s & 1) == 0) == nnOnEven;
@@ -74,7 +102,7 @@ public final class RlRollout {
             int[] before = new int[AbRunner.TABLE];
             for (int s = 0; s < AbRunner.TABLE; s++) before[s] = e.getPlayers().get(s).getChips();
             if (!e.startHand()) break;
-            if (sharedBrain) shared.onHandStarted(e);
+            if (shared != null) shared.onHandStarted(e);
             for (BotBrain b : opps) if (b != null) b.onHandStarted(e);
             BcCollector.feedHandStarted(featsModel, e);
             HandSeg seg = new HandSeg();
@@ -91,14 +119,20 @@ public final class RlRollout {
                         int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
                         seg.states.add(x); seg.actions.add(ai);
                         a = Actions.toEngine(e, seat, ai);
-                    } else if (sharedBrain) {
+                    } else if (shared != null) {
                         a = shared.decide(e, seat);
-                    } else {
+                    } else if (opps[seat] != null) {
                         a = opps[seat].decide(e, seat);
+                    } else {
+                        // 联盟冠军 NN 座位：argmax 无探索，与 learner 共享 featsModel。
+                        double[] cx = new double[Features.D];
+                        Features.extract(e, seat, featsModel, cx);
+                        a = Actions.toEngine(e, seat, champion.argmax(cx));
                     }
                     // 对手 brain 观察全桌动作（含 NN）。共享 brain 每动作只记一次；
-                    // 独立 brain 各记一次（与 AbRunner 单 brain 观察全桌同信息量）。
-                    if (sharedBrain) {
+                    // 独立 brain 各记一次（与 AbRunner 单 brain 观察全桌同信息量）；
+                    // 冠军座位（shared 与 opps 全空）无状态不观察，信息由 featsModel 承载。
+                    if (shared != null) {
                         shared.observeAction(e, seat, a);
                     } else {
                         for (BotBrain b : opps) if (b != null) b.observeAction(e, seat, a);
@@ -135,6 +169,11 @@ public final class RlRollout {
         double explore = Double.parseDouble(args[5]);
         long salt = Long.parseLong(args[6]);
         File out = new File(args[7]);
+        // 可选 args[8]：联盟冠军模型路径。提供即启用联盟对手池
+        // {HARD 40%, 冠军 40%, NORMAL 20%}；缺省为 legacy 纯对手模式。
+        Mlp champion = args.length > 8
+                ? Mlp.deserialize(java.nio.file.Files.readAllBytes(new File(args[8]).toPath()))
+                : null;
 
         Mlp net = Mlp.deserialize(java.nio.file.Files.readAllBytes(model.toPath()));
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, seeds));
@@ -142,7 +181,7 @@ public final class RlRollout {
         for (int i = 0; i < seeds; i++) {
             final int idx = i;
             boolean onEven = (idx & 1) == 0;
-            fs.add(pool.submit(() -> one(idx, hands, net.copy(), onEven, hardProb, 0.15, explore, salt)));
+            fs.add(pool.submit(() -> one(idx, hands, net.copy(), onEven, hardProb, 0.15, explore, salt, champion)));
         }
         List<Traj> trajs = new ArrayList<>();
         try { for (Future<Traj> f : fs) trajs.add(f.get()); }
@@ -169,8 +208,9 @@ public final class RlRollout {
                 }
             }
         }
-        System.out.printf("rollout: seeds=%d hands=%d mean_bb=%.3f raw_bb=%.3f (clip ±%.0f) steps=%d -> %s%n",
+        System.out.printf("rollout: seeds=%d hands=%d mean_bb=%.3f raw_bb=%.3f (clip ±%.0f) steps=%d league=%s -> %s%n",
                 seeds, totalHands, totalHands > 0 ? bbSum / totalHands : 0.0,
-                totalHands > 0 ? rawSum / totalHands : 0.0, REWARD_CLIP, totalSteps, out);
+                totalHands > 0 ? rawSum / totalHands : 0.0, REWARD_CLIP, totalSteps,
+                champion != null, out);
     }
 }

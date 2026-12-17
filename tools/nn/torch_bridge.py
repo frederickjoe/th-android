@@ -4,7 +4,7 @@ import struct
 import numpy as np
 import torch
 
-D = 84
+D = 122
 N_ACTIONS = 20
 
 

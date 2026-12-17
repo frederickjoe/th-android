@@ -3,7 +3,9 @@
 # 稳定性：PPO clip / KL 早停 / 熵下限保护 / advantage 标准化；崩溃(<-2000)才回滚 best。
 # 发牌种子：salt 落在 900M+ 从未用过的区域并带随机抖动——严禁复用历史 deal 网格
 # （run2 复用 run1 的 salt 序列导致策略在旧发牌上「记忆式进步」、真实水平退化的教训）。
-# 用法: rl_loop3.sh <初始模型> [iters] [seeds] [hands] [lr] [critic_lr] [explore] [eval_seeds] [eval_hands] [ckpt] [eval_off]
+# 用法: rl_loop3.sh <初始模型> [iters] [seeds] [hands] [lr] [critic_lr] [explore] [eval_seeds] [eval_hands] [ckpt] [eval_off] [champion]
+#   champion（可选）：联盟对手池的冠军模型路径（如 ppo_v2.mlp）。提供后每种子对手抽
+#   {HARD 40%, 冠军 40%, NORMAL 20%}；缺省为 legacy 纯 HARD 对手。
 set -e
 MODEL="${1:-tools/nn/build/bc_v4.mlp}"
 ITERS="${2:-300}"
@@ -16,6 +18,7 @@ EVAL_SEEDS="${8:-96}"
 EVAL_HANDS="${9:-100}"
 CKPT="${10:-10}"
 EVAL_OFF="${11:-5000000000}"
+CHAMPION="${12:-}"
 ROOT="/home/huangfq/warehouse/code/th-android"
 cd "$ROOT"
 CP="$(cat /tmp/thbench/cp.txt)"
@@ -33,12 +36,14 @@ mkdir -p "$OUT/ckpt3"
 BEST_BB=-999999
 SALT_BASE=$((900000000 + RANDOM * 1000003))
 
-echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE ==="
+echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} ==="
+CHAMP_ARG=()
+[ -n "$CHAMPION" ] && CHAMP_ARG=("$CHAMPION")
 for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))
   TRAJ="$OUT/ppo_traj.dat"
   NEXT="$OUT/ppo_next.mlp"
-  $JAVA -cp "$OUT:$CP" nn.RlRollout "$CMP" "$SEEDS" "$HANDS" 24 "$HARD_PROB" "$EXPLORE" "$SALT" "$TRAJ" >> "$OUT/ppo_rollout.log" 2>&1
+  $JAVA -cp "$OUT:$CP" nn.RlRollout "$CMP" "$SEEDS" "$HANDS" 24 "$HARD_PROB" "$EXPLORE" "$SALT" "$TRAJ" "${CHAMP_ARG[@]}" >> "$OUT/ppo_rollout.log" 2>&1
   PYTHONPATH=tools/nn $PY tools/nn/train_ppo.py "$CMP" "$TRAJ" "$NEXT" "$LR" "$CLR" "$CRITIC" >> "$OUT/ppo_train.log" 2>&1
   mv "$NEXT" "$CMP"
   if (( (it+1) % CKPT == 0 )); then

@@ -2,7 +2,7 @@
 """PPO-lite：按手结算回报 + critic 基线 + clip 目标，多 epoch 小批量更新。
 
 - reward：每手 bb（NN 方相对收益，clamp ±40），该手全部决策共享。
-- critic：84 -> 128 -> 64 -> 1，MSE 回归每手回报，跨迭代持久化（critic.pt）。
+- critic：D -> 128 -> 64 -> 1，MSE 回归每手回报，跨迭代持久化（critic.pt）。
   上次按手回报实验崩坏在「全局均值基线」，不是粒度本身；V(s) 基线解决偏态问题。
 - advantage = r − V(s)，批内标准化。
 - policy：PPO clip（eps=0.2）+ 熵 bonus + KL 早停 + 梯度裁剪，防策略坍缩。
