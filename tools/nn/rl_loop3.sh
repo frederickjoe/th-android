@@ -3,9 +3,10 @@
 # 稳定性：PPO clip / KL 早停 / 熵下限保护 / advantage 标准化；崩溃(<-2000)才回滚 best。
 # 发牌种子：salt 落在 900M+ 从未用过的区域并带随机抖动——严禁复用历史 deal 网格
 # （run2 复用 run1 的 salt 序列导致策略在旧发牌上「记忆式进步」、真实水平退化的教训）。
-# 用法: rl_loop3.sh <初始模型> [iters] [seeds] [hands] [lr] [critic_lr] [explore] [eval_seeds] [eval_hands] [ckpt] [eval_off] [champion]
-#   champion（可选）：联盟对手池的冠军模型路径（如 ppo_v2.mlp）。提供后每种子对手抽
-#   {HARD 40%, 冠军 40%, NORMAL 20%}；缺省为 legacy 纯 HARD 对手。
+# 用法: rl_loop3.sh <初始模型> [iters] [seeds] [hands] [lr] [critic_lr] [explore] [eval_seeds] [eval_hands] [ckpt] [eval_off] [champion] [league_hard] [league_champ]
+#   champion（可选）：联盟对手池的冠军模型路径（如 ppo_v2.mlp）。提供后每种子对手按
+#   {HARD league_hard, 冠军 league_champ, 标准 余量} 抽取；缺省为 legacy 纯 HARD 对手。
+#   v3 实测：40/40/20 配比稀释对 HARD 火力；修正实验用 0.6 0.2。
 set -e
 MODEL="${1:-tools/nn/build/bc_v4.mlp}"
 ITERS="${2:-300}"
@@ -19,6 +20,8 @@ EVAL_HANDS="${9:-100}"
 CKPT="${10:-10}"
 EVAL_OFF="${11:-5000000000}"
 CHAMPION="${12:-}"
+LEAGUE_HARD_P="${13:-0.4}"
+LEAGUE_CHAMP_P="${14:-0.4}"
 ROOT="/home/huangfq/warehouse/code/th-android"
 cd "$ROOT"
 CP="$(cat /tmp/thbench/cp.txt)"
@@ -36,9 +39,11 @@ mkdir -p "$OUT/ckpt3"
 BEST_BB=-999999
 SALT_BASE=$((900000000 + RANDOM * 1000003))
 
-echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} ==="
+echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P ==="
 CHAMP_ARG=()
-[ -n "$CHAMPION" ] && CHAMP_ARG=("$CHAMPION")
+if [ -n "$CHAMPION" ]; then
+  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P")
+fi
 for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))
   TRAJ="$OUT/ppo_traj.dat"
