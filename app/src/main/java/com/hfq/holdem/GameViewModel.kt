@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.hfq.holdem.R
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.BotBrain
+import com.hfq.holdem.engine.PlayerBrain
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.GameEngine
@@ -58,7 +59,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var pendingPokeRequester = -1
 
     private var engine: GameEngine? = null
-    private var brain: BotBrain? = null
+    private var brain: PlayerBrain? = null
     private var job: Job? = null
     private var speechJob: Job? = null
     private val talkQueue = ArrayDeque<Int>()
@@ -135,7 +136,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         lastPersistElapsed = 0L
         val newEngine = GameEngine(config)
         engine = newEngine
-        brain = BotBrain(config.difficulty)
+        brain = createBrain(config.difficulty)
         ui = ui.copy(
             screen = Screen.GAME,
             config = config,
@@ -207,7 +208,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 p.avatar = h.avatar
             }
         }
-        brain = BotBrain(config.difficulty)
+        brain = createBrain(config.difficulty)
         timeMachineEnabled = false
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
@@ -1424,11 +1425,22 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         )
     }
 
+    /**
+     * 机器人决策 brain 工厂：高手档用 NN 精英策略（训练盲测 vs 旧高手 +203 bb/100），
+     * 权重缺失/损坏时自动回退规则引擎；轻松/标准档维持 BotBrain 不变。
+     */
+    private fun createBrain(difficulty: com.hfq.holdem.engine.Difficulty): PlayerBrain =
+        if (difficulty == com.hfq.holdem.engine.Difficulty.HARD) {
+            com.hfq.holdem.nn.NnPlayer.create(getApplication()) ?: BotBrain(difficulty)
+        } else {
+            BotBrain(difficulty)
+        }
+
     private fun restoreSavedGame() {
         val saved = GameStateStore.load(getApplication()) ?: return
         val e = saved.engine
         engine = e
-        brain = BotBrain(e.config.difficulty)
+        brain = createBrain(e.config.difficulty)
         brain?.restoreStats(saved.opponentStatsJson)
         sessionLog.clear()
         sessionLog.addAll(saved.sessionLog)

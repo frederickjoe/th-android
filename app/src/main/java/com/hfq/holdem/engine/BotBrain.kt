@@ -23,7 +23,7 @@ class BotBrain(
     internal val advancedStrategies: Boolean = true,
     /** 仅用于自博弈回归：按位开关高手策略，定位哪一项在拖后腿。 */
     internal val advancedFeatures: Int = ADVANCED_ALL,
-) {
+) : PlayerBrain {
     private val rng = Random(seed)
     private val mc = MonteCarlo(Random(seed xor 0x5DEECE66DL))
     private val model = OpponentModel(
@@ -49,7 +49,7 @@ class BotBrain(
     }
 
     /** 每一手开始时调用，重置本手范围并累计对手手数。 */
-    fun onHandStarted(e: GameEngine) {
+    override fun onHandStarted(e: GameEngine) {
         val seats = e.players.filter { it.chips > 0 }.map { it.seat }
         model.onHandStarted(seats)
         trackedHand = e.handNumber
@@ -58,7 +58,7 @@ class BotBrain(
     }
 
     /** 在动作真正执行前调用，用于统计对手风格。 */
-    fun observeAction(e: GameEngine, seat: Int, action: Action) {
+    override fun observeAction(e: GameEngine, seat: Int, action: Action) {
         val p = e.players.getOrNull(seat) ?: return
         syncTracking(e)
         val toCall = max(0, e.currentBet - p.streetBet)
@@ -78,9 +78,9 @@ class BotBrain(
         if (action is Action.Raise) raisesThisStreet++
     }
 
-    fun statsJson(): String = model.toJson()
+    override fun statsJson(): String = model.toJson()
 
-    fun restoreStats(raw: String?) {
+    override fun restoreStats(raw: String?) {
         model.restore(raw)
     }
 
@@ -88,14 +88,14 @@ class BotBrain(
         difficulty == Difficulty.HARD && advancedStrategies &&
             (advancedFeatures and feature) != 0
 
-    fun styleLabel(seat: Int, tableSize: Int = 6): String = model.styleLabel(seat, tableSize)
+    override fun styleLabel(seat: Int, tableSize: Int): String = model.styleLabel(seat, tableSize)
 
-    fun playerStyle(seat: Int, tableSize: Int = 6): PlayerStyle =
+    override fun playerStyle(seat: Int, tableSize: Int): PlayerStyle =
         model.playerStyle(seat, tableSize)
 
-    fun seatProfile(seat: Int): SeatProfile = model.profile(seat)
+    override fun seatProfile(seat: Int): SeatProfile = model.profile(seat)
 
-    fun decide(e: GameEngine, seat: Int): Action {
+    override fun decide(e: GameEngine, seat: Int): Action {
         val p = e.players.getOrNull(seat) ?: return Action.Fold
         if (!p.inHand || p.folded || p.allIn) return Action.Fold
         syncTracking(e)

@@ -1,0 +1,316 @@
+package com.hfq.holdem.testing;
+
+import com.hfq.holdem.engine.CardUtil;
+import com.hfq.holdem.engine.ExploitProfile;
+import com.hfq.holdem.engine.GameEngine;
+import com.hfq.holdem.engine.HandEvaluator;
+import com.hfq.holdem.engine.MonteCarlo;
+import com.hfq.holdem.engine.OpponentModel;
+import com.hfq.holdem.engine.Phase;
+import com.hfq.holdem.engine.PlayerState;
+import com.hfq.holdem.engine.PreflopRanges;
+import com.hfq.holdem.engine.Street;
+
+import java.util.List;
+
+/**
+ * 把引擎局面编码成定长向量。纯查表/整数运算，不跑蒙特卡洛，训练时足够快；
+ * 端上推理用 Kotlin 复刻同一套编码。
+ *
+ * <p>维度固定为 {@link #D}=84：前 64 维是牌局本体，64-79 是对手建模摘要
+ * （HARD 决策依赖 OpponentModel 的读牌，特征里没有这些量 NN 永远学不到针对性），
+ * 80-83 是蒙特卡洛 equity（HARD 翻后决策的核心信号，静态牌力学不出听牌/半诈唬）。
+ * 改动维度必须同步端上实现与权重第一维。
+ */
+public final class ReferenceFeatures {
+    public static final int D = 84;
+    /** 牌局本体维度（对手特征从这开始）。 */
+    public static final int CORE = 64;
+    /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
+    public static final int MC_SIMS = 300;
+
+    public static final String[] FEATURE_NAMES = {
+        "bias", "pot_bb", "tocall_bb", "stack_bb", "pot_odds", "spr",
+        "curbet_bb", "minraise_bb", "opponents", "active_frac",
+        "preflop_pct", "hole_hi", "hole_lo", "hole_gap", "suited",
+        "board_size", "board_hi", "board_pairs", "made_cat", "made_strength",
+        "pos_after", "is_sb", "is_bb", "in_position", "flop", "turn", "river",
+        "tocall_ge_halfstack", "pot_ge_stack", "lastagg_self", "lastagg_bb",
+        "folded_frac", "allin_frac", "acted_frac", "my_committed_frac",
+        "pot_commit_ratio", "board0", "board1", "board2", "board3", "board4",
+        "rank2", "rank3", "rank4", "rank5", "rank6", "rank7", "rank8",
+        "rank9", "rankT", "rankJ", "rankQ", "rankK", "rankA",
+        "max_opp_stack_bb", "min_opp_stack_bb", "avg_opp_committed_bb",
+        "opp_raised", "limpers", "one", "half", "tocall_per_stack",
+        "raise_avail", "sqrt_pot_bb",
+        // ---- 对手建模摘要（64-79）----
+        "opp_avg_vpip", "opp_max_vpip", "opp_min_vpip", "opp_avg_pfr",
+        "opp_avg_fold_street", "opp_avg_fold_overall", "opp_avg_aggression",
+        "exploit_fold", "exploit_bluff", "exploit_value", "exploit_call",
+        "opp_avg_hands", "opp_frac_loose", "opp_frac_tight",
+        "last_raiser_vpip", "my_vpip",
+        "mc_equity", "mc_equity_minus_odds", "mc_equity_hu", "mc_valid",
+    };
+
+    static {
+        if (FEATURE_NAMES.length != D) {
+            throw new IllegalStateException("feature names != D");
+        }
+    }
+
+    private ReferenceFeatures() {}
+
+    /**
+     * @param e 引擎（必须处于 BETTING 且 toAct==seat）
+     * @param seat 决策座位
+     * @param model 决策座位视角的对手建模；null 时用中性先验
+     * @param out 长度 >= D 的输出数组
+     */
+    public static void extract(GameEngine e, int seat, OpponentModel model, double[] out) {
+        extractCore(e, seat, out);
+        extractOpponents(e, seat, model, out);
+    }
+
+    /** 兼容旧签名：无对手建模，对手特征全用中性先验。 */
+    public static void extract(GameEngine e, int seat, double[] out) {
+        extract(e, seat, null, out);
+    }
+
+    private static void extractCore(GameEngine e, int seat, double[] out) {
+        java.util.Arrays.fill(out, 0, CORE, 0.0);
+        PlayerState p = e.getPlayers().get(seat);
+        int bb = e.getBigBlind();
+        int pot = e.getPot();
+        int toCall = Math.max(0, e.getCurrentBet() - p.getStreetBet());
+        int stack = p.getChips();
+        int minTo = e.minRaiseToFor(seat);
+        int maxTo = e.maxRaiseToFor(seat);
+
+        out[0] = 1.0;
+        out[1] = pot / (double) bb;
+        out[2] = toCall / (double) bb;
+        out[3] = stack / (double) bb;
+        out[4] = toCall / (double) (pot + toCall + 1);
+        out[5] = pot > 0 ? Math.min(8.0, stack / (double) pot) : 8.0; // SPR capped
+        out[6] = e.getCurrentBet() / (double) bb;
+        out[7] = (minTo - p.getStreetBet()) / (double) bb;
+        out[27] = toCall >= stack * 0.5 && stack > 0 ? 1.0 : 0.0;
+        out[28] = pot >= Math.max(1, stack) ? 1.0 : 0.0;
+        out[61] = stack > 0 ? Math.min(1.0, toCall / (double) stack) : 1.0;
+        out[62] = maxTo > e.getCurrentBet() ? 1.0 : 0.0;
+        out[63] = Math.sqrt(pot / (double) bb);
+
+        int opponents = 0, active = 0, folded = 0, allin = 0, acted = 0;
+        int maxOppStack = 0, minOppStack = Integer.MAX_VALUE, committedSum = 0;
+        int oppRaised = 0, limpers = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getSeat() == seat) continue;
+            opponents++;
+            maxOppStack = Math.max(maxOppStack, q.getChips());
+            minOppStack = Math.min(minOppStack, q.getChips());
+            committedSum += q.getTotalCommitted();
+            if (q.getInHand() && !q.getFolded()) active++;
+            if (q.getFolded()) folded++;
+            if (q.getAllIn()) allin++;
+            if (q.getHasActed()) acted++;
+            String act = q.getLastAction();
+            if (act != null && (act.contains("raise") || act.contains("加注") || act.contains("bet") || act.contains("下注"))) oppRaised++;
+            if (q.getInHand() && !q.getFolded() && q.getHasActed() && q.getStreetBet() == bb) limpers++;
+        }
+        out[8] = opponents / 5.0;
+        out[9] = active / 5.0;
+        out[31] = folded / 5.0;
+        out[32] = allin / 5.0;
+        out[33] = acted / 5.0;
+        out[54] = maxOppStack / (double) bb;
+        out[55] = minOppStack == Integer.MAX_VALUE ? 0.0 : minOppStack / (double) bb;
+        out[56] = committedSum / (double) (bb * Math.max(1, opponents));
+        out[57] = oppRaised / 5.0;
+        out[58] = limpers / 5.0;
+        out[59] = 1.0;
+        out[60] = 0.5;
+
+        int[] hole = p.getHole();
+        double pct = 0.0;
+        if (hole.length == 2) {
+            int r0 = CardUtil.INSTANCE.rank(hole[0]), r1 = CardUtil.INSTANCE.rank(hole[1]);
+            int hi = Math.max(r0, r1), lo = Math.min(r0, r1);
+            pct = PreflopRanges.INSTANCE.percentile(hole);
+            out[10] = pct;
+            out[11] = (hi - 2) / 12.0;
+            out[12] = (lo - 2) / 12.0;
+            out[13] = (hi - lo) / 12.0;
+            out[14] = CardUtil.INSTANCE.suit(hole[0]) == CardUtil.INSTANCE.suit(hole[1]) ? 1.0 : 0.0;
+            out[41 + (r0 - 2)] += 0.5;
+            out[41 + (r1 - 2)] += 0.5;
+            out[34] = p.getTotalCommitted() / (double) Math.max(1, p.getTotalCommitted() + stack);
+        }
+        out[35] = pot / (double) Math.max(1, pot + p.getTotalCommitted());
+
+        java.util.List<Integer> board = e.getBoard();
+        out[15] = board.size() / 5.0;
+        int boardHi = 0;
+        int[] rankCount = new int[13];
+        for (int i = 0; i < board.size() && i < 5; i++) {
+            int r = CardUtil.INSTANCE.rank(board.get(i));
+            out[36 + i] = (r - 2) / 12.0;
+            boardHi = Math.max(boardHi, r);
+            rankCount[r - 2]++;
+            out[41 + (r - 2)] += 0.3;
+        }
+        out[16] = boardHi == 0 ? 0.0 : (boardHi - 2) / 12.0;
+        int pairs = 0;
+        for (int c : rankCount) if (c >= 2) pairs++;
+        out[17] = pairs / 3.0;
+
+        if (hole.length == 2 && !board.isEmpty()) {
+            int[] cards = new int[hole.length + board.size()];
+            System.arraycopy(hole, 0, cards, 0, hole.length);
+            for (int i = 0; i < board.size(); i++) cards[hole.length + i] = board.get(i);
+            int score = HandEvaluator.INSTANCE.score(cards);
+            out[18] = HandEvaluator.INSTANCE.category(score) / 8.0;
+            out[19] = Math.min(1.0, (score & 0xFFFFF) / 140000.0);
+        } else {
+            out[18] = 0.0;
+            out[19] = pct;
+        }
+
+        int n = e.getPlayers().size();
+        int dealer = e.getDealerSeat();
+        int[] blinds = blindSeats(e, n, dealer);
+        int sb = blinds[0], bbSeat = blinds[1];
+        int actorsAfter = ((dealer - seat) % n + n) % n;
+        out[20] = actorsAfter / (double) n;
+        out[21] = seat == sb ? 1.0 : 0.0;
+        out[22] = seat == bbSeat ? 1.0 : 0.0;
+        out[23] = actorsAfter <= 1 ? 1.0 : 0.0;
+        Street st = e.getStreet();
+        out[24] = st == Street.FLOP ? 1.0 : 0.0;
+        out[25] = st == Street.TURN ? 1.0 : 0.0;
+        out[26] = st == Street.RIVER ? 1.0 : 0.0;
+        out[29] = e.getLastAggressor() == seat ? 1.0 : 0.0;
+        out[30] = e.getLastAggressor() == bbSeat ? 1.0 : 0.0;
+    }
+
+    /** 对手建模摘要（64-79）：HARD 读牌依赖的核心统计与利用乘数。 */
+    private static void extractOpponents(GameEngine e, int seat, OpponentModel model, double[] out) {
+        // 中性先验（与 OpponentModel 查询函数的缺省收缩值一致）
+        double avgVpip = 0.33, maxVpip = 0.33, minVpip = 0.33, avgPfr = 0.10;
+        double avgFoldStreet = 0.45, avgFoldOverall = 0.45, avgAgg = 0.35;
+        double exFold = 0.45, exBluff = 1.0, exValue = 1.0, exCall = 1.0;
+        double avgHands = 0.0, fracLoose = 0.0, fracTight = 0.0;
+        double lastRaiserVpip = 0.33, myVpip = 0.33;
+
+        if (model != null) {
+            List<PlayerState> players = e.getPlayers();
+            List<Integer> activeSeats = new java.util.ArrayList<>();
+            for (PlayerState q : players) {
+                if (q.getSeat() != seat && q.getInHand() && !q.getFolded()) activeSeats.add(q.getSeat());
+            }
+            Street st = e.getStreet();
+            if (!activeSeats.isEmpty()) {
+                double sVpip = 0, sPfr = 0, sFoldS = 0, sFoldO = 0, sAgg = 0, sHands = 0;
+                maxVpip = 0.0; minVpip = 1.0;
+                int loose = 0, tight = 0;
+                for (int s : activeSeats) {
+                    double v = model.vpip(s);
+                    sVpip += v;
+                    if (v > maxVpip) maxVpip = v;
+                    if (v < minVpip) minVpip = v;
+                    if (v > 0.42) loose++;
+                    if (v < 0.22) tight++;
+                    sPfr += model.pfr(s);
+                    sFoldS += model.foldToBetOn(s, st);
+                    sFoldO += model.foldToBet(s);
+                    sAgg += model.aggression(s);
+                    sHands += model.handsSeen(s);
+                }
+                int k = activeSeats.size();
+                avgVpip = sVpip / k; maxVpip = Math.max(0.0, maxVpip); minVpip = Math.min(1.0, minVpip);
+                avgPfr = sPfr / k; avgFoldStreet = sFoldS / k; avgFoldOverall = sFoldO / k;
+                avgAgg = sAgg / k; avgHands = sHands / (double) k / 30.0;
+                fracLoose = (double) loose / k; fracTight = (double) tight / k;
+            }
+            // HARD 决策直接依赖的利用乘数（同 exploitFor 聚合口径）
+            ExploitProfile ep = model.exploitFor(activeSeats, e.getStreet());
+            exFold = ep.getFoldToBet();
+            exBluff = ep.getBluffMultiplier();
+            exValue = ep.getValueMultiplier();
+            exCall = ep.getCallMultiplier();
+            int la = e.getLastAggressor();
+            if (la >= 0 && la != seat) lastRaiserVpip = model.vpip(la);
+            myVpip = model.vpip(seat);
+        }
+
+        out[64] = avgVpip;
+        out[65] = maxVpip;
+        out[66] = minVpip;
+        out[67] = avgPfr;
+        out[68] = avgFoldStreet;
+        out[69] = avgFoldOverall;
+        out[70] = avgAgg;
+        out[71] = exFold;
+        out[72] = exBluff;
+        out[73] = exValue;
+        out[74] = exCall;
+        out[75] = Math.min(1.0, avgHands);
+        out[76] = fracLoose;
+        out[77] = fracTight;
+        out[78] = lastRaiserVpip;
+        out[79] = myVpip;
+
+        // ---- 蒙特卡洛 equity（80-83）：HARD 翻后决策的核心信号 ----
+        int[] hole = e.getPlayers().get(seat).getHole();
+        int toCall = Math.max(0, e.getCurrentBet() - e.getPlayers().get(seat).getStreetBet());
+        int pot = e.getPot();
+        int opponents = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getSeat() != seat && q.getInHand() && !q.getFolded()) opponents++;
+        }
+        boolean valid = hole.length == 2 && opponents > 0;
+        if (valid) {
+            // 按状态哈希固定种子：同一局面永远得到同一估计（BC/部署确定性）。
+            int h = 7777;
+            for (int c : hole) h = h * 31 + c;
+            for (int c : e.getBoard()) h = h * 31 + c;
+            h ^= (toCall * 31) ^ (e.getCurrentBet() * 17);
+            kotlin.random.Random kr = kotlin.random.RandomKt.Random(h);
+            kotlin.random.Random kr2 = kotlin.random.RandomKt.Random(h + 1);
+            double eq = new MonteCarlo(kr)
+                    .equity(hole, e.getBoard(), opponents, MC_SIMS, null);
+            double eqHu = opponents == 1 ? eq : new MonteCarlo(kr2)
+                    .equity(hole, e.getBoard(), 1, MC_SIMS, null);
+            out[80] = eq;
+            out[81] = eq - (toCall / (double) (pot + toCall + 1));
+            out[82] = eqHu;
+            out[83] = 1.0;
+        } else {
+            out[80] = 0.0;
+            out[81] = 0.0;
+            out[82] = 0.0;
+            out[83] = 0.0;
+        }
+    }
+
+    private static int[] blindSeats(GameEngine e, int n, int dealer) {
+        int inHand = 0;
+        for (PlayerState q : e.getPlayers()) if (q.getInHand()) inHand++;
+        int sb, bb;
+        if (inHand == 2) {
+            sb = dealer;
+            bb = nextInHand(e, dealer, n);
+        } else {
+            sb = nextInHand(e, dealer, n);
+            bb = nextInHand(e, sb, n);
+        }
+        return new int[] {sb, bb};
+    }
+
+    private static int nextInHand(GameEngine e, int from, int n) {
+        for (int i = 1; i <= n; i++) {
+            int s = ((from + i) % n + n) % n;
+            if (e.getPlayers().get(s).getInHand()) return s;
+        }
+        return from;
+    }
+}

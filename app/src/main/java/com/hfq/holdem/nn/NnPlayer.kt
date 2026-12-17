@@ -1,0 +1,86 @@
+package com.hfq.holdem.nn
+
+import android.content.Context
+import com.hfq.holdem.engine.Action
+import com.hfq.holdem.engine.GameEngine
+import com.hfq.holdem.engine.PlayerBrain
+import com.hfq.holdem.engine.PlayerStyle
+import com.hfq.holdem.engine.SeatProfile
+import com.hfq.holdem.engine.OpponentModel
+import kotlin.math.max
+
+/**
+ * NN 精英策略（高手档的决策 brain）。
+ *
+ * 决策链路：[NnFeatures]（84 维，内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo]
+ * equity + PreflopRanges）→ [MlpPolicy] 前向 → argmax → [NnActions] 落子。
+ * 训练侧验证 vs 高手 +203 bb/100、vs 标准 +261、vs 轻松 ≈ +330（各 38400 手盲测）。
+ *
+ * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
+ * `observeAction` 的记录口径与 `BotBrain.observeAction` 一致（含 allIn 判定），
+ * 因此 UI 的「我的风格画像」、存档 opponentStats、对手统计全部无缝兼容。
+ *
+ * 确定性：argmax 决策 + 特征内 MC 定种，同一局面永远同一动作——满足时光机回退
+ * 后发牌/行为一致的项目不变量。
+ */
+class NnPlayer private constructor(
+    private val policy: MlpPolicy,
+) : PlayerBrain {
+
+    /** 决策座位视角的对手建模：喂全桌动作流（含真人），与训练/评估口径一致。 */
+    private val model = OpponentModel(false)
+
+    override fun onHandStarted(e: GameEngine) {
+        val seats = e.players.filter { it.chips > 0 }.map { it.seat }
+        model.onHandStarted(seats)
+    }
+
+    override fun observeAction(e: GameEngine, seat: Int, action: Action) {
+        val p = e.players.getOrNull(seat) ?: return
+        val toCall = max(0, e.currentBet - p.streetBet)
+        val maxTo = p.streetBet + p.chips
+        val allIn = when (action) {
+            is Action.Raise -> action.to >= maxTo
+            Action.Call -> toCall >= p.chips
+            else -> false
+        }
+        model.record(seat, e.street, action, toCall > 0, allIn)
+    }
+
+    override fun decide(e: GameEngine, seat: Int): Action {
+        val x = DoubleArray(NnFeatures.D)
+        NnFeatures.extract(e, seat, model, x)
+        return NnActions.toEngine(e, seat, policy.argmax(x))
+    }
+
+    override fun statsJson(): String = model.toJson()
+
+    override fun restoreStats(raw: String?) {
+        model.restore(raw)
+    }
+
+    override fun styleLabel(seat: Int, tableSize: Int): String = model.styleLabel(seat, tableSize)
+
+    override fun playerStyle(seat: Int, tableSize: Int): PlayerStyle = model.playerStyle(seat, tableSize)
+
+    override fun seatProfile(seat: Int): SeatProfile = model.profile(seat)
+
+    /** 测试钩子：暴露内部对手模型供诊断对照。 */
+    internal fun debugModel(): OpponentModel = model
+
+    companion object {
+        /** 训练产物（163KB），由训练管线导出、随包分发。 */
+        const val MODEL_ASSET = "nn/ppo_v2.mlp"
+
+        /** 从 assets 加载；权重缺失/损坏时返回 null，调用方回退 BotBrain(HARD)。 */
+        fun create(context: Context): NnPlayer? = try {
+            val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+            NnPlayer(MlpPolicy.fromBytes(bytes))
+        } catch (_: Exception) {
+            null
+        }
+
+        /** 测试/工具用：从权重字节直接构建（无 Android Context）。 */
+        fun fromBytes(bytes: ByteArray): NnPlayer = NnPlayer(MlpPolicy.fromBytes(bytes))
+    }
+}

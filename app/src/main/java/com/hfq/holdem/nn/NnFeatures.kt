@@ -1,0 +1,320 @@
+package com.hfq.holdem.nn
+
+import com.hfq.holdem.engine.CardUtil
+import com.hfq.holdem.engine.GameEngine
+import com.hfq.holdem.engine.HandEvaluator
+import com.hfq.holdem.engine.MonteCarlo
+import com.hfq.holdem.engine.OpponentModel
+import com.hfq.holdem.engine.PreflopRanges
+import com.hfq.holdem.engine.Street
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * 把引擎局面编码成 84 维向量，与训练侧 `tools/nn/src/nn/Features.java` 逐位一致：
+ *
+ * - 0-63 牌局本体（底池/赔率/位置/成牌/牌面）
+ * - 64-79 对手建模摘要（HARD 决策依赖 `OpponentModel` 读牌）
+ * - 80-83 蒙特卡洛 equity（300 sims，按状态哈希定种，同一局面结果恒定）
+ *
+ * 与 Java 版相同循环序 + 共享同一套引擎类（MonteCarlo/OpponentModel/PreflopRanges），
+ * 同一 JVM 上对同一局面产出 bit 级一致的特征；`MlpPolicyTest`/`NnFeaturesTest` 守护此不变量。
+ * 改动维度必须同步训练侧与权重第一维。
+ */
+object NnFeatures {
+
+    const val D = 84
+
+    /** 牌局本体维度（对手特征从这开始）。 */
+    const val CORE = 64
+
+    /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
+    const val MC_SIMS = 300
+
+    /**
+     * @param e 引擎（必须处于 BETTING 且 toAct==seat）
+     * @param seat 决策座位
+     * @param model 决策座位视角的对手建模；null 时用中性先验
+     * @param dst 长度 >= D 的输出数组
+     */
+    fun extract(e: GameEngine, seat: Int, model: OpponentModel?, dst: DoubleArray) {
+        require(dst.size >= D) { "输出数组 ${dst.size} < $D" }
+        extractCore(e, seat, dst)
+        extractOpponents(e, seat, model, dst)
+    }
+
+    private fun extractCore(e: GameEngine, seat: Int, dst: DoubleArray) {
+        for (i in 0 until CORE) dst[i] = 0.0
+        val p = e.players[seat]
+        val bb = e.bigBlind
+        val pot = e.pot
+        val toCall = max(0, e.currentBet - p.streetBet)
+        val stack = p.chips
+        val minTo = e.minRaiseToFor(seat)
+        val maxTo = e.maxRaiseToFor(seat)
+
+        dst[0] = 1.0
+        dst[1] = pot / bb.toDouble()
+        dst[2] = toCall / bb.toDouble()
+        dst[3] = stack / bb.toDouble()
+        dst[4] = toCall / (pot + toCall + 1).toDouble()
+        dst[5] = if (pot > 0) min(8.0, stack / pot.toDouble()) else 8.0
+        dst[6] = e.currentBet / bb.toDouble()
+        dst[7] = (minTo - p.streetBet) / bb.toDouble()
+        dst[27] = if (toCall >= stack * 0.5 && stack > 0) 1.0 else 0.0
+        dst[28] = if (pot >= max(1, stack)) 1.0 else 0.0
+        dst[61] = if (stack > 0) min(1.0, toCall / stack.toDouble()) else 1.0
+        dst[62] = if (maxTo > e.currentBet) 1.0 else 0.0
+        dst[63] = sqrt(pot / bb.toDouble())
+
+        var opponents = 0
+        var active = 0
+        var folded = 0
+        var allin = 0
+        var acted = 0
+        var maxOppStack = 0
+        var minOppStack = Int.MAX_VALUE
+        var committedSum = 0
+        var oppRaised = 0
+        var limpers = 0
+        for (q in e.players) {
+            if (q.seat == seat) continue
+            opponents++
+            maxOppStack = max(maxOppStack, q.chips)
+            minOppStack = min(minOppStack, q.chips)
+            committedSum += q.totalCommitted
+            if (q.inHand && !q.folded) active++
+            if (q.folded) folded++
+            if (q.allIn) allin++
+            if (q.hasActed) acted++
+            val act = q.lastAction
+            if (act != null && (act.contains("raise") || act.contains("加注") || act.contains("bet") || act.contains("下注"))) {
+                oppRaised++
+            }
+            if (q.inHand && !q.folded && q.hasActed && q.streetBet == bb) limpers++
+        }
+        dst[8] = opponents / 5.0
+        dst[9] = active / 5.0
+        dst[31] = folded / 5.0
+        dst[32] = allin / 5.0
+        dst[33] = acted / 5.0
+        dst[54] = maxOppStack / bb.toDouble()
+        dst[55] = if (minOppStack == Int.MAX_VALUE) 0.0 else minOppStack / bb.toDouble()
+        dst[56] = committedSum / (bb * max(1, opponents)).toDouble()
+        dst[57] = oppRaised / 5.0
+        dst[58] = limpers / 5.0
+        dst[59] = 1.0
+        dst[60] = 0.5
+
+        val hole = p.hole
+        var pct = 0.0
+        if (hole.size == 2) {
+            val r0 = CardUtil.rank(hole[0])
+            val r1 = CardUtil.rank(hole[1])
+            val hi = max(r0, r1)
+            val lo = min(r0, r1)
+            pct = PreflopRanges.percentile(hole)
+            dst[10] = pct
+            dst[11] = (hi - 2) / 12.0
+            dst[12] = (lo - 2) / 12.0
+            dst[13] = (hi - lo) / 12.0
+            dst[14] = if (CardUtil.suit(hole[0]) == CardUtil.suit(hole[1])) 1.0 else 0.0
+            dst[41 + (r0 - 2)] += 0.5
+            dst[41 + (r1 - 2)] += 0.5
+            dst[34] = p.totalCommitted / max(1, p.totalCommitted + stack).toDouble()
+        }
+        dst[35] = pot / max(1, pot + p.totalCommitted).toDouble()
+
+        val board = e.board
+        dst[15] = board.size / 5.0
+        var boardHi = 0
+        val rankCount = IntArray(13)
+        for (i in board.indices) {
+            if (i >= 5) break
+            val r = CardUtil.rank(board[i])
+            dst[36 + i] = (r - 2) / 12.0
+            boardHi = max(boardHi, r)
+            rankCount[r - 2]++
+            dst[41 + (r - 2)] += 0.3
+        }
+        dst[16] = if (boardHi == 0) 0.0 else (boardHi - 2) / 12.0
+        var pairs = 0
+        for (c in rankCount) if (c >= 2) pairs++
+        dst[17] = pairs / 3.0
+
+        if (hole.size == 2 && board.isNotEmpty()) {
+            val cards = IntArray(hole.size + board.size)
+            hole.copyInto(cards)
+            for (i in board.indices) cards[hole.size + i] = board[i]
+            val score = HandEvaluator.score(cards)
+            dst[18] = HandEvaluator.category(score) / 8.0
+            dst[19] = min(1.0, (score and 0xFFFFF) / 140000.0)
+        } else {
+            dst[18] = 0.0
+            dst[19] = pct
+        }
+
+        val n = e.players.size
+        val dealer = e.dealerSeat
+        val blinds = blindSeats(e, n, dealer)
+        val sb = blinds[0]
+        val bbSeat = blinds[1]
+        val actorsAfter = ((dealer - seat) % n + n) % n
+        dst[20] = actorsAfter / n.toDouble()
+        dst[21] = if (seat == sb) 1.0 else 0.0
+        dst[22] = if (seat == bbSeat) 1.0 else 0.0
+        dst[23] = if (actorsAfter <= 1) 1.0 else 0.0
+        val st = e.street
+        dst[24] = if (st == Street.FLOP) 1.0 else 0.0
+        dst[25] = if (st == Street.TURN) 1.0 else 0.0
+        dst[26] = if (st == Street.RIVER) 1.0 else 0.0
+        dst[29] = if (e.lastAggressor == seat) 1.0 else 0.0
+        dst[30] = if (e.lastAggressor == bbSeat) 1.0 else 0.0
+    }
+
+    /** 对手建模摘要（64-79）：HARD 读牌依赖的核心统计与利用乘数。 */
+    private fun extractOpponents(e: GameEngine, seat: Int, model: OpponentModel?, dst: DoubleArray) {
+        // 中性先验（与 OpponentModel 查询函数的缺省收缩值一致）
+        var avgVpip = 0.33
+        var maxVpip = 0.33
+        var minVpip = 0.33
+        var avgPfr = 0.10
+        var avgFoldStreet = 0.45
+        var avgFoldOverall = 0.45
+        var avgAgg = 0.35
+        var exFold = 0.45
+        var exBluff = 1.0
+        var exValue = 1.0
+        var exCall = 1.0
+        var avgHands = 0.0
+        var fracLoose = 0.0
+        var fracTight = 0.0
+        var lastRaiserVpip = 0.33
+        var myVpip = 0.33
+
+        if (model != null) {
+            val activeSeats = ArrayList<Int>()
+            for (q in e.players) {
+                if (q.seat != seat && q.inHand && !q.folded) activeSeats.add(q.seat)
+            }
+            val st = e.street
+            if (activeSeats.isNotEmpty()) {
+                var sVpip = 0.0
+                var sPfr = 0.0
+                var sFoldS = 0.0
+                var sFoldO = 0.0
+                var sAgg = 0.0
+                var sHands = 0.0
+                maxVpip = 0.0
+                minVpip = 1.0
+                var loose = 0
+                var tight = 0
+                for (s in activeSeats) {
+                    val v = model.vpip(s)
+                    sVpip += v
+                    if (v > maxVpip) maxVpip = v
+                    if (v < minVpip) minVpip = v
+                    if (v > 0.42) loose++
+                    if (v < 0.22) tight++
+                    sPfr += model.pfr(s)
+                    sFoldS += model.foldToBetOn(s, st)
+                    sFoldO += model.foldToBet(s)
+                    sAgg += model.aggression(s)
+                    sHands += model.handsSeen(s)
+                }
+                val k = activeSeats.size
+                avgVpip = sVpip / k
+                maxVpip = max(0.0, maxVpip)
+                minVpip = min(1.0, minVpip)
+                avgPfr = sPfr / k
+                avgFoldStreet = sFoldS / k
+                avgFoldOverall = sFoldO / k
+                avgAgg = sAgg / k
+                avgHands = sHands / k.toDouble() / 30.0
+                fracLoose = loose / k.toDouble()
+                fracTight = tight / k.toDouble()
+            }
+            // HARD 决策直接依赖的利用乘数（同 exploitFor 聚合口径）
+            val ep = model.exploitFor(activeSeats, e.street)
+            exFold = ep.foldToBet
+            exBluff = ep.bluffMultiplier
+            exValue = ep.valueMultiplier
+            exCall = ep.callMultiplier
+            val la = e.lastAggressor
+            if (la >= 0 && la != seat) lastRaiserVpip = model.vpip(la)
+            myVpip = model.vpip(seat)
+        }
+
+        dst[64] = avgVpip
+        dst[65] = maxVpip
+        dst[66] = minVpip
+        dst[67] = avgPfr
+        dst[68] = avgFoldStreet
+        dst[69] = avgFoldOverall
+        dst[70] = avgAgg
+        dst[71] = exFold
+        dst[72] = exBluff
+        dst[73] = exValue
+        dst[74] = exCall
+        dst[75] = min(1.0, avgHands)
+        dst[76] = fracLoose
+        dst[77] = fracTight
+        dst[78] = lastRaiserVpip
+        dst[79] = myVpip
+
+        // ---- 蒙特卡洛 equity（80-83）：HARD 翻后决策的核心信号 ----
+        val hole = e.players[seat].hole
+        val toCall = max(0, e.currentBet - e.players[seat].streetBet)
+        val pot = e.pot
+        var opponents = 0
+        for (q in e.players) {
+            if (q.seat != seat && q.inHand && !q.folded) opponents++
+        }
+        val valid = hole.size == 2 && opponents > 0
+        if (valid) {
+            // 按状态哈希固定种子：同一局面永远得到同一估计（BC/部署确定性）。
+            var h = 7777
+            for (c in hole) h = h * 31 + c
+            for (c in e.board) h = h * 31 + c
+            h = h xor ((toCall * 31) xor (e.currentBet * 17))
+            val kr = Random(h)
+            val kr2 = Random(h + 1)
+            val eq = MonteCarlo(kr).equity(hole, e.board, opponents, MC_SIMS, null)
+            val eqHu = if (opponents == 1) eq else MonteCarlo(kr2).equity(hole, e.board, 1, MC_SIMS, null)
+            dst[80] = eq
+            dst[81] = eq - (toCall / (pot + toCall + 1).toDouble())
+            dst[82] = eqHu
+            dst[83] = 1.0
+        } else {
+            dst[80] = 0.0
+            dst[81] = 0.0
+            dst[82] = 0.0
+            dst[83] = 0.0
+        }
+    }
+
+    private fun blindSeats(e: GameEngine, n: Int, dealer: Int): IntArray {
+        var inHand = 0
+        for (q in e.players) if (q.inHand) inHand++
+        val sb: Int
+        val bb: Int
+        if (inHand == 2) {
+            sb = dealer
+            bb = nextInHand(e, dealer, n)
+        } else {
+            sb = nextInHand(e, dealer, n)
+            bb = nextInHand(e, sb, n)
+        }
+        return intArrayOf(sb, bb)
+    }
+
+    private fun nextInHand(e: GameEngine, from: Int, n: Int): Int {
+        for (i in 1..n) {
+            val s = ((from + i) % n + n) % n
+            if (e.players[s].inHand) return s
+        }
+        return from
+    }
+}

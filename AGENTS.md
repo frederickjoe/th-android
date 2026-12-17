@@ -193,11 +193,20 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.2 AI 难度
 
-| 难度 | 范围建模 | 对手利用 | sims | noise | 犯错 |
-|---|---|---|---|---|---|
-| EASY | 否（随机牌） | 否 | 320 | 0.090 | 2.5% 多跟/乱开一枪 |
-| NORMAL | 半精度（×0.5） | 否 | 600 | 0.055 | 无 |
-| HARD | 完整 | 完整 | 1400 | 0.010 | 无 |
+**高手档已由 NN 精英策略接管**（2026-12-17）：`GameViewModel.createBrain` 在 HARD 档创建
+`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v2.mlp`，163KB），权重缺失/损坏自动回退
+`BotBrain(HARD)`。`PlayerBrain` 接口统一两套实现，对手统计/风格画像/存档 opponentStats 无缝共用。
+盲测战绩（38400 手/项，种子与训练零重叠）：vs 旧高手 **+203 ± 33**、vs 标准 +261 ± 34、vs 轻松 ≈ +330。
+端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线精确相等）与 `NnFeaturesTest`（84 维 bit 级一致）守护。
+训练管线与历史见 `tools/nn/`（未入库）。
+
+| 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
+|---|---|---|---|---|---|---|
+| EASY | BotBrain | 否（随机牌） | 否 | 320 | 0.090 | 2.5% 多跟/乱开一枪 |
+| NORMAL | BotBrain | 半精度（×0.5） | 否 | 600 | 0.055 | 无 |
+| HARD | **NnPlayer**（回退：BotBrain） | 完整（MC equity 300 sims 进特征） | 完整（exploitFor 乘数进特征） | 1400* | 0.010* | 无 |
+
+*标注：HARD 行的 sims/noise/犯错描述的是回退引擎 BotBrain；NN 精英为纯前向推理，无采样噪声。
 
 高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
 
