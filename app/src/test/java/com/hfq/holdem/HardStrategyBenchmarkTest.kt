@@ -97,6 +97,9 @@ class HardStrategyBenchmarkTest {
                 previousHardMask,
                 Difficulty.HARD,
             ),
+            // 2026-12-17 起标准档与旧高手同配置（吃 advancedFeatures 位掩码 + VPIP 校准），
+            // 此对照衡量的不再是「高手 vs 旧标准」，而是「全特征 vs 旧掩码（31）」的差值，
+            // 预期与 all-vs-previous-hard 同量级（≈ +110），不再是历史上 vs 旧标准的 +279。
             Variant(
                 "all-vs-normal",
                 BotBrain.ADVANCED_ALL,

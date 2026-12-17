@@ -37,9 +37,9 @@
     <string name="difficulty_easy_label">Casual</string>
     <string name="difficulty_easy_desc">Bots make mistakes; good for relaxing</string>
     <string name="difficulty_normal_label">Standard</string>
-    <string name="difficulty_normal_desc">Plays by position and equity, and calculates pot odds</string>
+    <string name="difficulty_normal_desc">Reads hands, models opponents and adjusts</string>
     <string name="difficulty_hard_label">Expert</string>
-    <string name="difficulty_hard_desc">Reads hands, models opponents and adjusts</string>
+    <string name="difficulty_hard_desc">Elite policy: the strongest tier, clearly above Standard</string>
 
     <!-- streets -->
     <string name="street_preflop">Pre-flop</string>

@@ -42,7 +42,9 @@ enum class Difficulty(
     val noise: Double,
 ) {
     EASY(R.string.difficulty_easy_label, R.string.difficulty_easy_desc, 320, 0.090),
-    NORMAL(R.string.difficulty_normal_label, R.string.difficulty_normal_desc, 600, 0.055),
+    // 标准：2026-12-17 起与旧高手同配置（sims/noise 同 HARD，BotBrain 内各门控同样放开），
+    // 拉开与轻松档的差距；与高手的差距由 NN 精英策略（NnPlayer）承担。
+    NORMAL(R.string.difficulty_normal_label, R.string.difficulty_normal_desc, 1400, 0.010),
     HARD(R.string.difficulty_hard_label, R.string.difficulty_hard_desc, 1400, 0.010),
 }
 

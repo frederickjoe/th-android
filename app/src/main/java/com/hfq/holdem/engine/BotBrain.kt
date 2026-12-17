@@ -27,7 +27,8 @@ class BotBrain(
     private val rng = Random(seed)
     private val mc = MonteCarlo(Random(seed xor 0x5DEECE66DL))
     private val model = OpponentModel(
-        calibrated = difficulty == Difficulty.HARD && advancedStrategies,
+        // 标准档（2026-12-17 起与旧高手同配置）与高手一样按对手 VPIP 校准本手范围下限。
+        calibrated = difficulty != Difficulty.EASY && advancedStrategies,
     )
     private val profiles: List<BotProfile>
 
@@ -85,7 +86,7 @@ class BotBrain(
     }
 
     private fun featureOn(feature: Int): Boolean =
-        difficulty == Difficulty.HARD && advancedStrategies &&
+        difficulty != Difficulty.EASY && advancedStrategies &&
             (advancedFeatures and feature) != 0
 
     override fun styleLabel(seat: Int, tableSize: Int): String = model.styleLabel(seat, tableSize)
@@ -286,13 +287,11 @@ class BotBrain(
             else -> (difficulty.sims * 1.15).toInt()
         }.coerceIn(220, 1400)
 
-        // 轻松难度按随机牌估胜率；标准/高手使用对手范围，标准难度只采信七成。
+        // 轻松难度按随机牌估胜率；标准（2026-12-17 起与旧高手同配置）/高手使用完整对手范围。
         val floors = when (difficulty) {
             Difficulty.EASY -> null
-            Difficulty.NORMAL -> DoubleArray(opponents) { i ->
-                (model.floorFor(activeSeats[i]) * 0.50).coerceIn(0.0, 0.92)
-            }
-            Difficulty.HARD -> DoubleArray(opponents) { i -> model.floorFor(activeSeats[i]) }
+            Difficulty.NORMAL, Difficulty.HARD ->
+                DoubleArray(opponents) { i -> model.floorFor(activeSeats[i]) }
         }
         var equity = mc.equity(p.hole, e.board, opponents, sims, floors)
         equity = (equity + rng.nextDouble(-difficulty.noise, difficulty.noise))
@@ -302,7 +301,7 @@ class BotBrain(
         val potOdds = if (toCall > 0) toCall.toDouble() / (pot + toCall) else 0.0
         val inPosition = position.inPosition
 
-        val rawExploit = if (difficulty == Difficulty.HARD) {
+        val rawExploit = if (difficulty != Difficulty.EASY) {
             if (featureOn(ADVANCED_STREET_EXPLOIT)) {
                 model.exploitFor(activeSeats, e.street)
             } else {
@@ -315,7 +314,7 @@ class BotBrain(
         val valueMul = rawExploit.valueMultiplier
         val callMul = rawExploit.callMultiplier
         val baseFold = rawExploit.foldToBet
-        val advanced = difficulty == Difficulty.HARD && advancedStrategies
+        val advanced = difficulty != Difficulty.EASY && advancedStrategies
         val read = if (advanced) HandAnalyzer.read(p.hole, e.board) else null
         val oppAggr = activeSeats
             .map { model.aggression(it) }
@@ -468,11 +467,9 @@ class BotBrain(
         } else {
             0.0
         }
-        val callMargin = when (difficulty) {
-            Difficulty.EASY -> 0.07
-            Difficulty.NORMAL -> 0.04
-            Difficulty.HARD -> 0.0
-        } + (opponents - 1) * 0.025 - (if (inPosition) 0.01 else 0.0) +
+        // 轻松档多留安全边际；标准（与旧高手同配置）/高手按底池赔率精确跟注。
+        val callMargin = (if (difficulty == Difficulty.EASY) 0.07 else 0.0) +
+            (opponents - 1) * 0.025 - (if (inPosition) 0.01 else 0.0) +
             (if (toCall >= p.chips) 0.02 else 0.0) + advancedMargin
         val callThreshold = (potOdds + callMargin).coerceIn(0.0, 0.98)
 

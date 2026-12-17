@@ -203,10 +203,16 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
 |---|---|---|---|---|---|---|
 | EASY | BotBrain | 否（随机牌） | 否 | 320 | 0.090 | 2.5% 多跟/乱开一枪 |
-| NORMAL | BotBrain | 半精度（×0.5） | 否 | 600 | 0.055 | 无 |
+| NORMAL | BotBrain（=旧高手配置） | 完整 | 完整 | 1400 | 0.010 | 无 |
 | HARD | **NnPlayer**（回退：BotBrain） | 完整（MC equity 300 sims 进特征） | 完整（exploitFor 乘数进特征） | 1400* | 0.010* | 无 |
 
 *标注：HARD 行的 sims/noise/犯错描述的是回退引擎 BotBrain；NN 精英为纯前向推理，无采样噪声。
+
+**标准档已升级为旧高手配置**（2026-12-17）：sims 600→1400、noise 0.055→0.010，BotBrain 内
+范围建模（floors ×0.5→完整）、对手利用（exploitFor）、高级策略（读牌/SPR/多路/分街道）、
+VPIP 校准、callMargin 全部按「非轻松档」放开——标准档 ≡ 旧高手引擎，与轻松档拉开差距：
+标准 vs 轻松 30 种子×200 手实测 **+223.3 ± 81.7 bb/100**（旧标准 +167.1 ± 84.6）；
+标准(新) vs 标准(新) 自检 +23.5 ± 53.6（≈0，符合预期）。与高手的差距由 NN 承担（NN vs 旧高手 +203）。
 
 高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
 
@@ -218,7 +224,7 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 - 多路底池把所有对手的弃牌概率连乘，估计「全部弃牌」的概率。
 - 低 SPR（筹码底池比）时降低强牌阈值并加大下注；剩余筹码不超过约 1.25 倍底池时按 equity 阈值推满。
 
-高级策略由 `BotBrain.advancedStrategies` 与 `advancedFeatures` 位掩码控制，默认全开且仅 HARD 生效。这两个开关是自博弈 A/B 回归用的内部参数，不要在 UI 暴露。
+高级策略由 `BotBrain.advancedStrategies` 与 `advancedFeatures` 位掩码控制，默认全开且**所有非轻松档**（标准/高手）生效。这两个开关是自博弈 A/B 回归用的内部参数，不要在 UI 暴露。
 
 自博弈回归（6 人桌、100BB、并行基准，500 组种子 × 300 手）：相对加入本轮策略前的高手 AI 为 **+112.7 ± 26.6 bb/100（t=8.29）**，对标准 AI 为 **+278.9 ± 28.9（t=18.93）**。**曾经试过的 c-bet、强牌过牌埋伏、翻前挤压/4bet 诈唬会显著变弱（-51.7 ± 36.6，t=-2.77）；按对手弃牌率调整翻前偷盲/3bet 尺度也会拖后腿，均已移除，不要重新加回。**
 
@@ -522,7 +528,7 @@ HOLDEM_BENCH=1 BENCH_SEEDS=500 BENCH_HANDS=300 \
   --tests "com.hfq.holdem.HardStrategyBenchmarkTest" --rerun-tasks --console=plain
 ```
 
-- 可用 `BENCH_THREADS` 控制线程数。基准会对比「默认高手 vs 加本轮策略前的高手」和「默认高手 vs 标准 AI」，`diff` 应显著为正；记录结果到 4.2，避免把已经证明会变弱的策略重新加回来。
+- 可用 `BENCH_THREADS` 控制线程数。基准会对比「默认高手 vs 加本轮策略前的高手」和「默认高手 vs 标准 AI」，`diff` 应显著为正；2026-12-17 标准档升级为旧高手配置后，all-vs-normal 实为「全特征 vs 旧掩码 31」，量级 ≈ +110（与 all-vs-previous-hard 同源），历史 +278.9 ± 28.9 是对旧标准档的记录。记录结果到 4.2，避免把已经证明会变弱的策略重新加回来。
 - 只跑冒烟：`--tests "com.hfq.holdem.HardStrategyBenchmarkTest.selfPlayHarnessFinishesHands"`（不要设 `HOLDEM_BENCH`）。
 
 当前基线（2026-12，默认高手相对加街道/多路/SPR 策略前的高手）：**+112.7 ± 26.6 bb/100（t=8.29）**，对标准 AI **+278.9 ± 28.9（t=18.93）**。
