@@ -141,7 +141,7 @@ public final class AbRunner {
         Mlp net = Mlp.deserialize(bytes);
         Series s = run(net, seeds, hands, threads, seedOffset, oppDifficulty);
         System.out.println(s.report(model.getName() + (oppDifficulty == Difficulty.HARD ? "" : " vs " + oppDifficulty)));
-        if (args.length > 5 && args[5].equals("dump")) {
+        if (args.length > 6 && args[6].equals("dump")) {
             for (int i = 0; i < s.nnBb.length; i++) {
                 System.out.printf("seed %d: %.1f%n", i, s.nnBb[i]);
             }
