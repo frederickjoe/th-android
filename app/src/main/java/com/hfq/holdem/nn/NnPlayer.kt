@@ -12,9 +12,10 @@ import kotlin.math.max
 /**
  * NN 精英策略（高手档的决策 brain）。
  *
- * 决策链路：[NnFeatures]（84 维，内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo]
+ * 决策链路：[NnFeatures]（122 维，内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo]
  * equity + PreflopRanges）→ [MlpPolicy] 前向 → argmax → [NnActions] 落子。
- * 训练侧验证 vs 高手 +203 bb/100、vs 标准 +261、vs 轻松 ≈ +330（各 38400 手盲测）。
+ * 权重 ppo_v3（联盟自博弈 v3b，HARD 60%/冠军 20%/标准 20%）：12 族 1152 种子逐种子配对
+ * vs 前任 ppo_v2 **+47.4 bb/100（t=4.61）**，绝对强度 vs 旧高手规则引擎 +178.6。
  *
  * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
  * `observeAction` 的记录口径与 `BotBrain.observeAction` 一致（含 allIn 判定），
@@ -69,8 +70,8 @@ class NnPlayer private constructor(
     internal fun debugModel(): OpponentModel = model
 
     companion object {
-        /** 训练产物（163KB），由训练管线导出、随包分发。 */
-        const val MODEL_ASSET = "nn/ppo_v2.mlp"
+        /** 训练产物（ppo_v3，122 维特征 256×128 网络，524KB），由训练管线导出、随包分发。 */
+        const val MODEL_ASSET = "nn/ppo_v3.mlp"
 
         /** 从 assets 加载；权重缺失/损坏时返回 null，调用方回退 BotBrain(HARD)。 */
         fun create(context: Context): NnPlayer? = try {

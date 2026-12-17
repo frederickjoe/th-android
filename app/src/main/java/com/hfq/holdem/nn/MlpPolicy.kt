@@ -85,7 +85,7 @@ class MlpPolicy private constructor(
         /** 从二进制字节解析（大端）。 */
         fun fromBytes(bytes: ByteArray): MlpPolicy = fromStream(ByteArrayInputStream(bytes))
 
-        /** 从任意流解析；assets 用 `context.assets.open("nn/ppo_v2.mlp")` 传入。 */
+        /** 从任意流解析；assets 用 `context.assets.open("nn/ppo_v3.mlp")` 传入。 */
         fun fromStream(stream: InputStream): MlpPolicy {
             DataInputStream(BufferedInputStream(stream)).use { dis ->
                 val inDim = dis.readInt()

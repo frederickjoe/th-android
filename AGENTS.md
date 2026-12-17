@@ -193,12 +193,13 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.2 AI 难度
 
-**高手档已由 NN 精英策略接管**（2026-12-17）：`GameViewModel.createBrain` 在 HARD 档创建
-`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v2.mlp`，163KB），权重缺失/损坏自动回退
+**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v3**）：`GameViewModel.createBrain` 在 HARD 档创建
+`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v3.mlp`，524KB，122 维特征 256×128 网络），权重缺失/损坏自动回退
 `BotBrain(HARD)`。`PlayerBrain` 接口统一两套实现，对手统计/风格画像/存档 opponentStats 无缝共用。
-盲测战绩（38400 手/项，种子与训练零重叠）：vs 旧高手 **+203 ± 33**、vs 标准 +261 ± 34、vs 轻松 ≈ +330。
-端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线精确相等）与 `NnFeaturesTest`（84 维 bit 级一致）守护。
-训练管线与历史见 `tools/nn/`（未入库）。
+战绩（12 族 1152 种子 vs 旧高手规则引擎，每族 96×200）：**+178.6 bb/100**；逐种子配对 vs 前任 ppo_v2
+**+47.4（t=4.61，种子胜率 54.9%）**——确认层（55G/65G/75G 预定族）单独看 +29.2（t=1.25）不显著，
+靠扩样到 12 族过线，选型偏差的教训再次凸显。端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线
+精确相等）与 `NnFeaturesTest`（122 维 bit 级一致）守护。训练管线与历史见 `tools/nn/`。
 
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
 |---|---|---|---|---|---|---|
@@ -225,6 +226,13 @@ best 停留在 iter30 说明 iter30 之后的 PPO 更新在打联盟池的意义
 ③ 标准档升级后 BotBrain(NORMAL)≡BotBrain(HARD)，评估的「vs NORMAL」轴与「vs HARD」逐位相同，
 不再提供独立信息，将来评估泛化需另找锚点（如 EASY 或外部引擎）。
 122 维特征与联盟模式基建保留（append-only，旧模型只读前 84 维，行为不变），供后续训练尝试。
+
+**v3b（配比修正）换代成功**（2026-12-17）：从 v3a 的 best（iter30）续训 400 轮，池改 **HARD 60% /
+冠军 20% / 标准 20%**——v3a 的中段阴跌消失（跟踪值稳定 +150~+377）。4 候选盲测后 iter340/iter360
+领先，但确认轮（全新族 55G/65G/75G）推翻 iter360（65G 族 **-577 ± 117** 崩溃，第一轮领先是选择噪声）；
+iter340 逐种子配对（同种子同牌局同对手，AbRunner dump + 配对 t）初测 t=1.25 不显著，扩样到
+12 族 1152 对后 **+47.4（t=4.61）** 过线，正式换代为 `ppo_v3`。方法沉淀：多族盲测 + 逐种子配对检验
+（同种子=同牌局同对手，差值即纯策略差）是把「跟踪峰值」和「真实差距」分开的可靠工具。
 
 高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
 
