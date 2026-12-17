@@ -7,6 +7,7 @@
 #       常驻应答超时自动降级为一次性模式，不会卡死。跟踪评估每 EVAL_EVERY 轮一次
 #       （选型以多族盲测为准，跟踪仅用于 best 监控与坍缩保护）。
 # 用法: rl_loop3.sh <初始模型> [iters] [seeds] [hands] [lr] [critic_lr] [explore] [eval_seeds] [eval_hands] [ckpt] [eval_off] [champion] [league_hard] [league_champ] [eval_every]
+# 环境变量 MANIAC_PROB（默认 0）：以该概率把一个对手座位变成每手全下的 maniac 场景。
 #   champion（可选）：联盟对手池的冠军模型路径。提供后每种子对手按
 #   {HARD league_hard, 冠军 league_champ, 标准 余量} 抽取；缺省为 legacy 纯 HARD 对手。
 #   v3 实测：40/40/20 配比稀释对 HARD 火力；60/20/20 已验证可换代（ppo_v3）。
@@ -26,6 +27,7 @@ CHAMPION="${12:-}"
 LEAGUE_HARD_P="${13:-0.4}"
 LEAGUE_CHAMP_P="${14:-0.4}"
 EVAL_EVERY="${15:-20}"
+MANIAC_PROB="${MANIAC_PROB:-0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
@@ -78,10 +80,11 @@ fallback_oneshot() {
   fi
 }
 
-echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P eval_every=$EVAL_EVERY ==="
-CHAMP_ARG=()
+echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P maniac=$MANIAC_PROB eval_every=$EVAL_EVERY ==="
 if [ -n "$CHAMPION" ]; then
-  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P")
+  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P" "$MANIAC_PROB")
+else
+  CHAMP_ARG=("-" "0.4" "0.4" "$MANIAC_PROB")
 fi
 for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))

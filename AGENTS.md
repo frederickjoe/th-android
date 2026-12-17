@@ -68,10 +68,10 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **166 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
+当前共 **167 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
 
 - 牌型评估、蒙特卡洛胜率
-- NN 153 维特征（花色/听牌/牌面纹理）逐位一致性、旧 122 维 ppo_v3 前缀兼容、ppo_v4 端上全链路逐种子定盘
+- NN 153 维特征（花色/听牌/牌面纹理）逐位一致性、旧 122 维 ppo_v3 前缀兼容、ppo_v5 端上全链路逐种子定盘、全下疯子专项响应回归
 - 多人底池份额：观战胜率按在局玩家计算且相加恒为 100%，整数百分比用最大余数法取整
 - 牌局状态序列化 / 恢复
 - 固定种子发牌（时光机一致性）
@@ -194,13 +194,15 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.2 AI 难度
 
-**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v4**）：`GameViewModel.createBrain` 在 HARD 档创建
-`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v4.mlp`，586KB，153 维特征 256×128 网络），权重缺失/损坏自动回退
+**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v5**）：`GameViewModel.createBrain` 在 HARD 档创建
+`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v5.mlp`，586KB，153 维特征 256×128 网络），权重缺失/损坏自动回退
 `BotBrain(HARD)`。`PlayerBrain` 接口统一两套实现，对手统计/风格画像/存档 opponentStats 无缝共用。
 ppo_v4 在 ppo_v3 的 122 维特征后 append-only 追加 31 维花色/听牌/牌面纹理（见 4.2 下文）；24 个独立种子族 /
 2304 种子逐种子配对 vs ppo_v3 均值 **+92.6 bb/100**（开发 12 族 +95.2±22.0，t=8.48，胜率 61.4%；
-全新确认 12 族 +89.9±21.0，t=8.39，胜率 60.9%）。端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线
-精确相等）与 `NnFeaturesTest`（153 维 bit 级一致）守护；`MlpPolicyTest` 同时保留旧 122 维 ppo_v3 的前缀兼容检查。
+全新确认 12 族 +89.9±21.0，t=8.39，胜率 60.9%）。ppo_v5 在 ppo_v4 基础上加入全下疯子对手样本微调，
+修复了人类每手 all-in 时 NN 过度弃牌的问题（详见下文）；正常 6/9 人桌对 HARD 相对 ppo_v4 无显著回退。
+端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线精确相等）与 `NnFeaturesTest`（153 维 bit 级一致）守护；
+`MlpPolicyTest` 保留旧 122 维 ppo_v3 前缀兼容检查，`NnManiacResponseTest` 守住全下疯子响应。
 训练管线与历史见 `tools/nn/`。
 
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
@@ -256,6 +258,25 @@ blockerScore/vulnerable。`NnFeatures.kt`、`tools/nn/src/nn/Features.java`、`R
   PPO_BASE_LR=0.00002`。选 iter70（新行范数 ~1.10），开发 12 族（320G-540G）+95.2±22.0（t=8.48，胜率 61.4%），
   全新确认 12 族（560G-780G）+89.9±21.0（t=8.39，胜率 60.9%），合计均值 +92.6 bb/100，正式换代为 `ppo_v4`。
 - 旧 `ppo_v3.mlp` 仍留在 assets 作兼容回归；`MlpPolicy.forward` 接受 `x.size >= inDim`，旧模型只读前 122 维。
+
+**ppo_v5 全下疯子专项微调（2026-12-17）**：实测发现 `ppo_v4` 面对每手翻前 all-in 的玩家时，
+6 人桌 97.0% / 9 人桌 96.0% 弃牌（人类白拿盲注），因为原联盟池只有 HARD/冠军/NORMAL，没有这类分布外对手。
+解决方式不是推理端硬编码规则，而是训练时加入示例：
+
+- `tools/nn/src/nn/RlRollout.java` 新增 `args[11]`（对应 `rl_loop3.sh` 环境变量 `MANIAC_PROB`）：
+  以该概率在非 NN 座位中轮换选一个，变成“能加注就全下、否则跟注/过牌”的 maniac 对手，其余对手仍为共享 HARD；
+  `maniacProb=0` 时不消耗随机数，旧轨迹逐位不变。
+- 从 ppo_v4 以 lr 3e-5、64 种子×60 手/轮继续训练：先 80 轮 `MANIAC_PROB=0.25`，再从 iter80 续 110 轮
+  `MANIAC_PROB=0.4`（冠军固定 ppo_v4，HARD/冠军/标准=60/20/20，余量给 maniac），选定 runB iter110 为 `ppo_v5`。
+  选型教训：runB iter120 的 maniac 更激进，但正常 9 人桌配对 vs ppo_v4 掉到 -126.3±59.8（t=-4.14），故弃用。
+- 专项评估工具 `tools/nn/src/nn/ManiacEval.java`（128 种子×30 手，人类每手全下，其余座位都是 NN）：
+  - 6 人桌：ppo_v4 弃牌 97.0% / 跟注 2.8% / 人类净赢 +187.7 bb/100 / 破产 13/128
+    → ppo_v5 弃牌 78.6% / 跟注 17.9% / 人类净输 -258.2 bb/100 / 破产 120/128。
+  - 9 人桌：ppo_v4 弃牌 96.0% / 跟注 3.8% / 人类净赢 +255.8 bb/100 / 破产 32/128
+    → ppo_v5 弃牌 56.1% / 跟注 38.5% / 人类净输 -83.4 bb/100 / 破产 116/128。
+- 正常局回归（同种子配对 vs ppo_v4）：6 人桌 12 族 / 768 种子 **+2.5±28.3 bb/100（t=0.17）**；
+  9 人桌 6 族 / 384 种子 **-10.3±59.6 bb/100（t=-0.34）**，均无显著退化（9 人桌绝对强度仍为 +420.2±53.8 vs HARD）。
+  旧 `ppo_v4.mlp` 已由 `ppo_v5.mlp` 替换，历史权重在 git 记录中；`NnManiacResponseTest` 做端上专项回归。
 
 高手难度额外启用一组读牌策略（`engine/HandAnalyzer.kt`）：
 
@@ -630,7 +651,7 @@ JAVA_HOME=$JAVA_HOME ANDROID_HOME=$ANDROID_HOME \
 
 一次改动完成，至少满足：
 
-- [ ] `testDebugUnitTest` 全绿（当前 166 个，完整自博弈回归默认跳过）
+- [ ] `testDebugUnitTest` 全绿（当前 167 个，完整自博弈回归默认跳过）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复
 - [ ] 大厅 → 开始 → 至少打 1 手 → 开始下一手 → 发言/吐槽 → 日志
