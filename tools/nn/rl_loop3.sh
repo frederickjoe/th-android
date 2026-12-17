@@ -32,7 +32,9 @@ CMP="$OUT/ppo_current.mlp"
 BEST="$OUT/ppo_best.mlp"
 CRITIC="$OUT/critic.pt"
 rm -f "$CRITIC"
-cp "$MODEL" "$CMP"; cp "$MODEL" "$BEST"
+# 初始模型可能就是 BEST/FINAL 本身（如从上轮 best 续训），同文件时跳过拷贝。
+[ "$MODEL" -ef "$CMP" ] || cp "$MODEL" "$CMP"
+[ "$MODEL" -ef "$BEST" ] || cp "$MODEL" "$BEST"
 # hardProb=1.0 → 共享 HARD brain（与 AbRunner 评估口径逐手一致，raw 校准已验证）
 HARD_PROB=1.0
 mkdir -p "$OUT/ckpt3"
