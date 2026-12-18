@@ -12,8 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 超额下注未跟注部分的退回（uncalled bet refund）语义：
- * 退回的钱是玩家自己的本金，绝不能算进 winAmount / winners。
+ * 结算金额语义：
+ * - 摊牌时，没人跟的超额下注在结算前退回；退回的是玩家自己的本金，绝不能算进 winAmount / winners。
+ * - 弃牌结束时，赢家收走桌面上整堆底池（自己投入的部分也计入「赢得底池」），
+ *   与界面显示的底池金额一致；只有赢家短码全下时才退回他吃不到的超额部分。
  */
 class UncalledBetRefundTest {
 
@@ -43,11 +45,11 @@ class UncalledBetRefundTest {
 
     /**
      * 场景一：河牌下注 500，其他人全部弃牌。
-     * 下注者本手共投入 520（翻前 20 + 河牌 500），其中 500 没人跟、应退回；
-     * 真正赢下的只有底池 6×20 = 120。winAmount 必须是 120 而不是 620。
+     * 弃牌结束的赢家收走桌面上整堆底池（6 人各投入 20 + 河牌 500 = 620），
+     * 与界面显示的底池金额一致；自己投入的部分不算额外盈利，净筹码仍是 +100。
      */
     @Test
-    fun foldWin_winAmountExcludesUncalledExcess() {
+    fun foldWin_winnerCollectsWholeDisplayedPot() {
         val engine = GameEngine(config(), seed = 42L)
         assertTrue(engine.startHand())
         callPreflop(engine)
@@ -67,17 +69,17 @@ class UncalledBetRefundTest {
         assertEquals(Phase.HAND_OVER, engine.phase)
 
         val winner = engine.players[bettor]
-        // 退回的 500 不算赢：只有 120 进 winAmount / winners。
-        assertEquals(120, winner.winAmount)
-        assertEquals(mapOf(bettor to 120), engine.winners.toMap())
-        // 筹码守恒：1000 - 520 投入 + 500 退回 + 120 赢得 = 1100。
+        // 赢家收走整池：底池显示 620，winAmount 就是 620。
+        assertEquals(620, winner.winAmount)
+        assertEquals(mapOf(bettor to 620), engine.winners.toMap())
+        // 筹码守恒：1000 - 520 投入 + 620 赢得 = 1100。
         assertEquals(1100, winner.chips)
         engine.players.filter { it.seat != bettor }.forEach {
             assertEquals("弃牌者只损失翻前跟注", 980, it.chips)
         }
         assertEquals(6000, engine.players.sumOf { it.chips })
-        // 底池里实际收到的筹码也只有 120，飞行动画不会把退回部分再飞一遍。
-        assertEquals(120, ChipDenominations.total(engine.potChips))
+        // 底池账本保留整池，飞行动画把桌面上这堆筹码整体飞给赢家。
+        assertEquals(620, ChipDenominations.total(engine.potChips))
     }
 
     /**
@@ -150,10 +152,9 @@ class UncalledBetRefundTest {
     }
 
     /**
-     * 场景三：退回未跟注部分时不得整堆重排底池筹码。
+     * 场景三：弃牌结束不得整堆重排底池筹码。
      * 翻前 6 人各投入 20（小盲是两枚 10，其余是五枚 20），河牌下注 500 无人跟、全弃。
-     * 退回的 500 正好是账本里那枚 500 筹码：底池剩下的必须还是原来积累的
-     * {10×2, 20×5}，而不是把 120 重新贪心拆分出的 {20×6}。
+     * 账本必须保留积累出来的 {10×2, 20×5, 500×1}，而不是把 620 重新贪心拆分。
      */
     @Test
     fun foldWin_potLedgerKeepsAccumulatedChips() {
@@ -175,8 +176,8 @@ class UncalledBetRefundTest {
         assertEquals(Phase.HAND_OVER, engine.phase)
 
         // 桌面上看着积累起来的那堆筹码原样保留，赢钱动画飞的就是它。
-        assertEquals(mapOf(10 to 2, 20 to 5), engine.potChips)
-        assertEquals(120, ChipDenominations.total(engine.potChips))
-        assertEquals(7, engine.potChipStack.size)
+        assertEquals(mapOf(10 to 2, 20 to 5, 500 to 1), engine.potChips)
+        assertEquals(620, ChipDenominations.total(engine.potChips))
+        assertEquals(8, engine.potChipStack.size)
     }
 }

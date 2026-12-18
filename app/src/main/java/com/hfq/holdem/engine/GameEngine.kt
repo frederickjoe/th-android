@@ -574,6 +574,24 @@ class GameEngine(
     }
 
     /**
+     * 弃牌结束时退回赢家吃不到的超额投入：每个对手最多只输到赢家的投入额，
+     * 超出的部分原样退回（例如短码大盲全下 5、小盲弃牌时，小盲多出的 5 要退回）。
+     * 常见情况赢家投入最多，不会触发；此时整池原样归赢家。
+     */
+    private fun refundExcessOverWinner(winner: PlayerState) {
+        players.forEach { p ->
+            if (p.seat == winner.seat) return@forEach
+            val excess = p.totalCommitted - winner.totalCommitted
+            if (excess > 0) {
+                p.chips += excess
+                p.totalCommitted -= excess
+                p.streetBet = (p.streetBet - excess).coerceAtLeast(0)
+                removePotChips(excess)
+            }
+        }
+    }
+
+    /**
      * 从底池账本里取回 [refund]（未跟注部分退回下注者）。
      * 尽量原样拿走底池里已有的筹码：先试大面额整额取回——退回的通常就是
      * 刚才那笔超额下注本身；凑不齐再从小面额逐枚拿、拿最小一枚找零。
@@ -638,8 +656,11 @@ class GameEngine(
     }
 
     private fun finishByFold() {
-        returnUncalled()
         val winner = players.first { it.inHand && !it.folded }
+        // 弃牌结束：赢家收走桌面上整堆底池，自己投进去的部分也算「赢得底池」，
+        // 与界面显示的底池金额一致（否则会出现「底池 30、只赢 20」的错觉）。
+        // 只有赢家是短码全下、别人投得比他多时，才把赢家吃不到的超额部分退回。
+        refundExcessOverWinner(winner)
         val amount = pot
         winner.chips += amount
         winner.winAmount = amount
