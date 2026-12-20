@@ -12,6 +12,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.UUID
 
 /** OpenAI 兼容服务的连接配置。 */
 data class LlmConfig(
@@ -28,6 +29,9 @@ data class LlmConfig(
 object LlmService {
     private const val CONNECT_TIMEOUT = 10_000
     private const val READ_TIMEOUT = 60_000
+
+    /** OpenCode Go 网关要求每个对话带稳定的 x-opencode-session 头（Console/其它服务忽略即可）。 */
+    private val openCodeSessionId: String = UUID.randomUUID().toString()
 
     suspend fun fetchModels(config: LlmConfig): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
@@ -125,8 +129,16 @@ object LlmService {
         if (apiKey.isNotBlank()) {
             conn.setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
         }
+        if (isOpenCodeGateway(url)) {
+            conn.setRequestProperty("x-opencode-session", openCodeSessionId)
+        }
         return conn
     }
+
+    private fun isOpenCodeGateway(url: String): Boolean = runCatching {
+        val host = URL(url).host.lowercase()
+        host == "opencode.ai" || host.endsWith(".opencode.ai")
+    }.getOrDefault(false)
 
     private fun HttpURLConnection.readBody(code: Int): String {
         val stream = if (code in 200..299) inputStream else errorStream

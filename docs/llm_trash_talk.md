@@ -10,3 +10,11 @@
 - 连续点击多个机器人会排队处理：上一个请求完成并把发言写入时间线后，才用最新上下文开始下一个；最多排队 3 个。
 - 返回内容会去掉引号/“垃圾话：”前缀，不截断长度。
 - **不要把 API Key 写进代码、日志、提交或 AGENTS.md。**
+
+## OpenCode 网关配置
+
+- 走 **OpenCode Go 订阅**：Base URL 填 `https://opencode.ai/inference/go/openai/v1`
+  （模型 ID 如 `deepseek-v4.1-flash`）。应用会对 `opencode.ai` 自动附带稳定的
+  `x-opencode-session` 请求头；缺少它 Go 网关会返回 HTTP 400 `MissingSessionID`。
+- `https://opencode.ai/inference/openai/v1` 是 **Console 按量计费**端点，使用账户余额
+  （不是 Go 订阅）；余额为空返回 HTTP 402；免费模型（`*-free`）另受免费额度限制（HTTP 429）。
