@@ -32,9 +32,9 @@ BASE_LR = float(os.environ.get('PPO_BASE_LR', '0.00001'))
 
 
 class Critic(torch.nn.Module):
-    def __init__(self):
+    def __init__(self, in_dim):
         super().__init__()
-        self.f1 = torch.nn.Linear(D, 128)
+        self.f1 = torch.nn.Linear(in_dim, 128)
         self.f2 = torch.nn.Linear(128, 64)
         self.f3 = torch.nn.Linear(64, 1)
 
@@ -44,8 +44,9 @@ class Critic(torch.nn.Module):
         return self.f3(h).squeeze(-1)
 
 
-def read_traj(path):
-    """读取按手轨迹：每步 (state, action)，每手一个 reward。"""
+def read_traj(path, in_dim):
+    """读取按手轨迹：每步 (state[in_dim], action)，每手一个 reward。
+    153 维旧模型与 161 维桌型门控模型共用同一文件格式，in_dim 取模型第一维。"""
     states, actions, hand_of, hand_rewards = [], [], [], []
     with open(path, 'rb') as f:
         ntraj = struct.unpack('>i', f.read(4))[0]
@@ -54,7 +55,7 @@ def read_traj(path):
             for _ in range(nh):
                 n = struct.unpack('>i', f.read(4))[0]
                 for _ in range(n):
-                    states.append(struct.unpack(f'>{D}d', f.read(8 * D)))
+                    states.append(struct.unpack(f'>{in_dim}d', f.read(8 * in_dim)))
                     actions.append(struct.unpack('>i', f.read(4))[0])
                     hand_of.append(len(hand_rewards))
                 hand_rewards.append(struct.unpack('>d', f.read(8))[0])
@@ -79,6 +80,12 @@ def make_net(model_path):
         return {'diff': True, 'w_old': w_old, 'w_new': w_new, 'rest': rest}
     params = [p.detach().clone().requires_grad_(True) for p in (W1, b1, W2, b2, W3, b3)]
     return {'diff': False, 'params': params}
+
+
+def net_in_dim(net):
+    if net['diff']:
+        return net['w_old'].shape[0] + net['w_new'].shape[0]
+    return net['params'][0].shape[0]
 
 
 def forward_logits(net, x):
@@ -108,8 +115,9 @@ def policy_update(net, X, A, R, HAND, lr, critic_lr, critic_path, critic_state, 
     critic_state：上一迭代的 critic 权重（None = 全新初始化）；训练后落盘并返回新状态。
     """
     # ---- critic：回归每手回报（Adam 每次重建，与一次性模式语义一致）----
-    critic = Critic()
-    if critic_state is not None:
+    in_dim = X.shape[1]
+    critic = Critic(in_dim)
+    if critic_state is not None and critic_state['f1.weight'].shape[1] == in_dim:
         critic.load_state_dict(critic_state)
     c_opt = torch.optim.Adam(critic.parameters(), lr=critic_lr)
     R_hand = R[HAND]  # 每步展开成所在手的回报
@@ -224,7 +232,7 @@ def serve(model_path, critic_path, out_dir, lr, critic_lr):
             print(f'serve: unknown op {op}', flush=True)
             continue
         t0 = time.time()
-        X, A, HAND, R = read_traj(parts[1])
+        X, A, HAND, R = read_traj(parts[1], net_in_dim(net))
         print(f'PPO batch: steps={len(A)} hands={len(R)} r_mean={R.mean():.3f} r_std={R.std():.3f}', flush=True)
         critic_state = policy_update(net, X, A, R, HAND, lr, critic_lr,
                                      critic_path, critic_state, out_next, t0)
@@ -242,8 +250,9 @@ LR = float(sys.argv[4]) if len(sys.argv) > 4 else 0.0001
 CRITIC_LR = float(sys.argv[5]) if len(sys.argv) > 5 else 0.001
 CRITIC_PATH = sys.argv[6] if len(sys.argv) > 6 else 'tools/nn/build/critic.pt'
 
-X, A, HAND, R = read_traj(TRAJ)
-print(f'PPO batch: steps={len(A)} hands={len(R)} r_mean={R.mean():.3f} r_std={R.std():.3f}', flush=True)
+net = make_net(MODEL)
+X, A, HAND, R = read_traj(TRAJ, net_in_dim(net))
+print(f'PPO batch: dim={net_in_dim(net)} steps={len(A)} hands={len(R)} r_mean={R.mean():.3f} r_std={R.std():.3f}', flush=True)
 
 critic_state = None
 if os.path.exists(CRITIC_PATH):
@@ -251,5 +260,4 @@ if os.path.exists(CRITIC_PATH):
 else:
     print('critic: fresh init', flush=True)
 t0 = time.time()
-net = make_net(MODEL)
 policy_update(net, X, A, R, HAND, LR, CRITIC_LR, CRITIC_PATH, critic_state, OUT, t0)

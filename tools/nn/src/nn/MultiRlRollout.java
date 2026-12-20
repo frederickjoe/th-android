@@ -23,8 +23,12 @@ import java.util.concurrent.*;
  * <p>用法：
  * <pre>
  *   java -cp ... nn.MultiRlRollout &lt;model&gt; &lt;seeds&gt; &lt;hands&gt; &lt;threads&gt; &lt;explore&gt; &lt;salt&gt; \
- *       &lt;out.dat&gt; [champion|-] [leagueHard] [leagueChamp] [gtoProb] [lateProb] [tablesCsv]
+ *       &lt;out.dat&gt; [champion|-] [leagueHard] [leagueChamp] [gtoProb] [lateProb] [tablesCsv] \
+ *       [startChipsCsv] [oppMixCsv]
  * </pre>
+ * 可选 startChipsCsv（如 500,1000,2000,4000,5000）：每个种子随机起始筹码；
+ * 可选 oppMixCsv（hard,champ,gto,easy,maniac 5 个权重）：按座位逐座混合对手（每局重抽），
+ * 缺省保持旧版整局统一对手池行为与随机流不变。
  */
 public final class MultiRlRollout {
     private static final long BASE_SEED = 20261216L;
@@ -49,18 +53,19 @@ public final class MultiRlRollout {
 
     public static Traj one(int seedIdx, int hands, Mlp net, Mlp champion,
                            double leagueHard, double leagueChamp, double gtoProb,
-                           double lateProb, int[] tables,
+                           double lateProb, int[] tables, int[] startChoices, double[] oppMix,
                            boolean nnOnEven, double explore, long seedSalt) {
         long seed = BASE_SEED + seedIdx * 1_000_003L + seedSalt;
         Random r = new Random(seed ^ 0xA5A5A5A5L);
         int table = tables[r.nextInt(tables.length)];
+        int startChips = startChoices.length > 1 ? startChoices[r.nextInt(startChoices.length)] : startChoices[0];
 
-        RoomConfig cfg = new RoomConfig(table, START, 10, BB, Difficulty.HARD, "P", "😎", 500);
+        RoomConfig cfg = new RoomConfig(table, startChips, 10, BB, Difficulty.HARD, "P", "😎", 500);
         GameEngine e = new GameEngine(cfg, seed);
 
-        // 对手池：整局（单个种子）统一对手类型；champion 非空启用联盟。
+        // 对手池：缺省（oppMix==null）整局统一对手类型；给定 oppMix 时按座位逐座混合、每局重抽。
         int oppKind = 0; // 0=HARD, 1=冠军 NN, 2=NORMAL, 3=GTO
-        if (champion != null) {
+        if (oppMix == null && champion != null) {
             double u = r.nextDouble();
             if (u < leagueHard) oppKind = 0;
             else if (u < leagueHard + leagueChamp) oppKind = 1;
@@ -70,11 +75,18 @@ public final class MultiRlRollout {
         // 角色按当前存活座位交替分配（保证双方都有人）；缩桌或开新局时重排。
         boolean[] isNn = new boolean[table];
         for (int s = 0; s < table; s++) isNn[s] = ((s & 1) == 0) == nnOnEven;
+        int[] seatKind = new int[table];
+        if (oppMix != null) assignSeatKinds(r, seatKind, isNn, oppMix);
 
-        BotBrain shared;
+        BotBrain shared = null;
+        BotBrain hardBrain = null, easyBrain = null;
         BotBrain[] opps = new BotBrain[table];
         GtoBrain gto = null;
-        if (champion == null) {
+        if (oppMix != null) {
+            hardBrain = new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511);
+            easyBrain = new BotBrain(Difficulty.EASY, seed ^ 0x5DEECE66DL, true, 511);
+            gto = new GtoBrain(seed ^ 0x9E3779B97F4A7C15L);
+        } else if (champion == null) {
             shared = new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511);
         } else if (oppKind == 1) {
             shared = null;
@@ -109,7 +121,7 @@ public final class MultiRlRollout {
                 boolean[] liveSeat = new boolean[table];
                 for (int i = 0; i < liveCount; i++) liveSeat[order.get(i)] = true;
                 if (liveCount == table) {
-                    for (PlayerState p : e.getPlayers()) p.setChips(START);
+                    for (PlayerState p : e.getPlayers()) p.setChips(startChips);
                 } else {
                     // 随机权重在存活座位间分整桌总筹码（深码/短码并存，贴近淘汰后分布）。
                     for (PlayerState p : e.getPlayers()) p.setChips(0);
@@ -119,7 +131,7 @@ public final class MultiRlRollout {
                         w[i] = 0.6 + r.nextDouble() * 1.4;
                         wsum += w[i];
                     }
-                    int remaining = table * START;
+                    int remaining = table * startChips;
                     double remainingW = wsum;
                     for (int i = 0; i < liveCount; i++) {
                         int chips;
@@ -145,14 +157,21 @@ public final class MultiRlRollout {
                         roleIdx++;
                     }
                 }
+                if (oppMix != null) assignSeatKinds(r, seatKind, isNn, oppMix);
             }
 
             int[] before = new int[table];
             for (int s = 0; s < table; s++) before[s] = e.getPlayers().get(s).getChips();
             if (!e.startHand()) break;
-            if (shared != null) shared.onHandStarted(e);
-            if (gto != null) gto.onHandStarted(e);
-            for (BotBrain b : opps) if (b != null) b.onHandStarted(e);
+            if (oppMix != null) {
+                hardBrain.onHandStarted(e);
+                easyBrain.onHandStarted(e);
+                gto.onHandStarted(e);
+            } else {
+                if (shared != null) shared.onHandStarted(e);
+                if (gto != null) gto.onHandStarted(e);
+                for (BotBrain b : opps) if (b != null) b.onHandStarted(e);
+            }
             BcCollector.feedHandStarted(featsModel, e);
             HandSeg seg = new HandSeg();
             int guard = 0;
@@ -163,12 +182,24 @@ public final class MultiRlRollout {
                     if (seat < 0) break;
                     Action a;
                     if (isNn[seat]) {
-                        double[] x = new double[Math.max(Features.D, net.in > Features.D ? Features.GATED_D : Features.D)];
+                        double[] x = new double[Math.max(Features.D, Features.featureDimFor(net.in))];
                         Features.extract(e, seat, featsModel, x);
                         int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
                         seg.states.add(x);
                         seg.actions.add(ai);
                         a = Actions.toEngine(e, seat, ai);
+                    } else if (oppMix != null) {
+                        int k = seatKind[seat];
+                        if (k == 0) a = hardBrain.decide(e, seat);
+                        else if (k == 3) a = easyBrain.decide(e, seat);
+                        else if (k == 2) a = gto.decide(e, seat);
+                        else if (k == 4) a = maniacAction(e, seat);
+                        else if (champion == null) a = hardBrain.decide(e, seat);
+                        else {
+                            double[] cx = new double[Features.featureDimFor(champion.in)];
+                            Features.extract(e, seat, featsModel, cx);
+                            a = Actions.toEngine(e, seat, champion.argmax(cx));
+                        }
                     } else if (shared != null) {
                         a = shared.decide(e, seat);
                     } else if (gto != null) {
@@ -177,11 +208,15 @@ public final class MultiRlRollout {
                         a = opps[seat].decide(e, seat);
                     } else {
                         // 冠军 NN 座位：argmax，无探索，与 learner 共享特征模型。
-                        double[] cx = new double[Math.max(Features.D, champion.in > Features.D ? Features.GATED_D : Features.D)];
+                        double[] cx = new double[Features.featureDimFor(champion.in)];
                         Features.extract(e, seat, featsModel, cx);
                         a = Actions.toEngine(e, seat, champion.argmax(cx));
                     }
-                    if (shared != null) shared.observeAction(e, seat, a);
+                    if (oppMix != null) {
+                        hardBrain.observeAction(e, seat, a);
+                        easyBrain.observeAction(e, seat, a);
+                        gto.observeAction(e, seat, a);
+                    } else if (shared != null) shared.observeAction(e, seat, a);
                     else if (gto != null) gto.observeAction(e, seat, a);
                     else {
                         for (BotBrain b : opps) if (b != null) b.observeAction(e, seat, a);
@@ -217,6 +252,29 @@ public final class MultiRlRollout {
         return traj;
     }
 
+    private static Action maniacAction(GameEngine e, int seat) {
+        PlayerState p = e.getPlayers().get(seat);
+        int maxTo = e.maxRaiseToFor(seat);
+        if (maxTo > e.getCurrentBet()) return new Action.Raise(maxTo);
+        int toCall = Math.max(0, e.getCurrentBet() - p.getStreetBet());
+        return toCall > 0 ? Action.Call.INSTANCE : Action.Check.INSTANCE;
+    }
+
+    /** 按 oppMix=[hard, champ, gto, easy, maniac] 给每个非 learner 座位抽对手类型。 */
+    private static void assignSeatKinds(Random r, int[] seatKind, boolean[] isNn, double[] mix) {
+        for (int s = 0; s < seatKind.length; s++) {
+            if (isNn[s]) { seatKind[s] = -1; continue; }
+            double u = r.nextDouble();
+            double acc = 0.0;
+            int k = mix.length - 1;
+            for (int i = 0; i < mix.length; i++) {
+                acc += mix[i];
+                if (u < acc) { k = i; break; }
+            }
+            seatKind[s] = k;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         File model = new File(args[0]);
         int seeds = Integer.parseInt(args[1]);
@@ -239,6 +297,30 @@ public final class MultiRlRollout {
             tables = new int[parts.length];
             for (int i = 0; i < parts.length; i++) tables[i] = Integer.parseInt(parts[i].trim());
         }
+        String startsCsv = args.length > 13 ? args[13] : "";
+        int[] startChoices;
+        if (startsCsv.isEmpty()) {
+            startChoices = new int[] {START};
+        } else {
+            String[] parts = startsCsv.split(",");
+            startChoices = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) startChoices[i] = Integer.parseInt(parts[i].trim());
+        }
+        String mixCsv = args.length > 14 ? args[14] : "";
+        double[] oppMix = null;
+        if (!mixCsv.isEmpty()) {
+            String[] parts = mixCsv.split(",");
+            if (parts.length != 5) throw new IllegalArgumentException("oppMix must be hard,champ,gto,easy,maniac");
+            oppMix = new double[5];
+            double sum = 0;
+            for (int i = 0; i < 5; i++) {
+                oppMix[i] = Double.parseDouble(parts[i].trim());
+                if (oppMix[i] < 0) throw new IllegalArgumentException("negative oppMix");
+                sum += oppMix[i];
+            }
+            if (sum <= 0) throw new IllegalArgumentException("oppMix sum must be > 0");
+            for (int i = 0; i < 5; i++) oppMix[i] /= sum;
+        }
         if (leagueHard + leagueChamp + gtoProb > 1.0 + 1e-9) {
             throw new IllegalArgumentException("league probs sum > 1");
         }
@@ -249,13 +331,15 @@ public final class MultiRlRollout {
         final Mlp champ = champion;
         final double lh = leagueHard, lc = leagueChamp, gp = gtoProb, lp = lateProb;
         final int[] tbs = tables;
+        final int[] starts = startChoices;
+        final double[] mix = oppMix;
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, seeds));
         List<Future<Traj>> fs = new ArrayList<>();
         for (int i = 0; i < seeds; i++) {
             final int idx = i;
             final boolean onEven = (idx & 1) == 0;
             fs.add(pool.submit(() -> one(idx, hands, net.copy(), champ, lh, lc, gp, lp, tbs,
-                    onEven, explore, salt)));
+                    starts, mix, onEven, explore, salt)));
         }
         List<Traj> trajs = new ArrayList<>();
         try { for (Future<Traj> f : fs) trajs.add(f.get()); }
