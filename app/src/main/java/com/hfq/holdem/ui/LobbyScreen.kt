@@ -168,9 +168,9 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(horizontal = 22.dp)
-                // 底部固定区（开始 + 联机 + 说明 + 导航栏）约 145~195dp，留足余量，
+                // 底部固定区（开始 + 联机 + 说明 + 导航栏）留足余量，
                 // 展开自定义难度时最后一行也能完整滚到按钮上方。
-                .padding(bottom = 220.dp),
+                .padding(bottom = 180.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(10.dp))
