@@ -14,6 +14,7 @@ import com.hfq.holdem.engine.BotBrain
 import com.hfq.holdem.engine.PlayerBrain
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.ChipDenominations
+import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.MonteCarlo
 import com.hfq.holdem.engine.Phase
@@ -59,7 +60,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var pendingPokeRequester = -1
 
     private var engine: GameEngine? = null
-    private var brain: PlayerBrain? = null
+    private var brains: Map<Difficulty, PlayerBrain> = emptyMap()
     private var job: Job? = null
     private var speechJob: Job? = null
     private val talkQueue = ArrayDeque<Int>()
@@ -136,7 +137,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         lastPersistElapsed = 0L
         val newEngine = GameEngine(config)
         engine = newEngine
-        brain = createBrain(config.difficulty, config.playerCount)
+        brains = createBrains(config)
         ui = ui.copy(
             screen = Screen.GAME,
             config = config,
@@ -206,9 +207,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             newEngine.players.getOrNull(h.seat)?.let { p ->
                 p.name = h.name
                 p.avatar = h.avatar
+                // 远程真人不是机器人：清掉该座位继承的机器人难度，避免头像显示难度徽章。
+                p.difficulty = null
             }
         }
-        brain = createBrain(config.difficulty, config.playerCount)
+        brains = createBrains(config)
         timeMachineEnabled = false
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
@@ -249,7 +252,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         chipsAtHandStart = chipsBefore
         lastRecordedHand = -1
         clearWinRate()
-        brain?.onHandStarted(e)
+        notifyHandStarted(e)
         refresh()
         drive()
     }
@@ -257,7 +260,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private fun drive() {
         job?.cancel()
         val e = engine ?: return
-        val b = brain ?: return
+        if (brains.isEmpty()) return
         job = viewModelScope.launch {
             while (isActive) {
                 when (e.phase) {
@@ -329,11 +332,12 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                         awaitChipFlights()
                         thinkingSeat = seat
                         refresh()
+                        val b = seatBrain(e, seat) ?: return@launch
                         val action = withContext(Dispatchers.Default) { b.decide(e, seat) }
                         delay(420L + Random.nextLong(520L))
                         if (!isActive) return@launch
                         if (e.phase == Phase.BETTING && e.toAct == seat) {
-                            b.observeAction(e, seat, action)
+                            observeAll(e, seat, action)
                             val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
                             val winsBefore = e.players.map { it.winAmount }.toIntArray()
                             e.applyAction(seat, action)
@@ -352,7 +356,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val e = engine ?: return
         if (ui.gameOver) return
         if (e.canAct(0)) {
-            brain?.observeAction(e, 0, action)
+            observeAll(e, 0, action)
             val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
             val winsBefore = e.players.map { it.winAmount }.toIntArray()
             e.applyAction(0, action)
@@ -371,7 +375,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val e = engine ?: return
         if (ui.gameOver) return
         if (e.phase != Phase.BETTING || e.toAct != seat || !e.canAct(seat)) return
-        brain?.observeAction(e, seat, action)
+        observeAll(e, seat, action)
         val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
         val winsBefore = e.players.map { it.winAmount }.toIntArray()
         e.applyAction(seat, action)
@@ -447,7 +451,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
-        brain?.onHandStarted(e)
+        notifyHandStarted(e)
         refresh()
         drive()
     }
@@ -473,7 +477,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
-        brain?.onHandStarted(e)
+        notifyHandStarted(e)
         refresh()
         drive()
     }
@@ -503,7 +507,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         recordChipFlights(e, IntArray(e.players.size), IntArray(e.players.size))
         lastRecordedHand = -1
         clearWinRate()
-        brain?.onHandStarted(e)
+        notifyHandStarted(e)
         refresh()
         drive()
     }
@@ -529,7 +533,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         bubbleSpeech = null
         job = null
         engine = null
-        brain = null
+        brains = emptyMap()
         thinkingSeat = -1
         speechBusySeat = -1
         speechError = null
@@ -583,7 +587,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                     ?: return@launch
                 job = null
                 e.restoreFrom(parsed)
-                brain?.restoreStats(point.opponentStatsJson)
+                restoreAllStats(point.opponentStatsJson)
 
                 sessionLog.clear()
                 sessionLog.addAll(point.sessionLog)
@@ -637,7 +641,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 lastRecordedHand = lastRecordedHand,
                 loggedHand = loggedHand,
                 loggedLines = loggedLines,
-                opponentStatsJson = brain?.statsJson() ?: "",
+                opponentStatsJson = primaryBrain?.statsJson() ?: "",
             ),
         )
         while (timeMachinePoints.size > TIME_MACHINE_LIMIT) timeMachinePoints.removeFirst()
@@ -1290,6 +1294,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 avatar = p.avatar,
                 isHuman = p.isHuman,
                 chips = p.chips,
+                difficulty = p.difficulty,
                 bet = p.streetBet,
                 hole = p.hole.toList(),
                 faceUp = p.hole.isNotEmpty() &&
@@ -1309,7 +1314,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             )
         }
 
-        val humanProfile = brain?.seatProfile(0)?.let { p ->
+        val humanProfile = primaryBrain?.seatProfile(0)?.let { p ->
             PlayerProfileUi(
                 hands = p.hands,
                 vpipHands = p.vpipHands,
@@ -1320,7 +1325,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 raisesVsBet = p.raisesVsBet,
                 aggressiveActions = p.aggressiveActions,
                 passiveActions = p.passiveActions,
-                style = brain?.playerStyle(0, e.players.size) ?: com.hfq.holdem.engine.PlayerStyle.UNKNOWN,
+                style = primaryBrain?.playerStyle(0, e.players.size) ?: com.hfq.holdem.engine.PlayerStyle.UNKNOWN,
             )
         }
 
@@ -1419,7 +1424,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 lastRecordedHand = lastRecordedHand,
                 loggedHand = loggedHand,
                 loggedLines = loggedLines,
-                opponentStatsJson = brain?.statsJson() ?: "",
+                opponentStatsJson = primaryBrain?.statsJson() ?: "",
                 timeline = talkTimeline.toList(),
             ),
         )
@@ -1431,10 +1436,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
      * 权重缺失/损坏时回退规则引擎；轻松/标准档维持 BotBrain 不变。
      */
     private fun createBrain(
-        difficulty: com.hfq.holdem.engine.Difficulty,
+        difficulty: Difficulty,
         playerCount: Int,
     ): PlayerBrain =
-        if (difficulty == com.hfq.holdem.engine.Difficulty.HARD) {
+        if (difficulty == Difficulty.HARD) {
             val app = getApplication<android.app.Application>()
             val asset = com.hfq.holdem.nn.NnPlayer.assetForPlayerCount(playerCount)
             com.hfq.holdem.nn.NnPlayer.create(app, asset)
@@ -1443,12 +1448,43 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             BotBrain(difficulty)
         }
 
+    /** 按本局实际出现的机器人难度各建一个 brain；同难度座位共享实例（保留原单难度行为）。 */
+    private fun createBrains(config: RoomConfig): Map<Difficulty, PlayerBrain> {
+        val active = (1 until config.playerCount)
+            .map { config.botDifficultyAt(it) }
+            .distinct()
+        return active.associateWith { createBrain(it, config.playerCount) }
+    }
+
+    /** 统计/画像的读取代表（所有 brain 都喂同一份全桌动作流，统计一致）。 */
+    private val primaryBrain: PlayerBrain?
+        get() = brains[Difficulty.HARD] ?: brains[Difficulty.NORMAL] ?: brains[Difficulty.EASY]
+
+    /** 取某座位机器人对应的 brain；远程真人等无难度座位回退代表 brain。 */
+    private fun seatBrain(e: GameEngine, seat: Int): PlayerBrain? {
+        val p = e.players.getOrNull(seat) ?: return null
+        return p.difficulty?.let { brains[it] } ?: primaryBrain
+    }
+
+    /** 所有 brain 都要收到每手开始/动作观察，保证各自对手模型统计完整。 */
+    private fun notifyHandStarted(e: GameEngine) {
+        brains.values.forEach { it.onHandStarted(e) }
+    }
+
+    private fun observeAll(e: GameEngine, seat: Int, action: Action) {
+        brains.values.forEach { it.observeAction(e, seat, action) }
+    }
+
+    private fun restoreAllStats(raw: String?) {
+        brains.values.forEach { it.restoreStats(raw) }
+    }
+
     private fun restoreSavedGame() {
         val saved = GameStateStore.load(getApplication()) ?: return
         val e = saved.engine
         engine = e
-        brain = createBrain(e.config.difficulty, e.config.playerCount)
-        brain?.restoreStats(saved.opponentStatsJson)
+        brains = createBrains(e.config)
+        restoreAllStats(saved.opponentStatsJson)
         sessionLog.clear()
         sessionLog.addAll(saved.sessionLog)
         alignLogCursor(e)

@@ -396,6 +396,7 @@ class GuestViewModel(app: Application) : AndroidViewModel(app), MpGuestBridge {
                 avatar = p.avatar,
                 isHuman = abs == mySeat,
                 chips = p.chips,
+                difficulty = if (abs == mySeat) null else p.difficulty,
                 bet = p.streetBet,
                 hole = p.hole.toList(),
                 faceUp = p.hole.isNotEmpty() && (abs == mySeat || (e.showdownReveal && !p.folded)),

@@ -89,6 +89,19 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
         )
     }
     val difficulty = Difficulty.values().firstOrNull { it.name == difficultyName } ?: Difficulty.NORMAL
+    var customDifficulty by rememberSaveable {
+        mutableStateOf(prefs.getBoolean("room_difficulty_custom", false))
+    }
+    var customBotsRaw by rememberSaveable {
+        mutableStateOf(prefs.getString("room_bot_difficulties", "").orEmpty())
+    }
+    val botCount = (playerCount - 1).coerceAtLeast(1)
+    val customBotDifficulties: List<Difficulty> = remember(customBotsRaw, botCount, difficulty) {
+        val parsed = customBotsRaw.split(',').mapNotNull { name ->
+            Difficulty.values().firstOrNull { it.name == name.trim() }
+        }
+        List(botCount) { index -> parsed.getOrNull(index) ?: difficulty }
+    }
 
     var nickname by rememberSaveable {
         val saved = prefs.getString("nickname", null)
@@ -287,9 +300,10 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 Spacer(Modifier.height(2.dp))
 
                 SectionLabel(stringResource(R.string.lobby_bot_difficulty))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Difficulty.values().forEach { d ->
-                        val selected = d == difficulty
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val options: List<Difficulty?> = Difficulty.values().toList() + listOf(null)
+                    options.forEach { d ->
+                        val selected = if (d == null) customDifficulty else !customDifficulty && d == difficulty
                         Box(
                             Modifier
                                 .weight(1f)
@@ -301,24 +315,113 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                                     if (selected) Color.Transparent else Color(0x14FFFFFF),
                                     RoundedCornerShape(10.dp),
                                 )
-                                .clickable { difficultyName = d.name },
+                                .clickable {
+                                    if (d == null) {
+                                        customDifficulty = true
+                                    } else {
+                                        customDifficulty = false
+                                        difficultyName = d.name
+                                    }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = stringResource(d.labelRes),
+                                text = if (d == null) {
+                                    stringResource(R.string.difficulty_custom_label)
+                                } else {
+                                    stringResource(d.labelRes)
+                                },
                                 color = if (selected) Color(0xFF2B1E06) else HoldemColors.TextPrimary,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
                 Text(
-                    text = stringResource(difficulty.descRes),
+                    text = if (customDifficulty) {
+                        stringResource(R.string.difficulty_custom_desc)
+                    } else {
+                        stringResource(difficulty.descRes)
+                    },
                     color = HoldemColors.TextSecondary,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(start = 2.dp, top = 2.dp),
                 )
+                if (customDifficulty) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        repeat(botCount) { index ->
+                            val current = customBotDifficulties.getOrElse(index) { difficulty }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(28.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.lobby_bot_seat, index + 1),
+                                    color = HoldemColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Difficulty.values().forEach { d ->
+                                        val selected = d == current
+                                        Box(
+                                            Modifier
+                                                .width(58.dp)
+                                                .height(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(
+                                                    if (selected) {
+                                                        HoldemColors.Gold.copy(alpha = 0.92f)
+                                                    } else {
+                                                        HoldemColors.PanelLight
+                                                    },
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (selected) Color.Transparent else Color(0x14FFFFFF),
+                                                    RoundedCornerShape(8.dp),
+                                                )
+                                                .clickable {
+                                                    val updated = customBotDifficulties.toMutableList()
+                                                    while (updated.size <= index) updated.add(difficulty)
+                                                    updated[index] = d
+                                                    customBotsRaw = updated.joinToString(",") { it.name }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                DifficultyBadge(d, size = 11.dp)
+                                                Text(
+                                                    text = stringResource(d.labelRes),
+                                                    color = if (selected) {
+                                                        Color(0xFF2B1E06)
+                                                    } else {
+                                                        HoldemColors.TextPrimary
+                                                    },
+                                                    fontSize = 8.5.sp,
+                                                    fontWeight = if (selected) {
+                                                        FontWeight.Bold
+                                                    } else {
+                                                        FontWeight.Normal
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -383,13 +486,28 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     )
                     .clickable {
                         val playerName = nickname.trim().ifBlank { PlayerNames.random() }
+                        val chosenBotDifficulties = if (customDifficulty) {
+                            customBotDifficulties
+                        } else {
+                            emptyList()
+                        }
+                        val effectiveDifficulty = chosenBotDifficulties.firstOrNull() ?: difficulty
                         prefs.edit()
                             .putString("nickname", playerName)
                             .putString("avatar", avatar)
                             .putInt("room_player_count", playerCount)
                             .putInt("room_starting_chips", chips)
                             .putInt("room_big_blind", blindBig)
-                            .putString("room_difficulty", difficulty.name)
+                            .putString("room_difficulty", effectiveDifficulty.name)
+                            .putBoolean("room_difficulty_custom", customDifficulty)
+                            .putString(
+                                "room_bot_difficulties",
+                                if (customDifficulty) {
+                                    chosenBotDifficulties.joinToString(",") { it.name }
+                                } else {
+                                    customBotsRaw
+                                },
+                            )
                             .apply()
                         onStart(
                             RoomConfig(
@@ -397,10 +515,11 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                                 startingChips = chips,
                                 smallBlind = blindBig / 2,
                                 bigBlind = blindBig,
-                                difficulty = difficulty,
+                                difficulty = effectiveDifficulty,
                                 playerName = playerName,
                                 playerAvatar = avatar,
                                 maxChip = ChipDenominations.capFor(playerCount, chips),
+                                botDifficulties = chosenBotDifficulties,
                             ),
                         )
                     },

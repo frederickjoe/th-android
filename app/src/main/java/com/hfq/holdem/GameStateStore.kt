@@ -55,6 +55,10 @@ object GameStateStore {
                         put("playerName", playerName)
                         put("playerAvatar", playerAvatar)
                         put("maxChip", maxChip)
+                        put(
+                            "botDifficulties",
+                            JSONArray().apply { botDifficulties.forEach { put(it.name) } },
+                        )
                     }
                 },
             )
@@ -124,6 +128,11 @@ object GameStateStore {
                         c.optInt("startingChips", 1000),
                     ),
                 ),
+                botDifficulties = c.optJSONArray("botDifficulties")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        runCatching { Difficulty.valueOf(arr.optString(i)) }.getOrNull()
+                    }
+                } ?: emptyList(),
             )
             val engine = GameEngine(config)
             engine.restoreFrom(json.getJSONObject("engine"))

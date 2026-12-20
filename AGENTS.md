@@ -39,7 +39,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **177 个单元测试**（1 个完整自博弈回归默认跳过）；覆盖清单与测试说明见 [`docs/testing.md`](docs/testing.md)。
+当前共 **181 个单元测试**（1 个完整自博弈回归默认跳过）；覆盖清单与测试说明见 [`docs/testing.md`](docs/testing.md)。
 只跑某一类：`$GRADLE -p . testDebugUnitTest --tests "com.hfq.holdem.OpponentModelTest" --console=plain`。
 
 ### 3.2 Debug 构建
@@ -90,7 +90,7 @@ md5sum TexasHoldem-2.0.apk
 
 ## 6. 完成定义（DoD）
 
-- [ ] `testDebugUnitTest` 全绿（当前 177 个，完整自博弈回归默认跳过）
+- [ ] `testDebugUnitTest` 全绿（当前 181 个，完整自博弈回归默认跳过）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复；大厅 → 开始 → 至少 1 手 → 下一手 → 发言/吐槽 → 日志
 - [ ] 杀进程重开牌局恢复；离桌回大厅存档清除；`logcat` 无 FATAL / ANR

@@ -690,6 +690,11 @@ private fun profileSummary(profile: PlayerProfileUi?): String {
 
 @Composable
 private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Unit) {
+    val difficultyLabel = if (ui.config.hasMixedBotDifficulties()) {
+        stringResource(R.string.difficulty_custom_label)
+    } else {
+        stringResource(ui.config.difficulty.labelRes)
+    }
     Column {
         Row(
             Modifier
@@ -733,7 +738,7 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                                     ui.config.bigBlind,
                                 ) + stringResource(
                                     R.string.table_difficulty,
-                                    stringResource(ui.config.difficulty.labelRes),
+                                    difficultyLabel,
                                 ),
                             )
                         }
@@ -2173,22 +2178,32 @@ private fun SeatView(
                     else -> null
                 }
                 val avatarContent: @Composable () -> Unit = {
-                    Box(
-                        Modifier
-                            .size(avatarSize)
-                            .clip(CircleShape)
-                            .background(avatarBg)
-                            .border(if (player.isTurn) 2.dp else 1.dp, ringColor, CircleShape)
-                            .then(
-                                if (avatarClick != null) {
-                                    Modifier.clickable(onClick = avatarClick)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(player.avatar, fontSize = if (big) 17.sp else 14.sp)
+                    Box(Modifier.size(avatarSize)) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .clip(CircleShape)
+                                .background(avatarBg)
+                                .border(if (player.isTurn) 2.dp else 1.dp, ringColor, CircleShape)
+                                .then(
+                                    if (avatarClick != null) {
+                                        Modifier.clickable(onClick = avatarClick)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(player.avatar, fontSize = if (big) 17.sp else 14.sp)
+                        }
+                        // 机器人头像右下角难度图形徽章（真人无难度，不显示）。
+                        player.difficulty?.let { difficulty ->
+                            DifficultyBadge(
+                                difficulty = difficulty,
+                                size = if (big) 14.dp else 12.dp,
+                                modifier = Modifier.align(Alignment.BottomEnd),
+                            )
+                        }
                     }
                 }
                 val cardsContent: @Composable () -> Unit = {

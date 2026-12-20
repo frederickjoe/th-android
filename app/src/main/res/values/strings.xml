@@ -40,6 +40,9 @@
     <string name="difficulty_normal_desc">Reads hands, models opponents and adjusts</string>
     <string name="difficulty_hard_label">Expert</string>
     <string name="difficulty_hard_desc">Elite policy: the strongest tier, clearly above Standard</string>
+    <string name="difficulty_custom_label">Custom</string>
+    <string name="difficulty_custom_desc">Give each bot its own difficulty; avatar badges show each tier</string>
+    <string name="lobby_bot_seat">Bot %1$d</string>
 
     <!-- streets -->
     <string name="street_preflop">Pre-flop</string>

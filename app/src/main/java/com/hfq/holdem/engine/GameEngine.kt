@@ -58,7 +58,29 @@ data class RoomConfig(
     val playerAvatar: String = "\uD83D\uDE0E",
     /** 本局最大筹码面额（按全桌筹码 / 摞上限推算）；默认使用标准面额里最大的。 */
     val maxChip: Int = ChipDenominations.VALUES.first(),
-)
+    /**
+     * 自定义各机器人座位的难度覆盖（索引 0 对应座位 1，索引 1 对应座位 2……）。
+     * 空列表表示全部机器人沿用 [difficulty]；旧存档与联机房间默认空列表。
+     */
+    val botDifficulties: List<Difficulty> = emptyList(),
+) {
+    /** 指定座位使用的机器人难度；座位 0（真人）或列表缺省时回退到 [difficulty]。 */
+    fun botDifficultyAt(seat: Int): Difficulty {
+        if (seat <= 0) return difficulty
+        return botDifficulties.getOrNull(seat - 1) ?: difficulty
+    }
+
+    /** 本局是否存在不同难度的机器人（用于牌桌顶栏显示「自定义」）。 */
+    fun hasMixedBotDifficulties(): Boolean {
+        if (botDifficulties.isEmpty() || playerCount <= 2) return false
+        val first = botDifficultyAt(1)
+        return (2 until playerCount).any { botDifficultyAt(it) != first }
+    }
+
+    /** 按座位顺序展开后的全部机器人难度（长度 = playerCount - 1）。 */
+    fun normalizedBotDifficulties(): List<Difficulty> =
+        (1 until playerCount).map { botDifficultyAt(it) }
+}
 
 sealed class Action {
     data object Fold : Action()
@@ -73,6 +95,8 @@ class PlayerState(
     var avatar: String,
     val isHuman: Boolean,
     var chips: Int,
+    /** 机器人难度（真人/联机远程真人座位为 null），头像难度徽章与逐座位 brain 用。 */
+    var difficulty: Difficulty? = null,
 ) {
     var hole: IntArray = IntArray(0)
     var inHand: Boolean = false
@@ -147,7 +171,14 @@ class GameEngine(
                 players += PlayerState(0, config.playerName, config.playerAvatar, true, config.startingChips)
             } else {
                 val bot = pool[(i - 1) % pool.size]
-                players += PlayerState(i, bot.first, bot.second, false, config.startingChips)
+                players += PlayerState(
+                    seat = i,
+                    name = bot.first,
+                    avatar = bot.second,
+                    isHuman = false,
+                    chips = config.startingChips,
+                    difficulty = config.botDifficultyAt(i),
+                )
             }
         }
     }
@@ -808,6 +839,7 @@ class GameEngine(
                             put("name", p.name)
                             put("avatar", p.avatar)
                             put("isHuman", p.isHuman)
+                            put("difficulty", p.difficulty?.name ?: JSONObject.NULL)
                             put("chips", p.chips)
                             put("hole", p.hole.toJsonArray())
                             put("inHand", p.inHand)
@@ -856,6 +888,13 @@ class GameEngine(
                 isHuman = o.optBoolean("isHuman"),
                 chips = o.optInt("chips"),
             )
+            p.difficulty = when {
+                !o.has("difficulty") ->
+                    // 旧存档/旧快照没有逐座位难度：非真人座位回退到房间配置。
+                    if (p.isHuman) null else config.botDifficultyAt(p.seat)
+                o.isNull("difficulty") -> null
+                else -> runCatching { Difficulty.valueOf(o.optString("difficulty")) }.getOrNull()
+            }
             p.hole = o.optJSONArray("hole").toIntArray()
             p.inHand = o.optBoolean("inHand")
             p.folded = o.optBoolean("folded")

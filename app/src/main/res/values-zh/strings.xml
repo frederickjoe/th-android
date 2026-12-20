@@ -38,6 +38,9 @@
     <string name="difficulty_normal_desc">会读牌、建模对手风格并针对性调整</string>
     <string name="difficulty_hard_label">高手</string>
     <string name="difficulty_hard_desc">精英策略：最强难度，明显强于标准档</string>
+    <string name="difficulty_custom_label">自定义</string>
+    <string name="difficulty_custom_desc">逐个机器人设置难度，头像上的图形徽章区分等级</string>
+    <string name="lobby_bot_seat">机器人 %1$d</string>
 
     <string name="street_preflop">翻牌前</string>
     <string name="street_flop">翻牌</string>

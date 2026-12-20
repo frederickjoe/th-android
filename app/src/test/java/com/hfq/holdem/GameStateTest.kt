@@ -1,11 +1,14 @@
 package com.hfq.holdem
 
 import com.hfq.holdem.engine.Action
+import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.Phase
 import com.hfq.holdem.engine.RoomConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -218,4 +221,100 @@ class GameStateTest {
             restored.players.map { it.chips },
         )
     }
+    @Test
+    fun mixedBotDifficulties_assignAndRestorePerSeat() {
+        val config = RoomConfig(
+            playerCount = 4,
+            startingChips = 1000,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = Difficulty.NORMAL,
+            botDifficulties = listOf(Difficulty.EASY, Difficulty.HARD, Difficulty.NORMAL),
+        )
+        assertTrue(config.hasMixedBotDifficulties())
+        assertEquals(
+            listOf(Difficulty.EASY, Difficulty.HARD, Difficulty.NORMAL),
+            config.normalizedBotDifficulties(),
+        )
+        assertEquals(Difficulty.EASY, config.botDifficultyAt(1))
+        assertEquals(Difficulty.HARD, config.botDifficultyAt(2))
+        assertEquals(Difficulty.NORMAL, config.botDifficultyAt(3))
+
+        val engine = GameEngine(config, seed = 20261221L)
+        assertNull("真人座位不应带难度", engine.players[0].difficulty)
+        assertEquals(Difficulty.EASY, engine.players[1].difficulty)
+        assertEquals(Difficulty.HARD, engine.players[2].difficulty)
+        assertEquals(Difficulty.NORMAL, engine.players[3].difficulty)
+
+        // 快照逐座位保留难度（含真人 null），恢复时不会被房间默认难度覆盖。
+        val restored = GameEngine(
+            RoomConfig(playerCount = 4, startingChips = 1000, smallBlind = 10, bigBlind = 20),
+            seed = 1L,
+        )
+        restored.restoreFrom(engine.toJson())
+        assertEquals(
+            listOf(null, Difficulty.EASY, Difficulty.HARD, Difficulty.NORMAL),
+            restored.players.map { it.difficulty },
+        )
+    }
+
+    @Test
+    fun oldSnapshotWithoutDifficultyFallsBackToRoomConfig() {
+        val config = RoomConfig(
+            playerCount = 3,
+            startingChips = 1000,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = Difficulty.HARD,
+        )
+        assertFalse(config.hasMixedBotDifficulties())
+        val engine = GameEngine(config, seed = 7L)
+        val json = engine.toJson()
+        val players = json.getJSONArray("players")
+        for (i in 0 until players.length()) {
+            players.getJSONObject(i).remove("difficulty")
+        }
+
+        val restored = GameEngine(
+            RoomConfig(playerCount = 3, startingChips = 1000, smallBlind = 10, bigBlind = 20, difficulty = Difficulty.HARD),
+            seed = 1L,
+        )
+        restored.restoreFrom(json)
+        assertNull(restored.players[0].difficulty)
+        assertEquals(Difficulty.HARD, restored.players[1].difficulty)
+        assertEquals(Difficulty.HARD, restored.players[2].difficulty)
+    }
+
+    @Test
+    fun snapshotPreservesNullDifficultyForRemoteHumanSeats() {
+        // 联机时远程真人占的是引擎里的非真人座位：难度必须显式保持 null，
+        // 不能被恢复端房间默认难度补回（否则客人端会给真人头像画难度徽章）。
+        val config = RoomConfig(
+            playerCount = 3,
+            startingChips = 1000,
+            smallBlind = 10,
+            bigBlind = 20,
+            difficulty = Difficulty.EASY,
+        )
+        val engine = GameEngine(config, seed = 11L)
+        engine.players[1].difficulty = null
+        val restored = GameEngine(config, seed = 1L)
+        restored.restoreFrom(engine.toJson())
+        assertNull(restored.players[1].difficulty)
+        assertEquals(Difficulty.EASY, restored.players[2].difficulty)
+    }
+
+    @Test
+    fun uniformOrAllSameCustomDifficultiesAreNotMixed() {
+        val uniform = RoomConfig(playerCount = 4, difficulty = Difficulty.EASY)
+        assertFalse(uniform.hasMixedBotDifficulties())
+        val customSame = RoomConfig(
+            playerCount = 4,
+            difficulty = Difficulty.NORMAL,
+            botDifficulties = List(3) { Difficulty.HARD },
+        )
+        assertFalse(customSame.hasMixedBotDifficulties())
+        assertEquals(List(3) { Difficulty.HARD }, customSame.normalizedBotDifficulties())
+    }
+
 }

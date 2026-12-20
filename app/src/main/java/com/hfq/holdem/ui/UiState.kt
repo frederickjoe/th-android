@@ -11,6 +11,8 @@ data class PlayerUi(
     val avatar: String,
     val isHuman: Boolean,
     val chips: Int,
+    /** 机器人难度（头像难度徽章）；真人/联机远程真人为 null。 */
+    val difficulty: com.hfq.holdem.engine.Difficulty? = null,
     val bet: Int,
     val hole: List<Int>,
     val faceUp: Boolean,
