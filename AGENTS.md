@@ -294,6 +294,64 @@ blockerScore/vulnerable。`NnFeatures.kt`、`tools/nn/src/nn/Features.java`、`R
 
 调整 AI 后必须跑单元测试，并做一次 AI 自博弈回归（见 5.8）。
 
+### 4.2.1 CFR/GTO 参赛选手（工具侧）
+
+`tools/nn` 自博弈框架新增 GTO 参赛对手 `nn.GtoBrain`（只在训练/评估工具里，不进入 APK，不影响端上对局）：
+
+- **单挑短码**（有效筹码 ≤40bb）：`nn.PushFoldCfr` 用 CFR+ 求解 169 手牌类的推/弃纳什均衡；169×169 单挑胜率矩阵
+  `tools/nn/data/eq169.bin` 由 `nn.Eq169` 生成并入库（4000 采样/对，8 线程约 3 秒）。这是目前最接近 GTO 的部分。
+- **深码单挑/多人池翻前**：按 `PreflopRanges` 百分位 + 位置做开池/3bet/跟注/弃牌，不做对手建模。
+- **翻后**：`MonteCarlo` 420 sims 胜率 + 底池赔率 + 固定频率混合价值/诈唬下注，不做读牌/对手统计。
+- **联盟池接入**：`RlRollout` 新增 `args[12]=gtoProb`（缺省 0；0 时不消耗额外随机数，旧轨迹逐位不变），
+  `oppKind=3` 时非 NN 座位全桌共享一个 `GtoBrain`；`rl_loop3.sh` 新增环境变量 `GTO_PROB` 透传该参数。
+  回归验证：16 种子×60 手、`gtoProb=0` 时新旧轨迹 MD5 完全相同（`ac344814ef3c83c66f4387420d38f617`）。
+  实验配比通常为 HARD 60% / 冠军 20% / GTO 20%（把原来的 NORMAL 20% 换成 GTO），余量归 NORMAL。
+- **对照实验种子**：`rl_loop3.sh` 支持环境变量 `SALT_BASE` 固定发牌 salt（默认仍随机落在 900M+ 未用区域）。
+- **评估工具**：
+  - `nn.H2HRunner`：2 人单挑，报告 GTO 的 bb/100；对手可为 `HARD`/`NORMAL`/`EASY`/`GTO` 或 `nn:<model>`。
+  - `nn.GtoTableRunner`：6 人桌 3 GTO vs 3 对手（或 3 NN vs 3 对手），模式 `GTO_VS_HARD` /
+    `GTO_VS_NORMAL` / `GTO_VS_EASY` / `GTO_VS_GTO` / `NN_VS_GTO <model>` / `NN_VS_HARD <model>`。
+- **发牌步长注意**：`H2HRunner`/`GtoTableRunner` 的种子步长用 `104_729L`。早先用 `1_000_003L` 时
+  `CHECK_VS_CHECK` 出现 -5.6±0.6 bb/100 的固定座位偏利，换成 `104_729L` 后回到 -1.8±2.4；不要改回去。
+  `RlRollout` 保留旧 `1_000_003L` 以兼容已有训练轨迹与评估口径（对照实验两边同种子，差值仍有效）。
+
+复现（仓库根目录，`CP=$(cat /tmp/thbench/cp.txt)`，先设置 `JAVA_HOME`）：
+
+```bash
+# 生成胜率矩阵（入库文件已生成，一般不用重跑）
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.Eq169 tools/nn/data/eq169.bin 4000 8
+# 编译工具
+$JAVA_HOME/bin/javac -cp "tools/nn/build:$CP" -d tools/nn/build tools/nn/src/nn/*.java
+# 单挑、6 人桌评估
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.H2HRunner HARD 64 300 8 2000
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.H2HRunner nn:app/src/main/assets/nn/ppo_v5.mlp 64 200 8 2000
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.GtoTableRunner GTO_VS_HARD 32 200 8
+# 20% GTO 联盟池 rollout（gtoProb 为 args[12]）
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.RlRollout \
+  app/src/main/assets/nn/ppo_v5.mlp 512 100 16 1.0 0.5 20261220 /tmp/league_gto.dat \
+  app/src/main/assets/nn/ppo_v5.mlp 0.6 0.2 0.0 0.2
+```
+
+实测（2026-12-20；`H2HRunner` 报告 GTO 侧，`GtoTableRunner` 报告命令中 hero 侧，正数=报告方净赢；t 为均值/标准误）：
+
+- 单挑 100bb vs HARD：**-30.8 ± 35.4（t=-1.70，64×300）**，约持平；50bb **+6.7 ± 23.8**；20bb **+8.0 ± 16.2**；
+  GTO 自对弈 **+2.2 ± 30.4**（自洽）。
+- 单挑 100bb vs NN(ppo_v5)：**+447.9 ± 104.8（t=8.38，64×200）**——`ppo_v5` 只在 6/9 人桌分布训练，
+  单挑是分布外；GTO 的单挑范围与翻后策略在该分布外对手上优势明显。
+- 6 人桌 3v3：GTO vs HARD **-20.5 ± 41.8（t=-0.96，32×200）**；vs EASY **+144.1 ± 46.6**；
+  GTO 自对弈 **+20.4 ± 25.2**；NN(ppo_v5) vs GTO **+20.2 ± 34.4**。
+- 20% 联盟池（固定 ppo_v5、512 种子×100 手、同 salt 配对，仅 20% 档由 NORMAL 换成 GTO）：
+  learner 平均 `mean_bb` 从 **2.020** 降到 **1.624**，配对差 **-0.396 ± 0.168 bb/hand（t=-4.63）**；
+  受影响 105 个种子差 **-1.932 ± 0.751 bb/hand（t=-5.04）**——GTO 在 20% 档比 NORMAL 更难打。
+- 40 轮 PPO 对照（`SALT_BASE=9123456789`，64 种子×60 手/轮，lr 3e-5；control 为 HARD/冠军/NORMAL=60/20/20，
+  GTO 组把 NORMAL 换成 GTO）：两边都在第 2 轮取得最高跟踪值（control +180.8、GTO +198.7）。
+  独立盲测 128×200 vs HARD：base **+276.4 ± 53.9**，control best **+289.3 ± 41.9**（配对 vs base +12.8±49.6，
+  t=0.51），GTO best **+323.7 ± 39.0**（vs base +47.3±53.1，t=1.74；vs control +34.4±44.3，t=1.52）——均未达
+  95% 显著。6 人桌 64×200 对 GTO：base **-4.6 ± 23.3**、control best **+13.0 ± 19.8**、GTO best **+17.0 ± 21.3**
+  （GTO best-base 配对 +21.6±21.9，t=1.94），但对 HARD 的配对差 -13.9±29.7，呈轻微向 GTO 特化趋势。
+  40 轮 current 在独立盲测严重退化（control **-450.8 ± 170.8**、GTO **-587.1 ± 173.3**），因此本轮不换冠军。
+  结论：GTO 可稳定接入并增加分布/压力，但当前训练配置没有证明能提升 NN；后续若续训需先解决小样本过拟合/退化。
+
 ### 4.3 时光机
 
 - 开关：`time_machine_enabled`，默认关闭。

@@ -69,6 +69,17 @@ public final class RlRollout {
                            double hardProb, double normalProb, double explore, long seedSalt,
                            Mlp champion, double leagueHard, double leagueChampion,
                            double maniacProb) {
+        return one(seedIdx, hands, net, nnOnEven, hardProb, normalProb, explore, seedSalt,
+                champion, leagueHard, leagueChampion, maniacProb, 0.0);
+    }
+
+    /**
+     * @param gtoProb 联盟池里 CFR/GTO 对手的抽取概率（余量归 NORMAL）。0 时随机流与旧版逐位一致。
+     */
+    public static Traj one(int seedIdx, int hands, Mlp net, boolean nnOnEven,
+                           double hardProb, double normalProb, double explore, long seedSalt,
+                           Mlp champion, double leagueHard, double leagueChampion,
+                           double maniacProb, double gtoProb) {
         long seed = BASE_SEED + seedIdx * 1_000_003L + seedSalt;
         RoomConfig cfg = new RoomConfig(AbRunner.TABLE, AbRunner.START, 10, AbRunner.BB,
                 Difficulty.HARD, "P", "😎", 500);
@@ -77,7 +88,7 @@ public final class RlRollout {
         // maniac 场景独立于联盟抽签；概率为 0 时不消耗随机数，保持旧轨迹逐位一致。
         boolean maniacScene = maniacProb > 0 && r.nextDouble() < maniacProb;
         // 联盟模式（champion 非空）：每种子抽一次对手类型，全桌对手统一——
-        // 0=共享 HARD（leagueHard）/ 1=冠军 NN（leagueChampion）/ 2=共享 NORMAL（余量）。
+        // 0=共享 HARD（leagueHard）/ 1=冠军 NN（leagueChampion）/ 3=GTO（gtoProb）/ 2=共享 NORMAL（余量）。
         // v3 实测教训：冠军占比过高（40%）会稀释对 HARD 的专门火力，后续实验降到 20%。
         // 冠军 Mlp 无状态，跨座位共享同一实例（forward 只读，无并发冲突）；
         // 冠军座位特征与 learner 共享同一 featsModel（各自按座位视角提取，提取不写模型）。
@@ -86,7 +97,10 @@ public final class RlRollout {
         int oppKind = 0;
         if (!maniacScene && league) {
             double u = r.nextDouble();
-            oppKind = u < leagueHard ? 0 : (u < leagueHard + leagueChampion ? 1 : 2);
+            if (u < leagueHard) oppKind = 0;
+            else if (u < leagueHard + leagueChampion) oppKind = 1;
+            else if (u < leagueHard + leagueChampion + gtoProb) oppKind = 3;
+            else oppKind = 2;
         }
         // maniac 场景：在非 NN 座位中按 seedIdx 轮换选一个，其余对手用共享 HARD。
         boolean[] isNn = new boolean[AbRunner.TABLE];
@@ -105,13 +119,16 @@ public final class RlRollout {
         if (maniacScene) {
             shared = new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511);
         } else if (league) {
-            shared = oppKind == 1 ? null
+            shared = (oppKind == 1 || oppKind == 3) ? null
                     : new BotBrain(oppKind == 0 ? Difficulty.HARD : Difficulty.NORMAL,
                             seed ^ 0x5DEECE66DL, true, 511);
         } else {
             shared = sharedBrain
                     ? new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511) : null;
         }
+        // GTO 对手：无状态（不做对手建模），全桌共享一个实例即可；种子由牌局种子派生。
+        GtoBrain gto = oppKind == 3
+                ? new GtoBrain(seed ^ 0x9E3779B97F4A7C15L) : null;
         for (int s = 0; s < AbRunner.TABLE; s++) {
             if (!isNn[s] && !sharedBrain) {
                 double u = r.nextDouble();
@@ -127,6 +144,7 @@ public final class RlRollout {
             for (int s = 0; s < AbRunner.TABLE; s++) before[s] = e.getPlayers().get(s).getChips();
             if (!e.startHand()) break;
             if (shared != null) shared.onHandStarted(e);
+            if (gto != null) gto.onHandStarted(e);
             for (BotBrain b : opps) if (b != null) b.onHandStarted(e);
             BcCollector.feedHandStarted(featsModel, e);
             HandSeg seg = new HandSeg();
@@ -147,6 +165,8 @@ public final class RlRollout {
                         a = Actions.toEngine(e, seat, ai);
                     } else if (shared != null) {
                         a = shared.decide(e, seat);
+                    } else if (gto != null) {
+                        a = gto.decide(e, seat);
                     } else if (opps[seat] != null) {
                         a = opps[seat].decide(e, seat);
                     } else {
@@ -160,6 +180,8 @@ public final class RlRollout {
                     // 冠军座位（shared 与 opps 全空）无状态不观察，信息由 featsModel 承载。
                     if (shared != null) {
                         shared.observeAction(e, seat, a);
+                    } else if (gto != null) {
+                        gto.observeAction(e, seat, a);
                     } else {
                         for (BotBrain b : opps) if (b != null) b.observeAction(e, seat, a);
                     }
@@ -198,6 +220,7 @@ public final class RlRollout {
         // 可选 args[8]：联盟冠军模型路径（空或 "-" 表示不启用联盟）。
         // 可选 args[9]/args[10]：联盟 HARD / 冠军占比（余量归标准）。占比和 > 1 视为配置错误。
         // 可选 args[11]：maniac 场景概率（一个对手座位每手 all-in）。
+        // 可选 args[12]：GTO 对手占比（联盟池新增的一类）。
         String champPath = args.length > 8 ? args[8] : "";
         Mlp champion = champPath.isEmpty() || champPath.equals("-")
                 ? null
@@ -205,8 +228,10 @@ public final class RlRollout {
         double leagueHard = args.length > 9 ? Double.parseDouble(args[9]) : LEAGUE_HARD;
         double leagueChamp = args.length > 10 ? Double.parseDouble(args[10]) : LEAGUE_CHAMPION;
         double maniacProb = args.length > 11 ? Double.parseDouble(args[11]) : 0.0;
-        if (champion != null && leagueHard + leagueChamp > 1.0) {
-            throw new IllegalArgumentException("league probs sum > 1: " + leagueHard + "+" + leagueChamp);
+        double gtoProb = args.length > 12 ? Double.parseDouble(args[12]) : 0.0;
+        if (champion != null && leagueHard + leagueChamp + gtoProb > 1.0) {
+            throw new IllegalArgumentException(
+                    "league probs sum > 1: " + leagueHard + "+" + leagueChamp + "+" + gtoProb);
         }
 
         Mlp net = Mlp.deserialize(java.nio.file.Files.readAllBytes(model.toPath()));
@@ -216,7 +241,7 @@ public final class RlRollout {
             final int idx = i;
             boolean onEven = (idx & 1) == 0;
             fs.add(pool.submit(() -> one(idx, hands, net.copy(), onEven, hardProb, 0.15, explore, salt,
-                    champion, leagueHard, leagueChamp, maniacProb)));
+                    champion, leagueHard, leagueChamp, maniacProb, gtoProb)));
         }
         List<Traj> trajs = new ArrayList<>();
         try { for (Future<Traj> f : fs) trajs.add(f.get()); }
@@ -243,9 +268,9 @@ public final class RlRollout {
                 }
             }
         }
-        System.out.printf("rollout: seeds=%d hands=%d mean_bb=%.3f raw_bb=%.3f (clip ±%.0f) steps=%d league=%s(%.2f/%.2f) maniac=%.2f -> %s%n",
+        System.out.printf("rollout: seeds=%d hands=%d mean_bb=%.3f raw_bb=%.3f (clip ±%.0f) steps=%d league=%s(%.2f/%.2f/%.2f) maniac=%.2f -> %s%n",
                 seeds, totalHands, totalHands > 0 ? bbSum / totalHands : 0.0,
                 totalHands > 0 ? rawSum / totalHands : 0.0, REWARD_CLIP, totalSteps,
-                champion != null, leagueHard, leagueChamp, maniacProb, out);
+                champion != null, leagueHard, leagueChamp, gtoProb, maniacProb, out);
     }
 }

@@ -28,6 +28,7 @@ LEAGUE_HARD_P="${13:-0.4}"
 LEAGUE_CHAMP_P="${14:-0.4}"
 EVAL_EVERY="${15:-20}"
 MANIAC_PROB="${MANIAC_PROB:-0}"
+GTO_PROB="${GTO_PROB:-0}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
@@ -47,7 +48,8 @@ rm -f "$CRITIC"
 HARD_PROB=1.0
 mkdir -p "$OUT/ckpt3"
 BEST_BB=-999999
-SALT_BASE=$((900000000 + RANDOM * 1000003))
+# 对照实验可传 SALT_BASE 固定发牌；默认仍落在未用过的 900M+ 区域并带随机抖动。
+SALT_BASE="${SALT_BASE:-$((900000000 + RANDOM * 1000003))}"
 
 # ---- PPO 常驻进程管理 ----
 CMD="$OUT/ppo_cmd.txt"
@@ -82,9 +84,9 @@ fallback_oneshot() {
 
 echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P maniac=$MANIAC_PROB eval_every=$EVAL_EVERY ==="
 if [ -n "$CHAMPION" ]; then
-  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P" "$MANIAC_PROB")
+  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P" "$MANIAC_PROB" "$GTO_PROB")
 else
-  CHAMP_ARG=("-" "0.4" "0.4" "$MANIAC_PROB")
+  CHAMP_ARG=("-" "0.4" "0.4" "$MANIAC_PROB" "$GTO_PROB")
 fi
 for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))
