@@ -33,6 +33,8 @@ object ThinkingParams {
             host.contains("openai") &&
                 (model.contains("o1") || model.contains("o3") || model.contains("o4") || model.contains("codex")) ->
                 ThinkingMode.REASONING_EFFORT
+            host.contains("opencode.ai") && model.contains("deepseek") ->
+                ThinkingMode.THINKING_TYPE
             host.contains("deepseek") || host.contains("zhipu") || host.contains("bigmodel") ||
                 host.contains("moonshot") || host.contains("kimi") ->
                 ThinkingMode.THINKING_TYPE

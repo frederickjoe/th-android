@@ -27,6 +27,22 @@ class ThinkingParamsTest {
     }
 
     @Test
+    fun autoDetectsOpenCodeDeepseekThinkingSwitch() {
+        val config = LlmConfig(
+            baseUrl = "https://opencode.ai/inference/go/openai/v1",
+            model = "deepseek-v4.1-flash",
+            thinkingEnabled = false,
+        )
+        assertEquals(ThinkingMode.THINKING_TYPE, ThinkingParams.resolvedMode(config))
+        assertEquals(
+            mapOf("type" to "disabled"),
+            ThinkingParams.fields(config)["thinking"],
+        )
+        val enabled = config.copy(thinkingEnabled = true)
+        assertEquals(mapOf("type" to "enabled"), ThinkingParams.fields(enabled)["thinking"])
+    }
+
+    @Test
     fun autoDetectsDashscopeEnableThinking() {
         val config = LlmConfig(
             baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",

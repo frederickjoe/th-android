@@ -18,3 +18,12 @@
   `x-opencode-session` 请求头；缺少它 Go 网关会返回 HTTP 400 `MissingSessionID`。
 - `https://opencode.ai/inference/openai/v1` 是 **Console 按量计费**端点，使用账户余额
   （不是 Go 订阅）；余额为空返回 HTTP 402；免费模型（`*-free`）另受免费额度限制（HTTP 429）。
+
+### OpenCode 思考开关
+
+- 默认思考是**开启**的（响应里可能带 `reasoning_content` 与 `reasoning_tokens`）。
+- 关闭思考：请求体加 `thinking: {"type":"disabled"}`（或 `reasoning_effort: "none"`）。
+- 开启思考：`thinking: {"type":"enabled"}`；也可用 `reasoning_effort: "low" | "high" | "max"`
+  控制 DeepSeek V4.1 Flash 的思考档位（模型元数据里 `capabilities.reasoning.toggle=true`）。
+- 实测 `enable_thinking: false` 被 OpenCode 忽略，关不掉思考。
+- App 的「开启思考」开关对 `opencode.ai` + `deepseek*` 模型会自动发 `thinking.type`，关掉后不再产生思考 token。
