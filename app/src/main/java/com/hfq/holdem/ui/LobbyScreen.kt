@@ -168,7 +168,9 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(horizontal = 22.dp)
-                .padding(bottom = 128.dp),
+                // 底部固定区（开始 + 联机 + 说明 + 导航栏）约 145~195dp，留足余量，
+                // 展开自定义难度时最后一行也能完整滚到按钮上方。
+                .padding(bottom = 220.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(10.dp))
@@ -465,7 +467,9 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xFF040C08)),
+                        0f to Color.Transparent,
+                        0.30f to Color(0xFF040C08),
+                        1f to Color(0xFF040C08),
                     ),
                 )
                 .navigationBarsPadding()
@@ -542,7 +546,8 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                     .widthIn(max = 460.dp)
                     .height(46.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0x1AEBD08C))
+                    // 不透明底：展开自定义难度时滚动内容不能从联机按钮透出来。
+                    .background(HoldemColors.PanelLight)
                     .border(
                         1.dp,
                         HoldemColors.Gold.copy(alpha = 0.55f),
