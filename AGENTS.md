@@ -68,10 +68,10 @@ cd <项目根目录>
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **170 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
+当前共 **175 个单元测试**（其中 1 个完整自博弈回归默认跳过，见 5.8），覆盖：
 
 - 牌型评估、蒙特卡洛胜率
-- NN 153 维特征（花色/听牌/牌面纹理）逐位一致性、旧 122 维 ppo_v3 前缀兼容、ppo_v5 端上全链路逐种子定盘、全下疯子专项响应回归
+- NN 153 维特征（花色/听牌/牌面纹理）逐位一致性、旧 122 维 ppo_v3 前缀兼容、ppo_v5/ppo_v6/ppo_v6_3max 端上全链路逐种子定盘（含满员与死座缩桌）、按开局桌型权重路由、全下疯子专项响应回归
 - 多人底池份额：观战胜率按在局玩家计算且相加恒为 100%，整数百分比用最大余数法取整
 - 牌局状态序列化 / 恢复
 - 固定种子发牌（时光机一致性）
@@ -194,17 +194,22 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 ### 4.2 AI 难度
 
-**高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v5**）：`GameViewModel.createBrain` 在 HARD 档创建
-`nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v5.mlp`，586KB，153 维特征 256×128 网络），权重缺失/损坏自动回退
-`BotBrain(HARD)`。**2 人单挑桌改用专项权重 `app/src/main/assets/nn/ppo_v5_hu.mlp`**（以 ppo_v5 初始化 +
-单挑 HARD 监督微调，见 4.2.2；损坏时先回退 ppo_v5 再回退 BotBrain）。`PlayerBrain` 接口统一两套实现，
-对手统计/风格画像/存档 opponentStats 无缝共用。
+**高手档由 NN 精英策略驱动**（2026-12-20 起按开局桌型静态路由三套权重）：
+`GameViewModel.createBrain` 在 HARD 档按 `playerCount` 调 `NnPlayer.assetForPlayerCount()`：
+- **4~9 人桌**：通用权重 `app/src/main/assets/nn/ppo_v6.mlp`（586KB，153 维特征 256×128 网络；ppo_v5 在多桌/
+  淘汰/缩桌分布上低学习率继续 PPO，选 iter10）；
+- **3 人桌**：专项权重 `app/src/main/assets/nn/ppo_v6_3max.mlp`（修复 ppo_v5 3/3 打不过标准难点，并覆盖 3 人桌缩 2 人）；
+- **2 人桌**：单挑专项 `app/src/main/assets/nn/ppo_v5_hu.mlp`（见 4.2.2）。
+权重缺失/损坏时先回退通用 `ppo_v6`，再回退 `BotBrain(HARD)`。三套权重共用 `PlayerBrain`/`OpponentModel` 接口，
+对手统计、风格画像、存档 `opponentStats` 无缝共用。旧 `ppo_v5.mlp`/`ppo_v3.mlp` 保留作回归对照。
+`PlayerBrain` 接口统一实现，详见 4.2.3。
 ppo_v4 在 ppo_v3 的 122 维特征后 append-only 追加 31 维花色/听牌/牌面纹理（见 4.2 下文）；24 个独立种子族 /
 2304 种子逐种子配对 vs ppo_v3 均值 **+92.6 bb/100**（开发 12 族 +95.2±22.0，t=8.48，胜率 61.4%；
 全新确认 12 族 +89.9±21.0，t=8.39，胜率 60.9%）。ppo_v5 在 ppo_v4 基础上加入全下疯子对手样本微调，
 修复了人类每手 all-in 时 NN 过度弃牌的问题（详见下文）；正常 6/9 人桌对 HARD 相对 ppo_v4 无显著回退。
-端上等价性由 `NnPolicyGameTest`（逐种子净筹码与训练管线精确相等）与 `NnFeaturesTest`（153 维 bit 级一致）守护；
-`MlpPolicyTest` 保留旧 122 维 ppo_v3 前缀兼容检查，`NnManiacResponseTest` 守住全下疯子响应。
+端上等价性由 `NnPolicyGameTest`（ppo_v5 旧权重 + 现行 ppo_v6 / ppo_v6_3max 满员与死座缩桌逐种子净筹码
+与训练管线精确相等；另断言 `assetForPlayerCount` 路由）与 `NnFeaturesTest`（153 维 bit 级一致）守护；
+`MlpPolicyTest` 保留旧 122 维 ppo_v3 前缀兼容检查，`NnManiacResponseTest` 守住 ppo_v5 与现行默认权重的全下疯子响应。
 训练管线与历史见 `tools/nn/`。
 
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
@@ -398,7 +403,8 @@ $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.RlRollout \
   `ppo_v5_hu` 只在 n=2 的特征编码下训练，缩桌 6 人桌仍是 6 座编码（如 `opponents=5/5`），直接切换严重分布外。
   若要增强残局，需单独训练“总座位数固定、部分座位已淘汰（chips=0）”分布的模型，不能复用 `ppo_v5_hu`。
 - **端上接入**：`NnPlayer.HU_MODEL_ASSET`；`GameViewModel.createBrain(difficulty, playerCount)` 在
-  `playerCount <= 2` 选单挑权重，6/9 人桌仍用 `ppo_v5.mlp`；`HuFixtureDump` 生成 8×100 手逐种子净筹码，
+  `playerCount <= 2` 选单挑权重，3 人桌选 `ppo_v6_3max`，4~9 人桌选 `ppo_v6`（见 4.2.3）；
+  `HuFixtureDump` 生成 8×100 手逐种子净筹码，
   `NnPolicyGameTest.huPlayerReproducesTrainingPipeline` 断言端上与训练管线逐种子完全一致。
 - **复现**（仓库根目录，先设置 `JAVA_HOME` 与 `CP`）：
 
@@ -413,6 +419,56 @@ $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuRunner app/src/main/assets/nn/
   nn:app/src/main/assets/nn/ppo_v5.mlp 64 200 16 2000 5000000000 nodump 6
 $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuFixtureDump app/src/main/assets/nn/ppo_v5_hu.mlp 8 100
 # 可选 DAgger 采集：nn.BcDagger <nn.mlp> <seeds> <hands> <threads> <out.dat> [baseSeed]
+```
+
+### 4.2.3 多桌/淘汰缩桌权重 ppo_v6 + ppo_v6_3max（2026-12-20）
+
+背景：线上 `ppo_v5` 只在 6/9 人桌分布训练，3/3 对规则 HARD 为 -60~-164 bb/100；缩桌/死座虽多数为正但
+5e9 种子族 9/8 -38、部分多桌缩桌不稳。新增 `tools/nn/MultiRlRollout` / `MultiBcCollector` / `MultiRunner` /
+`ElimRunner` / `MultiFixtureDump` 统一在「固定总座位 table、存活 live 2..table、死座 chips=0 不压缩对手槽」
+分布上训练和评估（与端上 `Features` 编码完全一致），总座位 3~9、破产不补码直到剩 1 人再开新局。
+
+- **通用权重 `ppo_v6.mlp`**（MD5 `27f745e53e21114894816ec406584503`，599216 bytes）：
+  从 `ppo_v5` 以 `MultiRlRollout` 低学习率 5e-6 继续 PPO 50 轮（64 种子×60 手/轮，tables=3..9，lateProb=0.5，
+  联盟池 HARD 60% / 冠军 ppo_v5 20% / NORMAL 20%），选跟踪稳定的 iter10；lr 3e-5 会严重遗忘已否决。
+- **3 人桌专项 `ppo_v6_3max.mlp`**（MD5 `687c319fd16850542b7dcf0763f79a5d`，599216 bytes）：
+  从通用 iter10 初始化，用 `tools/nn/train_mix.py` 1 epoch、lr 1e-5、batch 4096、hard_weight 0.5：
+  3 人桌满员 BC 硬标签（`MultiBcCollector` 256 种子×200 手，242,297 样本，table=3 late=0）+
+  回放蒸馏（通用 iter10 在 4~9 人桌 82,949 步 + 3 人桌缩 2 人 25,343 步）。
+- **评估口径**：`MultiRunner`/`ElimRunner` 的 `HARD` 是规则标准难度 `BotBrain(HARD)`（≠ ppo_v5）。
+  - `MultiRunner` 64 种子×200 手、种子族 8e9 全 35 个 `table/live` 配置：通用 `ppo_v6` 除 3/3 外 34/34 为正，
+    配置均值 +80.1 vs `ppo_v5` +45.4，配对差 +34.7±11.3（config-t=6.00）；`ppo_v6_3max` 在 3/3 五个独立种子族
+    （5/6/7/8/10e9）均正：+36.1/+26.4/+32.4/+41.1/+30.5，对 ppo_v5 配对提升 +101~+156（t=4.0~5.4）；
+    3/2 五族均正：+97.4/+109.6/+75.2/+116.8/+88.3。按路由组合后 35/35 配置对 HARD 全部为正。
+  - `ElimRunner` 真实自然淘汰 64 种子×300 手、种子族 9e9、table=3..9：每个桌子及每个存活人数桶全部为正
+    （3 人桌整体 +55.0，4/5/6/7/8/9 人桌 +64.6/+60.3/+66.0/+107.6/+98.3/+57.3），整体 +72.7 vs ppo_v5 +69.1
+    （配对差 +3.7±16.3，t=0.44，持平）。
+  - 起始筹码 500/1000（25/50BB）抽测 3/3、6/6、9/9、6/2、9/2 均为正；250BB 深码 3/3、4/4 仍为负
+    （属超出 100BB 训练分布的已知边界；3/3 仍较 ppo_v5 +440）。
+- **端上路由**：只按开局总座位数 `config.playerCount` 静态选择（2→ppo_v5_hu，3→ppo_v6_3max，4~9→ppo_v6），
+  不按存活人数中途切换；`ElimRunner` 已覆盖固定总座位编码下的自然淘汰缩桌，不改变存档格式。
+  `NnPolicyGameTest.generalModelReproducesTrainingPipeline` / `smallTableModelReproducesTrainingPipeline`
+  用 `MultiFixtureDump` 的 4 种子×50 手定盘值守护满员与死座缩桌端上等价性。
+- **复现**（仓库根目录，先设置 `JAVA_HOME` 与 `CP`；训练种子/盐按实际路径替换）：
+
+```bash
+# 通用权重：从 ppo_v5 低学习率多桌 PPO（每轮 rollout + train_ppo，共 50 轮选 iter10）
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiRlRollout <current.mlp> 64 60 16 1.0 <salt> \
+  /tmp/traj.dat app/src/main/assets/nn/ppo_v5.mlp 0.6 0.2 0.0 0.5 3,4,5,6,7,8,9
+.venv/bin/python tools/nn/train_ppo.py <current.mlp> /tmp/traj.dat <next.mlp> 0.000005 0.001 /tmp/critic.pt
+# 3 人桌专项：BC 采集 + 回放蒸馏 + train_mix 1 epoch
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiBcCollector /tmp/bc_t3.dat 256 200 12 0.0 3 20261216
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiRlRollout /tmp/iter_010.mlp 256 100 12 0.0 15100000000 \
+  /tmp/distill_46.dat /tmp/iter_010.mlp 0.6 0.2 0.0 0.5 4,5,6,7,8,9
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiRlRollout /tmp/iter_010.mlp 128 100 12 0.0 15200000000 \
+  /tmp/distill_t3late.dat /tmp/iter_010.mlp 0.6 0.2 0.0 1.0 3
+.venv/bin/python tools/nn/train_mix.py /tmp/iter_010.mlp /tmp/iter_010.mlp \
+  /tmp/distill_46.dat,/tmp/distill_t3late.dat /tmp/bc_t3.dat /tmp/ppo_v6_3max 1 0.00001 4096 0.5 1.0
+# 评估路由组合（3 人桌用 ppo_v6_3max，其余用 ppo_v6）
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiRunner app/src/main/assets/nn/ppo_v6.mlp HARD 64 200 16 2000 8000000000 6 2
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiRunner app/src/main/assets/nn/ppo_v6_3max.mlp HARD 64 200 16 2000 8000000000 3 3
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.ElimRunner app/src/main/assets/nn/ppo_v6.mlp HARD 64 300 16 2000 9000000000 6
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiFixtureDump app/src/main/assets/nn/ppo_v6.mlp 4 50 6 2 0 2000
 ```
 
 ### 4.3 时光机

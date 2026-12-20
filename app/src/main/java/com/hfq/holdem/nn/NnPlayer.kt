@@ -14,11 +14,12 @@ import kotlin.math.max
  *
  * 决策链路：[NnFeatures]（153 维，内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo]
  * equity + PreflopRanges）→ [MlpPolicy] 前向 → argmax → [NnActions] 落子。
- * 权重 ppo_v5（ppo_v4 继续在联盟池加入“每手 all-in 疯子”对手微调）：
- * 面对全下型对手，6 人桌跟注率由 ~4% 提升到 17~23%，9 人桌由 ~2-4% 提升到 41~46%，
- * 人类靠每手全下白拿盲注的收益转负；正常 6/9 人桌对 HARD 强度相对 ppo_v4 无显著回退。
- * 2 人单挑桌使用专项权重 ppo_v5_hu（ppo_v5 初始化 + 单挑 HARD 动作监督微调），
- * 因为 ppo_v5 只在 6/9 人桌分布训练，直接打单挑会被 HARD 明显剥削。
+ * 权重按开局桌型静态路由（[assetForPlayerCount]）：
+ * - 4~9 人桌用 ppo_v6（ppo_v5 在 3~9 人桌/淘汰缩桌/死座分布上低学习率继续 PPO 的通用权重）；
+ * - 3 人桌用 ppo_v6_3max（在 ppo_v6 基础上混合 3 人桌 HARD 硬标签 + 3 人桌缩 2 人蒸馏）；
+ * - 2 人单挑桌用 ppo_v5_hu（ppo_v5 初始化 + 单挑 HARD 动作监督微调）。
+ * 三套权重都使用同一 153 维特征与 [OpponentModel] 接口，存档 opponentStats 完全兼容；
+ * 权重缺失/损坏时回退通用权重，再回退规则引擎。
  *
  * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
  * `observeAction` 的记录口径与 `BotBrain.observeAction` 一致（含 allIn 判定），
@@ -73,14 +74,27 @@ class NnPlayer private constructor(
     internal fun debugModel(): OpponentModel = model
 
     companion object {
-        /** 训练产物（ppo_v5，153 维特征 256×128 网络，约 586KB），由训练管线导出、随包分发。6/9 人桌用。 */
-        const val MODEL_ASSET = "nn/ppo_v5.mlp"
+        /** 4~9 人桌通用权重 ppo_v6（153 维特征 256×128 网络）。 */
+        const val MODEL_ASSET = "nn/ppo_v6.mlp"
+
+        /**
+         * 3 人桌专项权重 ppo_v6_3max：修复 ppo_v5 在 3/3 打不过规则 HARD 的短板，
+         * 同时覆盖 3 人桌淘汰到 2 人的死座局面。
+         */
+        const val SMALL_MODEL_ASSET = "nn/ppo_v6_3max.mlp"
 
         /**
          * 单挑（2 人桌）专项权重：以 ppo_v5 为初始化的单挑 HARD 监督微调（418k 决策样本），
-         * 100BB 对 HARD/GTO 约 +46/+63 bb/100（ppo_v5 为 -308/-316）；6/9 人桌仍用 [MODEL_ASSET]。
+         * 100BB 对 HARD/GTO 约 +46/+63 bb/100（ppo_v5 为 -308/-316）。
          */
         const val HU_MODEL_ASSET = "nn/ppo_v5_hu.mlp"
+
+        /** 按开局总座位数选择权重：2 人单挑 / 3 人桌 / 4~9 人桌。 */
+        fun assetForPlayerCount(playerCount: Int): String = when {
+            playerCount <= 2 -> HU_MODEL_ASSET
+            playerCount == 3 -> SMALL_MODEL_ASSET
+            else -> MODEL_ASSET
+        }
 
         /** 从 assets 加载指定权重；权重缺失/损坏时返回 null，调用方回退 BotBrain 或默认权重。 */
         fun create(context: Context, asset: String = MODEL_ASSET): NnPlayer? = try {

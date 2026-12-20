@@ -14,24 +14,24 @@ import java.io.File
 /**
  * 全下疯子专项回归：0 号座位（人类玩家）每次能加注就 all-in，其余座位由线上 NnPlayer
  * 决策（共享一个 brain，与 GameViewModel 的 HARD 档驱动方式一致）。
- * ppo_v5 通过联盟池加入 maniac 样本学会跟注惩罚：旧 ppo_v4 在这种 4 种子×20 手样本里
- * 几乎全部弃牌、人类很少破产；ppo_v5 必须出现明确跟注并让人类破产。
+ * ppo_v5 通过联盟池加入 maniac 样本学会跟注惩罚；现行 ppo_v6 也必须在默认高手档保持响应。
  */
 class NnManiacResponseTest {
 
-    private fun loadBytes(): ByteArray {
+    private data class Stats(val shoves: Int, val folds: Int, val calls: Int, val busts: Int)
+
+    private fun loadBytes(asset: String): ByteArray {
         val candidates = listOf(
-            File("src/main/assets/nn/ppo_v5.mlp"),
-            File("app/src/main/assets/nn/ppo_v5.mlp"),
+            File("src/main/assets/$asset"),
+            File("app/src/main/assets/$asset"),
         )
         val file = candidates.firstOrNull { it.exists() }
             ?: error("找不到权重文件: $candidates")
         return file.readBytes()
     }
 
-    @Test
-    fun allInManiacIsPunishedByFoldedCalls() {
-        val bytes = loadBytes()
+    private fun evalManiac(asset: String): Stats {
+        val bytes = loadBytes(asset)
         var shoves = 0
         var folds = 0
         var calls = 0
@@ -83,14 +83,28 @@ class NnManiacResponseTest {
                     break
                 }
             }
-            // 每个种子 20 手里人类都持续全下，至少应该被跟注若干次并最终破产。
         }
-        val faced = folds + calls
-        assertTrue("全下样本过少：shoves=$shoves", shoves >= 15)
+        return Stats(shoves, folds, calls, humanBusts)
+    }
+
+    private fun assertPunished(tag: String, s: Stats) {
+        val faced = s.folds + s.calls
+        assertTrue("$tag 全下样本过少：shoves=${s.shoves}", s.shoves >= 15)
         assertTrue(
-            "机器人仍然过度弃牌：folds=$folds calls=$calls (${calls * 100 / faced.coerceAtLeast(1)}%)",
-            faced > 0 && calls * 100 / faced >= 12,
+            "$tag 机器人仍然过度弃牌：folds=${s.folds} calls=${s.calls} " +
+                "(${s.calls * 100 / faced.coerceAtLeast(1)}%)",
+            faced > 0 && s.calls * 100 / faced >= 12,
         )
-        assertTrue("人类靠每手 all-in 没有被惩罚到破产：busts=$humanBusts", humanBusts >= 3)
+        assertTrue("$tag 人类靠每手 all-in 没有被惩罚到破产：busts=${s.busts}", s.busts >= 3)
+    }
+
+    @Test
+    fun allInManiacIsPunishedByFoldedCalls() {
+        assertPunished("ppo_v5", evalManiac("nn/ppo_v5.mlp"))
+    }
+
+    @Test
+    fun allInManiacIsPunishedByDefaultModel() {
+        assertPunished("ppo_v6", evalManiac(NnPlayer.MODEL_ASSET))
     }
 }

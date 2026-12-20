@@ -16,13 +16,17 @@ import com.hfq.holdem.nn.NnPlayer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
+import java.util.Collections
+import java.util.Random
 import kotlin.math.max
 
 /**
  * 端上全链路验收：MlpPolicy（assets 权重）+ NnFeatures + NnActions 复现训练侧
- * `nn.FixtureDump` 的逐种子结果（同种子、同共享 HARD brain、同 argmax 决策）。
+ * `nn.FixtureDump` / `nn.MultiFixtureDump` 的逐种子结果（同种子、同共享 HARD brain、同 argmax 决策）。
  * 特征/前向/动作任何一位偏差都会改变后续牌局，逐种子净筹码立刻对不上——
- * 这是「端上 = 训练管线」的最强对照。基准值 2026-12-17 由 nn.FixtureDump 对 ppo_v5（153 维）生成。
+ * 这是「端上 = 训练管线」的最强对照。
+ * 基准值：ppo_v5 旧权重由 FixtureDump（2026-12-17）；ppo_v6 / ppo_v6_3max 现行权重由
+ * MultiFixtureDump（2026-12-20，覆盖满员与死座缩桌）。
  */
 class NnPolicyGameTest {
 
@@ -211,6 +215,127 @@ class NnPolicyGameTest {
                 }
             }
             assertEquals("seed $idx 单挑 NnPlayer 净筹码与训练管线不一致", expectedHuChips[idx], nnChips)
+        }
+    }
+
+    @Test
+    fun routesModelAssetByStartingTableSize() {
+        assertEquals(NnPlayer.HU_MODEL_ASSET, NnPlayer.assetForPlayerCount(2))
+        assertEquals(NnPlayer.SMALL_MODEL_ASSET, NnPlayer.assetForPlayerCount(3))
+        for (n in 4..9) {
+            assertEquals(NnPlayer.MODEL_ASSET, NnPlayer.assetForPlayerCount(n))
+        }
+    }
+
+    private fun loadAsset(name: String): ByteArray {
+        val candidates = listOf(
+            File("src/main/assets/$name"),
+            File("app/src/main/assets/$name"),
+        )
+        val file = candidates.firstOrNull { it.exists() }
+            ?: error("找不到权重文件: $candidates")
+        return file.readBytes()
+    }
+
+    /**
+     * 与 tools/nn/src/nn/MultiFixtureDump.java 完全同构的 fixed table/live 逐种子净筹码。
+     * 覆盖死座（chips=0 但保留总座位数特征）、活座位交替 NN/HARD、补码前统计。
+     */
+    private fun runMultiFixture(
+        modelBytes: ByteArray,
+        table: Int,
+        live: Int,
+        seeds: Int = 4,
+        hands: Int = 50,
+        seedOffset: Long = 0L,
+    ): LongArray {
+        val out = LongArray(seeds)
+        val liveList = (0 until table).toList()
+        for (idx in 0 until seeds) {
+            val seed = 20261216L + seedOffset + idx.toLong() * 104_729L
+            val pick = Random(
+                (-7046029254386353131L) xor (idx.toLong() * 1099511628211L) xor
+                    (table.toLong() * 73856093L) xor (live.toLong() * 19349663L),
+            )
+            val shuffled = liveList.toMutableList()
+            Collections.shuffle(shuffled, pick)
+            val liveSeats = shuffled.take(live).sorted()
+            val heroSeat = BooleanArray(table)
+            for (i in liveSeats.indices) {
+                val s = liveSeats[i]
+                heroSeat[s] = ((i and 1) == 0) == ((idx and 1) == 0)
+            }
+            val e = GameEngine(RoomConfig(table, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), seed)
+            for (s in 0 until table) {
+                if (s !in liveSeats) e.players[s].chips = 0
+            }
+            val nnBrain = NnPlayer.fromBytes(modelBytes)
+            val hard = BotBrain(Difficulty.HARD, seed xor 0x5DEECE66DL, true, 511)
+            var heroNet = 0L
+            for (h in 0 until hands) {
+                val before = IntArray(table) { s -> e.players[s].chips }
+                check(e.startHand())
+                hard.onHandStarted(e)
+                nnBrain.onHandStarted(e)
+                var guard = 0
+                while (e.phase != Phase.HAND_OVER && guard++ < 4000) {
+                    if (e.phase == Phase.ADVANCE) {
+                        e.advanceStreet()
+                        continue
+                    }
+                    check(e.phase == Phase.BETTING)
+                    val seat = e.toAct
+                    if (seat < 0) break
+                    val action: Action =
+                        if (heroSeat[seat]) nnBrain.decide(e, seat) else hard.decide(e, seat)
+                    hard.observeAction(e, seat, action)
+                    nnBrain.observeAction(e, seat, action)
+                    check(e.applyAction(seat, action)) { "illegal $action" }
+                }
+                assertEquals(Phase.HAND_OVER, e.phase)
+                for (s in 0 until table) {
+                    val p = e.players[s]
+                    val after = p.chips
+                    if (heroSeat[s]) heroNet += (after - before[s]).toLong()
+                    if (s in liveSeats && after <= 0) p.chips = 2000
+                }
+            }
+            out[idx] = heroNet
+        }
+        return out
+    }
+
+    /**
+     * 通用新权重 ppo_v6 端上逐种子等价性：满员 6/6 与缩桌死座 6/2。
+     * 基准值由 nn.MultiFixtureDump 对 ppo_v6.mlp 4 种子×50 手生成。
+     */
+    @Test
+    fun generalModelReproducesTrainingPipeline() {
+        val bytes = loadAsset(NnPlayer.MODEL_ASSET)
+        val fullExpected = longArrayOf(5230L, 6365L, 5305L, -1930L)
+        val shrunkExpected = longArrayOf(-3940L, -2010L, -1880L, 4030L)
+        val full = runMultiFixture(bytes, table = 6, live = 6)
+        val shrunk = runMultiFixture(bytes, table = 6, live = 2)
+        for (i in fullExpected.indices) {
+            assertEquals("6/6 seed $i 通用权重净筹码不一致", fullExpected[i], full[i])
+            assertEquals("6/2 seed $i 通用权重净筹码不一致", shrunkExpected[i], shrunk[i])
+        }
+    }
+
+    /**
+     * 3 人桌专项权重 ppo_v6_3max 端上逐种子等价性：满员 3/3 与缩桌死座 3/2。
+     * 基准值由 nn.MultiFixtureDump 对 ppo_v6_3max.mlp 4 种子×50 手生成。
+     */
+    @Test
+    fun smallTableModelReproducesTrainingPipeline() {
+        val bytes = loadAsset(NnPlayer.SMALL_MODEL_ASSET)
+        val fullExpected = longArrayOf(6260L, -125L, 3270L, 3130L)
+        val shrunkExpected = longArrayOf(-4020L, 2010L, 2480L, 1710L)
+        val full = runMultiFixture(bytes, table = 3, live = 3)
+        val shrunk = runMultiFixture(bytes, table = 3, live = 2)
+        for (i in fullExpected.indices) {
+            assertEquals("3/3 seed $i 3 人桌权重净筹码不一致", fullExpected[i], full[i])
+            assertEquals("3/2 seed $i 3 人桌权重净筹码不一致", shrunkExpected[i], shrunk[i])
         }
     }
 }

@@ -1426,9 +1426,9 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     /**
-     * 机器人决策 brain 工厂：高手档用 NN 精英策略（训练盲测 vs 旧高手 +203 bb/100），
-     * 2 人单挑桌改用单挑专项权重（ppo_v5 在该分布外会被 HARD 剥削）；
-     * 权重缺失/损坏时依次回退默认 NN 权重、规则引擎；轻松/标准档维持 BotBrain 不变。
+     * 机器人决策 brain 工厂：高手档用 NN 精英策略；
+     * 按开局桌型静态路由权重（2 人桌单挑专项、3 人桌专项、4~9 人桌通用）；
+     * 权重缺失/损坏时依次回退通用 NN 权重、规则引擎；轻松/标准档维持 BotBrain 不变。
      */
     private fun createBrain(
         difficulty: com.hfq.holdem.engine.Difficulty,
@@ -1436,11 +1436,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     ): PlayerBrain =
         if (difficulty == com.hfq.holdem.engine.Difficulty.HARD) {
             val app = getApplication<android.app.Application>()
-            val asset = if (playerCount <= 2) {
-                com.hfq.holdem.nn.NnPlayer.HU_MODEL_ASSET
-            } else {
-                com.hfq.holdem.nn.NnPlayer.MODEL_ASSET
-            }
+            val asset = com.hfq.holdem.nn.NnPlayer.assetForPlayerCount(playerCount)
             com.hfq.holdem.nn.NnPlayer.create(app, asset)
                 ?: com.hfq.holdem.nn.NnPlayer.create(app)
                 ?: BotBrain(difficulty)
