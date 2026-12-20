@@ -1,10 +1,13 @@
 # ppo_v7：桌型门控单模型融合（2026-12-20）
 
+> 后续 `ppo_v8` 在 `ppo_v7` 上追加抓鸡门控适配器并成为现行权重；本文保留 `ppo_v7`（现位于
+> `tools/nn/models/ppo_v7.mlp`，是 `ppo_v8` 的冻结基座/训练输入）。现行说明见 [`ppo_v8.md`](ppo_v8.md)。
+
 将原来按开局桌型静态路由的三套 NN 权重
 （2 人桌 `ppo_v5_hu.mlp`、3 人桌 `ppo_v6_3max.mlp`、4~9 人桌 `ppo_v6.mlp`）
 蒸馏进**一个** 161 维输入的 MLP：新增「本桌总座位数」门控 one-hot 维度，端上不再按桌型切换权重文件。
 
-- 权重：`app/src/main/assets/nn/ppo_v7.mlp`
+- 权重：`tools/nn/models/ppo_v7.mlp`
   - 1,755,312 bytes，219,412 参数，网络 `161 -> 512 -> 256 -> 20`
   - MD5 `fa4b9bcb01dc59731b3f991245ea5937`
 - 教师/复现输入：`tools/nn/models/`
@@ -44,7 +47,7 @@
   AdamW lr 3e-4 cosine 40 epoch，weight_decay 1e-5，梯度裁剪 5.0，`torch.manual_seed(12345)`，
   `TORCH_THREADS=8`。
 - 40 epoch 验证集 argmax 一致率：2 人桌 97.66%、3 人桌 95.31%、4~9 人桌 95.15%~96.71%。
-- 产物与 `app/src/main/assets/nn/ppo_v7.mlp` **逐位一致**（同机同 PyTorch 版本重新训练，MD5 相同）。
+- 产物与 `tools/nn/models/ppo_v7.mlp` **逐位一致**（同机同 PyTorch 版本重新训练，MD5 相同）。
 - 另试过 DAgger：用融合模型自己打 384×150 手采 161 维状态、按桌型教师回标、50% 混合微调 12 epoch；
   与纯蒸馏版 8 配置配对差 +0.8±8.5 bb/100（不显著），最终未采用。
 
@@ -65,12 +68,12 @@ tools/nn/fuse_table_gate.sh
 
   ```text
   fa4b9bcb01dc59731b3f991245ea5937  tools/nn/build/fuse/ppo_v7.mlp
-  fa4b9bcb01dc59731b3f991245ea5937  app/src/main/assets/nn/ppo_v7.mlp
+  fa4b9bcb01dc59731b3f991245ea5937  tools/nn/models/ppo_v7.mlp
   ```
 
 - 可选环境变量：
   - `FORCE_COLLECT=1` 强制重采轨迹；
-  - `INSTALL=1` 训练后覆盖 `app/src/main/assets/nn/ppo_v7.mlp`；
+  - `INSTALL=1` 训练后覆盖 `tools/nn/models/ppo_v7.mlp`；
   - `THREADS` Java 采集线程数（不影响轨迹内容）；
   - `TORCH_THREADS=8` 训练线程数（生成 ppo_v7 的口径，逐位复现需保持）；
   - `EPOCHS=40 LR=0.0003 STEPS=400 GROUP_BATCH=512 TEMP=1.5 HARD_W=0.5 HIDDEN=512,256 SEED=12345 WEIGHT_DECAY=1e-5 VAL_FRAC=0.1`
@@ -100,9 +103,9 @@ tools/nn/fuse_table_gate.sh
 
 ```bash
 CP="$(tools/nn/build_cp.sh)"
-$JAVA_HOME/bin/java -cp "$CP" nn.MultiRunner app/src/main/assets/nn/ppo_v7.mlp HARD 64 200 16 2000 19000000000 6 6
-python3 tools/nn/eval_fuse.py app/src/main/assets/nn/ppo_v7.mlp 64 200 19000000000
-python3 tools/nn/eval_fuse.py app/src/main/assets/nn/ppo_v7.mlp 64 200 18000000000
+$JAVA_HOME/bin/java -cp "$CP" nn.MultiRunner tools/nn/models/ppo_v7.mlp HARD 64 200 16 2000 19000000000 6 6
+python3 tools/nn/eval_fuse.py tools/nn/models/ppo_v7.mlp 64 200 19000000000
+python3 tools/nn/eval_fuse.py tools/nn/models/ppo_v7.mlp 64 200 18000000000
 ```
 
 口径：`nn.MultiRunner` / `nn.ElimRunner` 的 `HARD` 是规则标准难度 `BotBrain(Difficulty.HARD)`；
@@ -160,13 +163,8 @@ python3 tools/nn/eval_fuse.py app/src/main/assets/nn/ppo_v7.mlp 64 200 180000000
 
 ## 5. 端上接入与测试
 
-- `NnPlayer.MODEL_ASSET = "nn/ppo_v7.mlp"`；
-  `NnPlayer.assetForPlayerCount(2..9)` 统一返回 `MODEL_ASSET`（保留旧接口签名）。
-- `NnFeaturesTest`：`GATED_D=161` 与 2~9 桌型 one-hot 逐位校验、与 ReferenceFeatures 161 维逐位一致。
-- `NnPolicyGameTest`：
-  - ppo_v5 旧 153 维权重全链路定盘保留；
-  - `fusedModelReproducesTrainingPipeline` 用 `MultiFixtureDump` 4 种子×50 手定盘值校验
-    ppo_v7 在 2/2、3/3、3/2、6/6、6/2、9/2 的端上逐种子净筹码完全一致；
-  - `singleFusedModelAssetCoversAllTableSizes` 断言 2~9 桌型统一返回单一权重。
-- `NnManiacResponseTest`：ppo_v7 默认权重与 ppo_v5 旧权重疯子响应均通过。
-- 定盘值复现（示例）：`nn.MultiFixtureDump app/src/main/assets/nn/ppo_v7.mlp 4 50 6 2 0 2000`。
+- `ppo_v7` 已作为 `ppo_v8` 的冻结基座移入 `tools/nn/models/ppo_v7.mlp`；当前 `NnPlayer.MODEL_ASSET = "nn/ppo_v8.mlp"`，端上测试见 [`ppo_v8.md`](ppo_v8.md)。
+- `NnFeaturesTest` 保留 161 维（`GATED_D`）与桌型 one-hot 校验；当前 326 维与 Reference 校验见 `ppo_v8.md`。
+- `NnPolicyGameTest` / `NnManiacResponseTest` 现行定盘权重为 `ppo_v8`，见 `ppo_v8.md`；
+  `ppo_v7` 仅作为 `ppo_v8` 冻结基座/复现输入保留在 `tools/nn/models/ppo_v7.mlp`。
+- 如需复核 ppo_v7 行为：`nn.MultiFixtureDump tools/nn/models/ppo_v7.mlp 4 50 6 2 0 2000`。

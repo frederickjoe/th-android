@@ -7,6 +7,7 @@ import com.hfq.holdem.engine.GameEngine
 import com.hfq.holdem.engine.OpponentModel
 import com.hfq.holdem.engine.Phase
 import com.hfq.holdem.engine.RoomConfig
+import com.hfq.holdem.engine.Street
 import com.hfq.holdem.nn.NnFeatures
 import com.hfq.holdem.testing.ReferenceFeatures
 import org.junit.Assert.assertEquals
@@ -16,7 +17,8 @@ import kotlin.math.max
 
 /**
  * NnFeatures 与训练侧参考实现（ReferenceFeatures = tools/nn Features.java 副本）的逐位一致性：
- * 用 HARD 自博弈跑真实牌局，在每个决策点同时用两套实现提特征，153 维逐个断言 delta=0。
+ * 用 HARD 自博弈跑真实牌局，在每个决策点同时用两套实现提特征，逐维逐个断言 delta=0
+ * （153 基础维、161 桌型门控维、326 抓鸡门控维）。
  * MC equity（300 sims）因共享同一 MonteCarlo 类 + 相同定种哈希，也必须逐位一致。
  */
 class NnFeaturesTest {
@@ -33,8 +35,9 @@ class NnFeaturesTest {
         model.record(seat, e.street, action, toCall > 0, allIn)
     }
 
-    private fun compareGames(seeds: Int, handsPerSeed: Int) {
+    private fun compareGames(seeds: Int, handsPerSeed: Int, dim: Int = NnFeatures.GATED_D): Int {
         var decisionPoints = 0
+        var gateActive = 0
         for (s in 0 until seeds) {
             val seed = 777_000L + s * 1_000_003L
             val e = GameEngine(RoomConfig(6, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), seed)
@@ -53,11 +56,12 @@ class NnFeaturesTest {
                     if (e.phase == Phase.BETTING) {
                         val seat = e.toAct
                         if (seat < 0) break
-                        // 同一局面、同一 model 状态，两套实现必须产出逐位一致的 153 维特征
-                        val ref = DoubleArray(NnFeatures.GATED_D)
+                        // 同一局面、同一 model 状态，两套实现必须产出逐位一致的 dim 维特征
+                        val ref = DoubleArray(dim)
                         ReferenceFeatures.extract(e, seat, model, ref)
-                        val mine = DoubleArray(NnFeatures.GATED_D)
+                        val mine = DoubleArray(dim)
                         NnFeatures.extract(e, seat, model, mine)
+                        if (dim >= NnFeatures.GATED_V2_D && mine[NnFeatures.GATED_D] > 0.5) gateActive++
                         for (i in ref.indices) {
                             assertEquals(
                                 "seed=$s hand=$h dim=$i",
@@ -77,6 +81,7 @@ class NnFeaturesTest {
         }
         // 覆盖量兜底：确保测试真的跑到了足够多的决策点（快速弃牌多，实测 ≈9/手）
         assertTrue("决策点过少: $decisionPoints", decisionPoints >= seeds * handsPerSeed * 5)
+        return gateActive
     }
 
     @Test
@@ -123,6 +128,66 @@ class NnFeaturesTest {
     @Test
     fun featuresBitIdenticalWithOtherSeeds() {
         compareGames(seeds = 3, handsPerSeed = 60)
+    }
+
+    @Test
+    fun full326FeaturesBitIdenticalWithReference() {
+        val gate = compareGames(seeds = 6, handsPerSeed = 50, dim = NnFeatures.GATED_V2_D)
+        assertTrue("326 维对比应覆盖抓鸡门控激活状态: gate=$gate", gate > 0)
+    }
+
+    @Test
+    fun catchGateActivatesAfterRepeatedProbeBetsAndKeepsBaseFeatures() {
+        val e = GameEngine(RoomConfig(2, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 20261220L)
+        check(e.startHand())
+        var guard = 0
+        while (e.phase != Phase.HAND_OVER && e.street == Street.PREFLOP && guard++ < 100) {
+            if (e.phase == Phase.ADVANCE) { e.advanceStreet(); continue }
+            if (e.phase != Phase.BETTING) break
+            val seat = e.toAct
+            if (seat < 0) break
+            val p = e.players[seat]
+            val toCall = max(0, e.currentBet - p.streetBet)
+            check(e.applyAction(seat, if (toCall == 0) Action.Check else Action.Call))
+        }
+        assertEquals(Street.FLOP, e.street)
+        assertEquals(Phase.BETTING, e.phase)
+        val first = e.toAct
+        check(e.applyAction(first, Action.Check))
+        val second = e.toAct
+        check(second != first)
+        check(e.applyAction(second, Action.Raise(e.minRaiseToFor(second))))
+        assertEquals(Phase.BETTING, e.phase)
+        assertEquals(first, e.toAct)
+
+        val fresh = OpponentModel(false)
+        assertTrue(NnFeatures.smallFirstBetContext(e, first))
+        assertTrue(!NnFeatures.catchGate(e, first, fresh))
+        val extrasOff = DoubleArray(NnFeatures.GATED_V2_D)
+        NnFeatures.extract(e, first, fresh, extrasOff)
+        assertEquals(0.0, extrasOff[NnFeatures.GATED_D], 0.0)
+        for (i in NnFeatures.GATED_D + 1 until NnFeatures.GATED_V2_D) assertEquals(0.0, extrasOff[i], 0.0)
+
+        val hot = OpponentModel(false)
+        repeat(3) { hot.record(second, Street.FLOP, Action.Raise(20), false, false) }
+        assertTrue(NnFeatures.catchGate(e, first, hot))
+        val base161 = DoubleArray(NnFeatures.GATED_D)
+        NnFeatures.extract(e, first, hot, base161)
+        val full = DoubleArray(NnFeatures.GATED_V2_D)
+        NnFeatures.extract(e, first, hot, full)
+        val ref = DoubleArray(NnFeatures.GATED_V2_D)
+        ReferenceFeatures.extract(e, first, hot, ref)
+        for (i in 0 until NnFeatures.GATED_D) {
+            assertEquals("base dim=$i", java.lang.Double.doubleToLongBits(base161[i]), java.lang.Double.doubleToLongBits(full[i]))
+        }
+        assertEquals(1.0, full[NnFeatures.GATED_D], 0.0)
+        for (i in 0 until NnFeatures.GATED_D) {
+            assertEquals("copy dim=$i", java.lang.Double.doubleToLongBits(base161[i]), java.lang.Double.doubleToLongBits(full[NnFeatures.GATED_D + 1 + i]))
+        }
+        assertEquals(hot.probeRate(second), full[NnFeatures.GATED_D + 1 + NnFeatures.GATED_D], 0.0)
+        for (i in full.indices) {
+            assertEquals("ref dim=$i", java.lang.Double.doubleToLongBits(full[i]), java.lang.Double.doubleToLongBits(ref[i]))
+        }
     }
 
     @Test

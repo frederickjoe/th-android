@@ -12,12 +12,13 @@ import kotlin.math.max
 /**
  * NN 精英策略（高手档的决策 brain）。
  *
- * 决策链路：[NnFeatures]（153 维基础特征 + 8 维本桌总座位数 2~9 one-hot = 161 维，内部消费
- * [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo] equity + PreflopRanges）
+ * 决策链路：[NnFeatures]（核心 161 维 = 153 基础特征 + 8 维本桌总座位数 2~9 one-hot；
+ * 另在「过牌后面对小注且末次下注者爱偷池」时激活 165 维抓鸡门控特征，共 326 维；
+ * 内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo] equity + PreflopRanges）
  * → [MlpPolicy] 前向 → argmax → [NnActions] 落子。
- * 单一融合权重 ppo_v7（161→512→256→20），按「本桌总座位数」门控：
- * - 由原三套专项权重蒸馏而来：2 人桌 ppo_v5_hu、3 人桌 ppo_v6_3max、4~9 人桌 ppo_v6；
- * - 桌型 one-hot 位于 153~160 维（见 [NnFeatures.GATED_D]），同一权重覆盖全部桌型与淘汰死座缩桌；
+ * 单一权重 ppo_v8（326→512→256→20）在 ppo_v7 基础上加抓鸡门控适配器：
+ * - 桌型 one-hot 位于 153~160 维（[NnFeatures.GATED_D]），同一权重覆盖全部桌型与淘汰死座缩桌；
+ * - 抓鸡门控 161~325 维仅在对手 probeRate 高时激活（[NnFeatures.catchGate]），平时输出与 ppo_v7 一致；
  * - 与 [OpponentModel] 接口和存档 opponentStats 完全兼容；权重缺失/损坏时由调用方回退规则引擎。
  *
  * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
@@ -52,7 +53,13 @@ class NnPlayer private constructor(
     }
 
     override fun decide(e: GameEngine, seat: Int): Action {
-        val x = DoubleArray(if (policy.inDim > NnFeatures.D) NnFeatures.GATED_D else NnFeatures.D)
+        val x = DoubleArray(
+            when {
+                policy.inDim > NnFeatures.GATED_D -> NnFeatures.GATED_V2_D
+                policy.inDim > NnFeatures.D -> NnFeatures.GATED_D
+                else -> NnFeatures.D
+            },
+        )
         NnFeatures.extract(e, seat, model, x)
         return NnActions.toEngine(e, seat, policy.argmax(x))
     }
@@ -73,8 +80,8 @@ class NnPlayer private constructor(
     internal fun debugModel(): OpponentModel = model
 
     companion object {
-        /** 桌型门控融合权重 ppo_v7：161 维输入（153 基础 + 8 维本桌人数 one-hot），512×256 网络。 */
-        const val MODEL_ASSET = "nn/ppo_v7.mlp"
+        /** 抓鸡门控融合权重 ppo_v8：326 维输入（161 桌型/基础特征 + 165 抓鸡门控特征），512×256 网络。 */
+        const val MODEL_ASSET = "nn/ppo_v8.mlp"
 
         /**
          * 兼容旧调用点：所有开局桌型（2~9 人）统一使用同一个桌型门控融合权重，

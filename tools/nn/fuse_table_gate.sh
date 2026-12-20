@@ -13,7 +13,7 @@
 #   THREADS=16（Java 采集线程数；不影响轨迹内容）
 #   TORCH_THREADS=8（训练线程数；ppo_v7.mlp 在该线程数下生成，同机可逐位复现）
 #   EPOCHS=40 LR=0.0003 STEPS=400 GROUP_BATCH=512 TEMP=1.5 HARD_W=0.5 HIDDEN=512,256 SEED=12345
-#   FORCE_COLLECT=1 强制重采轨迹；INSTALL=1 训练后覆盖 app/src/main/assets/nn/ppo_v7.mlp
+#   FORCE_COLLECT=1 强制重采轨迹；INSTALL=1 训练后覆盖 tools/nn/models/ppo_v7.mlp
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -61,8 +61,8 @@ echo "=== [3/3] train fused table-gated model ==="
 tail -n 3 "$LOGS/train_fuse.log"
 cp "$WORK/checkpoints/ppo_v7_ep${EPOCHS}.mlp" "$WORK/ppo_v7.mlp"
 echo "--- md5 ---"
-md5sum "$WORK/ppo_v7.mlp" "$ROOT/app/src/main/assets/nn/ppo_v7.mlp"
+md5sum "$WORK/ppo_v7.mlp" "$ROOT/tools/nn/models/ppo_v7.mlp"
 if [ "${INSTALL:-0}" = "1" ]; then
-  cp "$WORK/ppo_v7.mlp" "$ROOT/app/src/main/assets/nn/ppo_v7.mlp"
-  echo "installed -> app/src/main/assets/nn/ppo_v7.mlp"
+  cp "$WORK/ppo_v7.mlp" "$ROOT/tools/nn/models/ppo_v7.mlp"
+  echo "installed -> tools/nn/models/ppo_v7.mlp"
 fi

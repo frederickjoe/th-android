@@ -33,6 +33,12 @@ object NnFeatures {
     /** 桌型门控模型：153 维基础特征 + 8 维本桌总座位数 one-hot（2..9），共 161 维。 */
     const val GATED_D = 161
 
+    /** 过牌后小注抓鸡门控模型：161 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 326 维。 */
+    const val GATED_V2_D = 326
+
+    /** 抓鸡门控触发阈值：末次下注者的翻后过牌后偷池频率（收缩后）>= 该值才激活 326 维适配器。 */
+    const val CATCH_GATE_MIN_RATE = 0.6
+
     /** 牌局本体维度（对手特征从这开始）。 */
     const val CORE = 64
 
@@ -55,6 +61,43 @@ object NnFeatures {
             val table = e.players.size
             dst[D + max(0, min(7, table - 2))] = 1.0
         }
+        if (dst.size >= GATED_V2_D) {
+            for (i in GATED_D until GATED_V2_D) dst[i] = 0.0
+            if (catchGate(e, seat, model)) {
+                dst[GATED_D] = 1.0
+                for (i in 0 until GATED_D) dst[GATED_D + 1 + i] = dst[i]
+                val la = e.lastAggressor
+                if (la >= 0) {
+                    dst[GATED_D + 1 + GATED_D] = model?.probeRate(la) ?: 0.33
+                    dst[GATED_D + 2 + GATED_D] = model?.pfr(la) ?: 0.10
+                    dst[GATED_D + 3 + GATED_D] = model?.aggression(la) ?: 0.35
+                }
+            }
+        }
+    }
+
+    /** 抓鸡门控：小注首次下注 + 末次下注者历史过牌后偷池频率高（识别爱偷鸡/松凶对手）。 */
+    fun catchGate(e: GameEngine, seat: Int, model: OpponentModel?): Boolean {
+        if (!smallFirstBetContext(e, seat)) return false
+        val la = e.lastAggressor
+        if (la < 0) return false
+        if (model == null) return true
+        return model.probeRate(la) >= CATCH_GATE_MIN_RATE
+    }
+
+    /** 翻后面对本街首个下注且跟注不超过底池一半（小注/约 1/3~满池）时为 true。 */
+    fun smallFirstBetContext(e: GameEngine, seat: Int): Boolean {
+        if (e.street == Street.PREFLOP) return false
+        val p = e.players[seat]
+        val toCall = max(0, e.currentBet - p.streetBet)
+        if (toCall <= 0) return false
+        val pot = e.pot
+        if (pot <= 0 || toCall.toLong() * 2L > pot.toLong()) return false
+        var raises = 0
+        for (q in e.players) {
+            if (q.hasActed && isRaiseAct(q.lastAction)) raises++
+        }
+        return raises <= 1
     }
 
     private fun extractCore(e: GameEngine, seat: Int, dst: DoubleArray) {

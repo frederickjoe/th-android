@@ -30,6 +30,10 @@ public final class Features {
     public static final int D = 153;
     /** 桌型门控模型：153 维基础特征 + 8 维本桌总座位数 one-hot（2..9），共 161 维。 */
     public static final int GATED_D = 161;
+    /** 过牌后小注抓鸡门控模型：161 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 326 维。 */
+    public static final int GATED_V2_D = 326;
+    /** 抓鸡门控触发阈值：末次下注者的翻后过牌后偷池频率（收缩后）>= 该值才激活 326 维适配器。 */
+    public static final double CATCH_GATE_MIN_RATE = 0.6;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
     /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
@@ -106,6 +110,13 @@ public final class Features {
      * @param model 决策座位视角的对手建模；null 时用中性先验
      * @param out 长度 >= D 的输出数组
      */
+    /** 按模型输入维度选择特征分配长度：153 / 161 / 323。 */
+    public static int featureDimFor(int netIn) {
+        if (netIn > GATED_D) return GATED_V2_D;
+        if (netIn > D) return GATED_D;
+        return D;
+    }
+
     public static void extract(GameEngine e, int seat, OpponentModel model, double[] out) {
         extractCore(e, seat, out);
         extractOpponents(e, seat, model, out);
@@ -115,6 +126,43 @@ public final class Features {
             int table = e.getPlayers().size();
             out[D + Math.max(0, Math.min(7, table - 2))] = 1.0;
         }
+        if (out.length >= GATED_V2_D) {
+            for (int i = GATED_D; i < GATED_V2_D; i++) out[i] = 0.0;
+            if (catchGate(e, seat, model)) {
+                out[GATED_D] = 1.0;
+                for (int i = 0; i < GATED_D; i++) out[GATED_D + 1 + i] = out[i];
+                int la = e.getLastAggressor();
+                if (la >= 0) {
+                    out[GATED_D + 1 + GATED_D] = model != null ? model.probeRate(la) : 0.33;
+                    out[GATED_D + 2 + GATED_D] = model != null ? model.pfr(la) : 0.10;
+                    out[GATED_D + 3 + GATED_D] = model != null ? model.aggression(la) : 0.35;
+                }
+            }
+        }
+    }
+
+    /** 抓鸡门控：小注首次下注 + 末次下注者历史过牌后偷池频率高（识别爱偷鸡/松凶对手）。 */
+    public static boolean catchGate(GameEngine e, int seat, OpponentModel model) {
+        if (!smallFirstBetContext(e, seat)) return false;
+        int la = e.getLastAggressor();
+        if (la < 0) return false;
+        if (model == null) return true;
+        return model.probeRate(la) >= CATCH_GATE_MIN_RATE;
+    }
+
+    /** 翻后面对本街首个下注且跟注不超过底池一半（小注/约 1/3~满池）时为 true。 */
+    public static boolean smallFirstBetContext(GameEngine e, int seat) {
+        if (e.getStreet() == Street.PREFLOP) return false;
+        PlayerState p = e.getPlayers().get(seat);
+        int toCall = Math.max(0, e.getCurrentBet() - p.getStreetBet());
+        if (toCall <= 0) return false;
+        int pot = e.getPot();
+        if (pot <= 0 || (long) toCall * 2L > (long) pot) return false;
+        int raises = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getHasActed() && isRaiseAct(q.getLastAction())) raises++;
+        }
+        return raises <= 1;
     }
 
     /** 兼容旧签名：无对手建模，对手特征全用中性先验。 */

@@ -51,7 +51,7 @@ public final class ManiacEval {
                         a = maniacAction(e, 0);
                         if (a instanceof Action.Raise) humanShoved = true;
                     } else {
-                        double[] x = new double[net.in > Features.D ? Features.GATED_D : Features.D];
+                        double[] x = new double[Features.featureDimFor(net.in)];
                         Features.extract(e, seat, featsModel, x);
                         a = Actions.toEngine(e, seat, net.argmax(x));
                     }

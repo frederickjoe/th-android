@@ -71,6 +71,8 @@ class OpponentModel(
         var turnFolds = 0
         var riverFaced = 0
         var riverFolds = 0
+        var probeBets = 0
+        var probeOpps = 0
     }
 
     private val stats = HashMap<Int, Stats>()
@@ -134,6 +136,13 @@ class OpponentModel(
             val voluntary = action is Action.Raise || (action is Action.Call && facingBet)
             if (voluntary && handVpip.add(seat)) s.vpipHands++
             if (action is Action.Raise && handPfr.add(seat)) s.pfrHands++
+        } else if (!facingBet) {
+            // 翻后「过牌到该玩家」的首次行动：下注计入 probe，过牌计机会。
+            when (action) {
+                is Action.Raise -> { s.probeBets++; s.probeOpps++ }
+                Action.Check -> s.probeOpps++
+                else -> Unit
+            }
         }
 
         // 本手范围下限：动作越强，范围越窄。
@@ -219,6 +228,12 @@ class OpponentModel(
         val overall = foldToBet(seat)
         if (faced < 2) return overall
         return ((folds + overall * 6.0) / (faced + 6.0)).coerceIn(0.10, 0.80)
+    }
+
+    /** 翻后无人下注时该玩家主动下注（偷池/探针下注）的频率（已向 1/3 先验收缩）。 */
+    fun probeRate(seat: Int): Double {
+        val s = stats[seat] ?: return 0.33
+        return ((s.probeBets + 1.0) / (s.probeOpps + 3.0)).coerceIn(0.05, 0.95)
     }
 
     /** 总体激进度：0 偏被动，1 偏激进。 */
@@ -341,6 +356,8 @@ class OpponentModel(
                     put("turnFolds", s.turnFolds)
                     put("riverFaced", s.riverFaced)
                     put("riverFolds", s.riverFolds)
+                    put("probeBets", s.probeBets)
+                    put("probeOpps", s.probeOpps)
                 },
             )
         }
@@ -374,6 +391,8 @@ class OpponentModel(
                     turnFolds = o.optInt("turnFolds")
                     riverFaced = o.optInt("riverFaced")
                     riverFolds = o.optInt("riverFolds")
+                    probeBets = o.optInt("probeBets")
+                    probeOpps = o.optInt("probeOpps")
                 }
                 stats[seat] = s
             }

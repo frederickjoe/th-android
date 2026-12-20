@@ -1,16 +1,20 @@
 # AI 难度与模型接入（现行）
 
-现行 `ppo_v7` 的结构、训练、复现与评估数据见 [`../tools/nn/ppo_v7.md`](../tools/nn/ppo_v7.md)；
-历史实验、旧模型与 GTO/CFR 工具见 [`../tools/nn/history.md`](../tools/nn/history.md)。
+现行 `ppo_v8`（`ppo_v7` + 抓鸡门控适配器）的结构、训练、复现与抓鸡评估见
+[`../tools/nn/ppo_v8.md`](../tools/nn/ppo_v8.md)；`ppo_v7` 桌型融合基座见
+[`../tools/nn/ppo_v7.md`](../tools/nn/ppo_v7.md)；历史实验、旧模型与 GTO/CFR 工具见
+[`../tools/nn/history.md`](../tools/nn/history.md)。
 
-**高手档由单一桌型门控 NN 融合权重 `ppo_v7.mlp` 驱动**（2026-12-20 起）：
+**高手档由单一 NN 融合权重 `ppo_v8.mlp` 驱动**：
 `GameViewModel.createBrain` 在 HARD 档创建 `nn.NnPlayer`，所有桌型（2~9 人）统一加载
-`app/src/main/assets/nn/ppo_v7.mlp`（161 维输入 = 153 基础特征 + 8 维本桌总座位数 2~9 one-hot 门控，
-512×256 网络；由原 2/3/4~9 人三套教师权重蒸馏而来）。`assetForPlayerCount(2..9)` 统一返回该权重；
-权重缺失/损坏时回退 `BotBrain(HARD)`；接口与存档 `opponentStats` 兼容。旧 `ppo_v5.mlp`/`ppo_v3.mlp`
-留在 assets 作回归对照，三套教师权重移入 `tools/nn/models/`（仅作复现/对照输入，不入 APK）。
-端上等价性由 `NnPolicyGameTest`（ppo_v5 旧权重 + ppo_v7 在 2/2、3/3、3/2、6/6、6/2、9/2 逐种子定盘）
-与 `NnFeaturesTest`（153 基础维逐位一致 + 161 维门控）守护；详细训练/评估/复现见 `tools/nn/ppo_v7.md`。
+`app/src/main/assets/nn/ppo_v8.mlp`（326 维输入 = 161 维基础/桌型门控特征 + 165 维抓鸡门控适配特征；
+512×256 网络；基座 `ppo_v7` 由原 2/3/4~9 人三套教师权重蒸馏而来，抓鸡门控用 HARD 规则教师 +
+ppo_v7 常规数据训练，仅在末次下注者 probeRate≥0.6 的小注局面激活，否则输出与 ppo_v7 一致）。
+`assetForPlayerCount(2..9)` 统一返回该权重；权重缺失/损坏时回退 `BotBrain(HARD)`；接口与存档
+`opponentStats` 兼容。旧 `ppo_v5.mlp`/`ppo_v3.mlp` 留在 assets 作回归对照，`ppo_v7`/`ppo_v6`/
+`ppo_v6_3max`/`ppo_v5_hu` 在 `tools/nn/models/` 作教师/复现输入（不入 APK）。
+端上等价性由 `NnPolicyGameTest`（ppo_v5 旧权重 + ppo_v8 在 2/2、3/3、3/2、6/6、6/2、9/2 逐种子定盘）
+与 `NnFeaturesTest`（153 基础维、161 桌型门控、326 抓鸡门控与 Reference 逐位一致）守护。
 
 
 | 难度 | 决策引擎 | 范围建模 | 对手利用 | sims | noise | 犯错 |
@@ -34,18 +38,17 @@
 高级策略由 `BotBrain.advancedStrategies` 与 `advancedFeatures` 位掩码控制，默认全开且**所有非轻松档**（标准/高手）生效。这两个开关是自博弈 A/B 回归用的内部参数，不要在 UI 暴露。
 
 调整 AI 后必须跑单元测试，并做一次 AI 自博弈回归（见 [`testing.md`](testing.md) 5.8）；已否决策略与历史回归数据见
-[`tools/nn/history.md`](tools/nn/history.md)，不要重新加回。历史模型、GTO/CFR 工具与复现命令也在该文档；
-现行 `ppo_v7` 的结构、训练/复现与评估见 [`tools/nn/ppo_v7.md`](tools/nn/ppo_v7.md)。
+[`tools/nn/history.md`](tools/nn/history.md)，不要重新加回。历史模型、GTO/CFR 工具与复现命令也在该文档；现行 `ppo_v8` 的抓鸡门控细节见
+[`tools/nn/ppo_v8.md`](tools/nn/ppo_v8.md)。
 
-### 4.2.1 桌型门控融合权重 ppo_v7（2026-12-20）
+### 4.2.1 现行权重 ppo_v8（ppo_v7 + 抓鸡门控，2026-12-20）
 
-三套专项权重（2 人 `ppo_v5_hu`、3 人 `ppo_v6_3max`、4~9 人 `ppo_v6`）蒸馏为单一 161 维输入
-（153 基础特征 + 8 维本桌总座位数 2~9 one-hot 门控）的 `161→512→256→20` 网络
-`app/src/main/assets/nn/ppo_v7.mlp`（1,755,312 bytes，MD5 `fa4b9bcb01dc59731b3f991245ea5937`）。
-教师权重在 `tools/nn/models/`；详细训练、评估与端上对接见 [`tools/nn/ppo_v7.md`](tools/nn/ppo_v7.md)。
-一条命令复现（同机逐位得到相同 MD5）：
-
-```bash
-export JAVA_HOME=<JDK17> GRADLE=<gradle-8.9>
-tools/nn/fuse_table_gate.sh
-```
+- `ppo_v7` 基座：161 维输入（153 基础 + 8 维本桌人数 one-hot）的 `161→512→256→20` 网络
+  `tools/nn/models/ppo_v7.mlp`（MD5 `fa4b9bcb01dc59731b3f991245ea5937`），由 2/3/4~9 人三套专项
+  权重蒸馏；两套训练均可逐位复现（`tools/nn/fuse_table_gate.sh` / `tools/nn/ppo_v7.md`）。
+- `ppo_v8` 现行：冻结 ppo_v7 权重，只训练 326 维输入中的 165×512 抓鸡门控适配行
+  （165 维中 1 维场景指示 + 161 维场景特征复制 + 3 维末次下注者统计）；
+  `smallFirstBetContext && opponent.probeRate(lastAggressor) >= 0.6` 时激活。
+  对 HARD 15 配置 64×200：ppo_v7 +96.4 vs ppo_v8 +94.0（配对差 2.4±2.6）；对 GTO 持平
+  （+0.3±2.0）；探针偷池者 1/3~1/2 池盈利从 +78/+96 压到 -356/-441。详细数据与复现见
+  [`tools/nn/ppo_v8.md`](tools/nn/ppo_v8.md)。

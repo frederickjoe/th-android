@@ -48,7 +48,7 @@ public final class MultiRunner {
         final Mlp net;
         final int xdim;
         final OpponentModel model = new OpponentModel(false);
-        NnPolicy(Mlp net) { this.net = net; this.xdim = net.in > Features.D ? Features.GATED_D : Features.D; }
+        NnPolicy(Mlp net) { this.net = net; this.xdim = Features.featureDimFor(net.in); }
         public void onHandStarted(GameEngine e) { BcCollector.feedHandStarted(model, e); }
         public void observeAction(GameEngine e, int seat, Action a) {
             BcCollector.recordAction(model, e, seat, a);

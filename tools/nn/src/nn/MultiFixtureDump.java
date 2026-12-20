@@ -68,7 +68,7 @@ public final class MultiFixtureDump {
                     if (seat < 0) break;
                     Action a;
                     if (heroSeat[seat]) {
-                        double[] x = new double[net.in > Features.D ? Features.GATED_D : Features.D];
+                        double[] x = new double[Features.featureDimFor(net.in)];
                         Features.extract(e, seat, heroModel, x);
                         a = Actions.toEngine(e, seat, net.argmax(x));
                     } else {
