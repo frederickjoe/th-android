@@ -17,6 +17,8 @@ import kotlin.math.max
  * 权重 ppo_v5（ppo_v4 继续在联盟池加入“每手 all-in 疯子”对手微调）：
  * 面对全下型对手，6 人桌跟注率由 ~4% 提升到 17~23%，9 人桌由 ~2-4% 提升到 41~46%，
  * 人类靠每手全下白拿盲注的收益转负；正常 6/9 人桌对 HARD 强度相对 ppo_v4 无显著回退。
+ * 2 人单挑桌使用专项权重 ppo_v5_hu（ppo_v5 初始化 + 单挑 HARD 动作监督微调），
+ * 因为 ppo_v5 只在 6/9 人桌分布训练，直接打单挑会被 HARD 明显剥削。
  *
  * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
  * `observeAction` 的记录口径与 `BotBrain.observeAction` 一致（含 allIn 判定），
@@ -71,12 +73,18 @@ class NnPlayer private constructor(
     internal fun debugModel(): OpponentModel = model
 
     companion object {
-        /** 训练产物（ppo_v5，153 维特征 256×128 网络，约 586KB），由训练管线导出、随包分发。 */
+        /** 训练产物（ppo_v5，153 维特征 256×128 网络，约 586KB），由训练管线导出、随包分发。6/9 人桌用。 */
         const val MODEL_ASSET = "nn/ppo_v5.mlp"
 
-        /** 从 assets 加载；权重缺失/损坏时返回 null，调用方回退 BotBrain(HARD)。 */
-        fun create(context: Context): NnPlayer? = try {
-            val bytes = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+        /**
+         * 单挑（2 人桌）专项权重：以 ppo_v5 为初始化的单挑 HARD 监督微调（418k 决策样本），
+         * 100BB 对 HARD/GTO 约 +46/+63 bb/100（ppo_v5 为 -308/-316）；6/9 人桌仍用 [MODEL_ASSET]。
+         */
+        const val HU_MODEL_ASSET = "nn/ppo_v5_hu.mlp"
+
+        /** 从 assets 加载指定权重；权重缺失/损坏时返回 null，调用方回退 BotBrain 或默认权重。 */
+        fun create(context: Context, asset: String = MODEL_ASSET): NnPlayer? = try {
+            val bytes = context.assets.open(asset).use { it.readBytes() }
             NnPlayer(MlpPolicy.fromBytes(bytes))
         } catch (_: Exception) {
             null

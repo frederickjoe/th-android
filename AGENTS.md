@@ -196,7 +196,9 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 
 **高手档由 NN 精英策略驱动**（2026-12-17 起现行冠军 **ppo_v5**）：`GameViewModel.createBrain` 在 HARD 档创建
 `nn.NnPlayer`（权重 `app/src/main/assets/nn/ppo_v5.mlp`，586KB，153 维特征 256×128 网络），权重缺失/损坏自动回退
-`BotBrain(HARD)`。`PlayerBrain` 接口统一两套实现，对手统计/风格画像/存档 opponentStats 无缝共用。
+`BotBrain(HARD)`。**2 人单挑桌改用专项权重 `app/src/main/assets/nn/ppo_v5_hu.mlp`**（以 ppo_v5 初始化 +
+单挑 HARD 监督微调，见 4.2.2；损坏时先回退 ppo_v5 再回退 BotBrain）。`PlayerBrain` 接口统一两套实现，
+对手统计/风格画像/存档 opponentStats 无缝共用。
 ppo_v4 在 ppo_v3 的 122 维特征后 append-only 追加 31 维花色/听牌/牌面纹理（见 4.2 下文）；24 个独立种子族 /
 2304 种子逐种子配对 vs ppo_v3 均值 **+92.6 bb/100**（开发 12 族 +95.2±22.0，t=8.48，胜率 61.4%；
 全新确认 12 族 +89.9±21.0，t=8.39，胜率 60.9%）。ppo_v5 在 ppo_v4 基础上加入全下疯子对手样本微调，
@@ -351,6 +353,67 @@ $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.RlRollout \
   （GTO best-base 配对 +21.6±21.9，t=1.94），但对 HARD 的配对差 -13.9±29.7，呈轻微向 GTO 特化趋势。
   40 轮 current 在独立盲测严重退化（control **-450.8 ± 170.8**、GTO **-587.1 ± 173.3**），因此本轮不换冠军。
   结论：GTO 可稳定接入并增加分布/压力，但当前训练配置没有证明能提升 NN；后续若续训需先解决小样本过拟合/退化。
+
+### 4.2.2 单挑专项权重 ppo_v5_hu（2026-12-20）
+
+背景：`ppo_v5` 只在 6/9 人桌分布训练，直接打 2 人单挑会在特征分布外严重变形（几乎 100% 开池/加注、
+翻后只加注或弃牌）：`HuRunner` 100BB 对 HARD **-308.3 ± 74.8**、对 GTO **-316.4 ± 89.2 bb/100**。
+因为 2 人桌也是大厅可选桌型，单挑专项权重从此独立维护：
+
+- **直接继续 PPO 微调 ppo_v5 不奏效（已试并放弃）**：
+  - 50% 种子改单挑（`RlRollout args[13]=huProb`，80 轮 lr 3e-5）：单挑最好仅 -229，6 人桌跟踪值一路退化；
+  - 100% 单挑（40 轮）：单挑最好 -191（t≈2.9 但只对同一评估族），6 人桌同步崩；
+  - 单模型混合监督（6 人桌自蒸馏 + 单挑 BC）：单挑 -16.5，但 6 人桌 +66.5（ppo_v5 +276.4）。
+    结论：不要再用 6/9 人桌权重硬塞单挑梯度，按桌型分权重。
+- **最终方案（BC/SFT，行为画像对齐 HARD）**：
+  - `BcCollector` 增加桌人数参数（`main` 第 5 参 `players=2`；单挑模式破产自动补码 2000 以打满手数），
+    采集单挑 HARD 自博弈样本：128 种子×800 手 / 418,197 样本（baseSeed 987654321）。
+  - `tools/nn/train_sft.py` 从 ppo_v5 权重初始化做监督微调（15 epochs、lr 3e-4 cosine、batch 8192、
+    acc=0.840），产物与 `app/src/main/assets/nn/ppo_v5_hu.mlp` 逐位一致
+    （MD5 `3a6b12cf4aa47edf2be213e6db16ce1e`，599216 bytes）。
+  - DAgger 工具 `nn.BcDagger`（NN 自己打单挑、在 NN 落点向 HARD 教师查标签）也试过：
+    vs HARD +51.5 / vs GTO +63.1（100BB），但 50BB/20BB 更弱（+31.6/+36.8、+23.7/+16.3），未选入。
+- **实测**（`nn.HuRunner`，64 种子×200 手，两族种子偏移 5e9/6e9，报告 NN 侧 bb/100；t 为均值/标准误）：
+
+  | 起始筹码 | 对手 | 种子族 5e9 | 种子族 6e9 |
+  |---|---|---|---|
+  | 2000 (100bb) | HARD | **+46.4 ± 38.7** (t=2.35) | **+53.8 ± 35.6** (t=2.96) |
+  | 2000 (100bb) | GTO | **+63.3 ± 30.1** (t=4.12) | **+54.6 ± 32.9** (t=3.25) |
+  | 1000 (50bb) | HARD | **+50.8 ± 22.5** (t=4.43) | — |
+  | 1000 (50bb) | GTO | **+49.7 ± 18.1** (t=5.39) | — |
+  | 400 (20bb) | HARD | **+31.0 ± 11.8** (t=5.13) | — |
+  | 400 (20bb) | GTO | **+25.3 ± 9.3** (t=5.34) | — |
+
+  对比 ppo_v5 在 100bb 5e9 对 HARD/GTO 的 -308.3/-316.4，单挑提升约 **+355~+380 bb/100**。
+  行为诊断（16×200 手）：SB 首动 fold/call/raise 37.6/28.1/34.3%（HARD 40.4/21.8/37.8），
+  BB 面对加注 fold/call/raise 45.4/47.0/7.7%（HARD 47.7/45.9/6.3），翻后面对下注 fold/call/raise
+  18.0/47.8/34.2%（HARD 21.0/43.9/35.1）——风格接近 HARD 但略更粘。
+- **淘汰/缩桌不切换权重（2026-12-20 实测）**：权重选择以开局总座位数 `config.playerCount` 为准（只有 2 人桌用
+  `ppo_v5_hu`），不按存活人数（`chips > 0`）动态切换。特征编码也固定按总座位数 n：5 个对手槽按相对座位
+  `(seat+k+1)%n` 排列，淘汰座位 `active` 门控=0、**不会把剩余玩家压缩到前几个槽**；`opponents`、`folded`、
+  `actorsAfter/n` 等仍按 n=6/9 计算，只有汇总类特征与 MC equity 按在局人数统计。
+  实测 6 人桌仅剩 2 个有筹码座位（其余 `chips=0`；`HuRunner` 第 9 参 `tableSize=6`，64×200，种子族 5e9/6e9）：
+  `ppo_v5` vs HARD **+76.1±53.1 / +47.8±47.8**，自对弈 **+15.9±38.5 / -12.5±48.2**；
+  `ppo_v5_hu` vs `ppo_v5` **-365.8±169.8 / -582.2±147.6**、vs HARD **-728.0±129.8 / -910.5±108.9**。
+  `ppo_v5_hu` 只在 n=2 的特征编码下训练，缩桌 6 人桌仍是 6 座编码（如 `opponents=5/5`），直接切换严重分布外。
+  若要增强残局，需单独训练“总座位数固定、部分座位已淘汰（chips=0）”分布的模型，不能复用 `ppo_v5_hu`。
+- **端上接入**：`NnPlayer.HU_MODEL_ASSET`；`GameViewModel.createBrain(difficulty, playerCount)` 在
+  `playerCount <= 2` 选单挑权重，6/9 人桌仍用 `ppo_v5.mlp`；`HuFixtureDump` 生成 8×100 手逐种子净筹码，
+  `NnPolicyGameTest.huPlayerReproducesTrainingPipeline` 断言端上与训练管线逐种子完全一致。
+- **复现**（仓库根目录，先设置 `JAVA_HOME` 与 `CP`）：
+
+```bash
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.BcCollector 128 800 16 /tmp/hu_bc.dat 2 987654321
+.venv/bin/python tools/nn/train_sft.py /tmp/hu_bc.dat /tmp/ppo_v5_hu.mlp 15 0.0003 \
+  app/src/main/assets/nn/ppo_v5.mlp 8192
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuRunner app/src/main/assets/nn/ppo_v5_hu.mlp HARD 64 200 16 2000 5000000000
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuRunner app/src/main/assets/nn/ppo_v5_hu.mlp GTO 64 200 16 2000 5000000000
+# 6 人桌淘汰到 2 人（tableSize 第 9 参）：对比 ppo_v5 / ppo_v5_hu
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuRunner app/src/main/assets/nn/ppo_v5_hu.mlp \
+  nn:app/src/main/assets/nn/ppo_v5.mlp 64 200 16 2000 5000000000 nodump 6
+$JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.HuFixtureDump app/src/main/assets/nn/ppo_v5_hu.mlp 8 100
+# 可选 DAgger 采集：nn.BcDagger <nn.mlp> <seeds> <hands> <threads> <out.dat> [baseSeed]
+```
 
 ### 4.3 时光机
 

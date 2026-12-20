@@ -32,8 +32,13 @@ public final class BcCollector {
 
     /** 跑一组种子，每个 seed 打 hands 手，收集所有决策样本。 */
     public static Result collect(int seedIdx, int hands, long baseSeed) {
+        return collect(seedIdx, hands, baseSeed, 6);
+    }
+
+    /** 指定桌人数（2=单挑，6=常规）的 BC 采集。 */
+    public static Result collect(int seedIdx, int hands, long baseSeed, int players) {
         long seed = baseSeed + seedIdx * 1_000_003L;
-        RoomConfig cfg = new RoomConfig(6, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500);
+        RoomConfig cfg = new RoomConfig(players, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500);
         GameEngine e = new GameEngine(cfg, seed);
         BotBrain brain = new BotBrain(Difficulty.HARD, seed ^ 0x5DEECE66DL, true, 511);
         // 特征视角的对手建模：按全桌动作流喂（与 NN 部署时自建 model 完全同构）。
@@ -60,6 +65,10 @@ public final class BcCollector {
                     recordAction(featsModel, e, seat, hard);
                     if (!e.applyAction(seat, hard)) throw new IllegalStateException("illegal HARD action " + hard);
                 }
+            }
+            // 单挑：一方破产后重新补码，保证每个种子确实打满 hands 手（6 人桌保持旧口径不变）。
+            if (players == 2) {
+                for (PlayerState p : e.getPlayers()) if (p.getChips() <= 0) p.setChips(2000);
             }
         }
         Result r = new Result(samples);
@@ -92,11 +101,17 @@ public final class BcCollector {
 
     /** 并行采集，返回合并后的样本与全局动作直方图。 */
     public static Result collectParallel(int seeds, int hands, int threads, long baseSeed) {
+        return collectParallel(seeds, hands, threads, baseSeed, 6);
+    }
+
+    /** 并行采集（指定桌人数）。 */
+    public static Result collectParallel(int seeds, int hands, int threads, long baseSeed, int players) {
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, seeds));
         List<Future<Result>> fs = new ArrayList<>();
         for (int i = 0; i < seeds; i++) {
             final int idx = i;
-            fs.add(pool.submit(() -> collect(idx, hands, baseSeed)));
+            final int np = players;
+            fs.add(pool.submit(() -> collect(idx, hands, baseSeed, np)));
         }
         List<Sample> all = new ArrayList<>();
         long[] hist = new long[Actions.N];
@@ -143,12 +158,14 @@ public final class BcCollector {
         int hands = args.length > 1 ? Integer.parseInt(args[1]) : 40;
         int threads = args.length > 2 ? Integer.parseInt(args[2]) : Runtime.getRuntime().availableProcessors();
         File out = new File(args.length > 3 ? args[3] : "tools/nn/build/bc.dat");
+        int players = args.length > 4 ? Integer.parseInt(args[4]) : 6;
+        long baseSeed = args.length > 5 ? Long.parseLong(args[5]) : 20261216L;
         out.getParentFile().mkdirs();
         long t0 = System.currentTimeMillis();
-        Result r = collectParallel(seeds, hands, threads, 20261216L);
+        Result r = collectParallel(seeds, hands, threads, baseSeed, players);
         save(r, out);
-        System.out.printf("BC collected: samples=%d seeds=%d hands=%d threads=%d %dms%n",
-                r.samples.size(), seeds, hands, threads, System.currentTimeMillis() - t0);
+        System.out.printf("BC collected: samples=%d seeds=%d hands=%d threads=%d players=%d %dms%n",
+                r.samples.size(), seeds, hands, threads, players, System.currentTimeMillis() - t0);
         System.out.print("hist: ");
         for (int i = 0; i < Actions.N; i++) System.out.printf("%s=%d ", Actions.NAMES[i], r.hist[i]);
         System.out.println();

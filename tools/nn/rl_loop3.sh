@@ -29,6 +29,10 @@ LEAGUE_CHAMP_P="${14:-0.4}"
 EVAL_EVERY="${15:-20}"
 MANIAC_PROB="${MANIAC_PROB:-0}"
 GTO_PROB="${GTO_PROB:-0}"
+# HU_PROB：以该概率把某个种子改成 2 人单挑（只放 1 个 NN 座位），HU_START 为单挑起始筹码。
+# 单挑对手池固定 HARD 50% / 冠军 25% / GTO 25%（余量 NORMAL），与 6 人桌联盟池互不影响。
+HU_PROB="${HU_PROB:-0}"
+HU_START="${HU_START:-2000}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 CP="${THBENCH_CP:-$(cat /tmp/thbench/cp.txt)}"
@@ -82,11 +86,11 @@ fallback_oneshot() {
   fi
 }
 
-echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P maniac=$MANIAC_PROB eval_every=$EVAL_EVERY ==="
+echo "=== PPO loop: iters=$ITERS seeds=$SEEDS hands=$HANDS lr=$LR clr=$CLR explore=$EXPLORE salt_base=$SALT_BASE champion=${CHAMPION:-none} league=$LEAGUE_HARD_P/$LEAGUE_CHAMP_P maniac=$MANIAC_PROB gto=$GTO_PROB hu=$HU_PROB/$HU_START eval_every=$EVAL_EVERY ==="
 if [ -n "$CHAMPION" ]; then
-  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P" "$MANIAC_PROB" "$GTO_PROB")
+  CHAMP_ARG=("$CHAMPION" "$LEAGUE_HARD_P" "$LEAGUE_CHAMP_P" "$MANIAC_PROB" "$GTO_PROB" "$HU_PROB" "$HU_START")
 else
-  CHAMP_ARG=("-" "0.4" "0.4" "$MANIAC_PROB" "$GTO_PROB")
+  CHAMP_ARG=("-" "0.4" "0.4" "$MANIAC_PROB" "$GTO_PROB" "$HU_PROB" "$HU_START")
 fi
 for ((it=0; it<ITERS; it++)); do
   SALT=$((SALT_BASE + it * 7919))

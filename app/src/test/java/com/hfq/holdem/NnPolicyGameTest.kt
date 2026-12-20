@@ -160,4 +160,57 @@ class NnPolicyGameTest {
             assertEquals("seed $idx NnPlayer 净筹码与训练管线不一致", expectedNnChips[idx], nn)
         }
     }
+
+    /**
+     * 单挑专项权重 ppo_v5_hu 端上链路验收：2 人桌 100BB、NN 坐席按种子在 SB/BB 轮换、
+     * 对手为共享 HARD brain，逐种子净筹码由 nn.HuFixtureDump 对同一权重生成。
+     */
+    @Test
+    fun huPlayerReproducesTrainingPipeline() {
+        val expectedHuChips = longArrayOf(6140L, 2390L, -1360L, -140L, 20L, -4500L, 1710L, -1820L)
+        val candidates = listOf(
+            File("src/main/assets/nn/ppo_v5_hu.mlp"),
+            File("app/src/main/assets/nn/ppo_v5_hu.mlp"),
+        )
+        val file = candidates.firstOrNull { it.exists() }
+            ?: error("找不到单挑权重文件: $candidates")
+        val baseSeed = 20261216L
+        for (idx in expectedHuChips.indices) {
+            val nnBrain: PlayerBrain = NnPlayer.fromBytes(file.readBytes())
+            val seed = baseSeed + idx * 104_729L
+            val nnSeat = if ((idx and 1) == 0) 0 else 1
+            val e = GameEngine(RoomConfig(2, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), seed)
+            val hard = BotBrain(Difficulty.HARD, seed xor 0x5DEECE66DL, true, 511)
+            var nnChips = 0L
+            for (h in 0 until 100) {
+                val before = IntArray(2) { s -> e.players[s].chips }
+                if (!e.startHand()) break
+                hard.onHandStarted(e)
+                nnBrain.onHandStarted(e)
+                var guard = 0
+                while (e.phase != Phase.HAND_OVER && guard++ < 4000) {
+                    if (e.phase == Phase.ADVANCE) {
+                        e.advanceStreet()
+                        continue
+                    }
+                    check(e.phase == Phase.BETTING)
+                    val seat = e.toAct
+                    if (seat < 0) break
+                    val action: Action =
+                        if (seat == nnSeat) nnBrain.decide(e, seat) else hard.decide(e, seat)
+                    hard.observeAction(e, seat, action)
+                    nnBrain.observeAction(e, seat, action)
+                    check(e.applyAction(seat, action)) { "illegal $action" }
+                }
+                assertEquals(Phase.HAND_OVER, e.phase)
+                for (s in 0 until 2) {
+                    val p: PlayerState = e.players[s]
+                    val after = p.chips
+                    if (after <= 0) p.chips = 2000
+                    if (s == nnSeat) nnChips += (after - before[s]).toLong()
+                }
+            }
+            assertEquals("seed $idx 单挑 NnPlayer 净筹码与训练管线不一致", expectedHuChips[idx], nnChips)
+        }
+    }
 }
