@@ -54,9 +54,9 @@ class NnFeaturesTest {
                         val seat = e.toAct
                         if (seat < 0) break
                         // 同一局面、同一 model 状态，两套实现必须产出逐位一致的 153 维特征
-                        val ref = DoubleArray(NnFeatures.D)
+                        val ref = DoubleArray(NnFeatures.GATED_D)
                         ReferenceFeatures.extract(e, seat, model, ref)
-                        val mine = DoubleArray(NnFeatures.D)
+                        val mine = DoubleArray(NnFeatures.GATED_D)
                         NnFeatures.extract(e, seat, model, mine)
                         for (i in ref.indices) {
                             assertEquals(
@@ -123,5 +123,25 @@ class NnFeaturesTest {
     @Test
     fun featuresBitIdenticalWithOtherSeeds() {
         compareGames(seeds = 3, handsPerSeed = 60)
+    }
+
+    @Test
+    fun tableSizeGateOneHotEncodesTotalSeatsAndKeepsBaseFeatures() {
+        for (table in 2..9) {
+            val e = GameEngine(RoomConfig(table, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 20261220L + table)
+            check(e.startHand())
+            val seat = e.toAct
+            val base = DoubleArray(NnFeatures.D)
+            NnFeatures.extract(e, seat, null, base)
+            val gated = DoubleArray(NnFeatures.GATED_D)
+            NnFeatures.extract(e, seat, null, gated)
+            for (i in 0 until NnFeatures.D) {
+                assertEquals("table=$table base dim=$i", java.lang.Double.doubleToLongBits(base[i]), java.lang.Double.doubleToLongBits(gated[i]))
+            }
+            for (i in NnFeatures.D until NnFeatures.GATED_D) {
+                val want = if (i == NnFeatures.D + (table - 2)) 1.0 else 0.0
+                assertEquals("table=$table gate dim=$i", java.lang.Double.doubleToLongBits(want), java.lang.Double.doubleToLongBits(gated[i]))
+            }
+        }
     }
 }

@@ -163,7 +163,7 @@ public final class MultiRlRollout {
                     if (seat < 0) break;
                     Action a;
                     if (isNn[seat]) {
-                        double[] x = new double[Features.D];
+                        double[] x = new double[Math.max(Features.D, net.in > Features.D ? Features.GATED_D : Features.D)];
                         Features.extract(e, seat, featsModel, x);
                         int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
                         seg.states.add(x);
@@ -177,7 +177,7 @@ public final class MultiRlRollout {
                         a = opps[seat].decide(e, seat);
                     } else {
                         // 冠军 NN 座位：argmax，无探索，与 learner 共享特征模型。
-                        double[] cx = new double[Features.D];
+                        double[] cx = new double[Math.max(Features.D, champion.in > Features.D ? Features.GATED_D : Features.D)];
                         Features.extract(e, seat, featsModel, cx);
                         a = Actions.toEngine(e, seat, champion.argmax(cx));
                     }

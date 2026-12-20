@@ -30,7 +30,7 @@ import java.util.concurrent.Future;
  *   java -cp ... nn.HuRunner app/src/main/assets/nn/ppo_v5.mlp HARD 64 200 8 2000
  *   java -cp ... nn.HuRunner app/src/main/assets/nn/ppo_v5.mlp GTO  64 200 8 2000
  *   java -cp ... nn.HuRunner app/src/main/assets/nn/ppo_v5.mlp nn:path/to/other.mlp 64 200 8 2000
- *   java -cp ... nn.HuRunner app/src/main/assets/nn/ppo_v5_hu.mlp HARD 64 200 8 2000 0 dump 6
+ *   java -cp ... nn.HuRunner tools/nn/models/ppo_v5_hu.mlp HARD 64 200 8 2000 0 dump 6
  * </pre>
  */
 public final class HuRunner {

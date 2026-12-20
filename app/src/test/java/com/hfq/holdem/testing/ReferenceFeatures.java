@@ -28,6 +28,8 @@ import java.util.List;
  */
 public final class ReferenceFeatures {
     public static final int D = 153;
+    /** 桌型门控模型：153 维基础特征 + 8 维本桌总座位数 one-hot（2..9），共 161 维。 */
+    public static final int GATED_D = 161;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
     /** MC 模拟次数：采样/推理都要跑，300 次估计标准差约 ±2.8%。 */
@@ -108,6 +110,11 @@ public final class ReferenceFeatures {
         extractCore(e, seat, out);
         extractOpponents(e, seat, model, out);
         extractHandStructure(e, seat, out);
+        if (out.length >= GATED_D) {
+            for (int i = D; i < GATED_D; i++) out[i] = 0.0;
+            int table = e.getPlayers().size();
+            out[D + Math.max(0, Math.min(7, table - 2))] = 1.0;
+        }
     }
 
     /** 兼容旧签名：无对手建模，对手特征全用中性先验。 */

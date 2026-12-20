@@ -5,8 +5,8 @@
 支持逗号分隔合并多份数据、余弦退火 lr，权重布局与 nn.Mlp 完全一致。
 
 单挑专项权重 ppo_v5_hu.mlp 的生成方式（仓库根目录）：
-  java ... nn.BcCollector 128 800 16 /tmp/hu_bc.dat 2 987654321
-  .venv/bin/python tools/nn/train_sft.py /tmp/hu_bc.dat /tmp/ppo_v5_hu.mlp 15 0.0003 \\
+  java ... nn.BcCollector 128 800 16 tools/nn/build/hu_bc.dat 2 987654321
+  .venv/bin/python tools/nn/train_sft.py tools/nn/build/hu_bc.dat tools/nn/build/ppo_v5_hu.mlp 15 0.0003 \\
       app/src/main/assets/nn/ppo_v5.mlp 8192
 
 用法: train_sft.py <data[,data2...]> <out.mlp> [epochs] [lr] [init.mlp|scratch] [batch]

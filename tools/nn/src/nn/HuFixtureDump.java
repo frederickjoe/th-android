@@ -63,7 +63,7 @@ public final class HuFixtureDump {
     }
 
     public static void main(String[] args) throws Exception {
-        File model = new File(args.length > 0 ? args[0] : "app/src/main/assets/nn/ppo_v5_hu.mlp");
+        File model = new File(args.length > 0 ? args[0] : "tools/nn/models/ppo_v5_hu.mlp");
         int seeds = args.length > 1 ? Integer.parseInt(args[1]) : 8;
         int hands = args.length > 2 ? Integer.parseInt(args[2]) : 100;
         Mlp net = Mlp.deserialize(java.nio.file.Files.readAllBytes(model.toPath()));

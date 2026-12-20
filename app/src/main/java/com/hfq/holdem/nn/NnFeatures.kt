@@ -30,6 +30,9 @@ object NnFeatures {
 
     const val D = 153
 
+    /** 桌型门控模型：153 维基础特征 + 8 维本桌总座位数 one-hot（2..9），共 161 维。 */
+    const val GATED_D = 161
+
     /** 牌局本体维度（对手特征从这开始）。 */
     const val CORE = 64
 
@@ -47,6 +50,11 @@ object NnFeatures {
         extractCore(e, seat, dst)
         extractOpponents(e, seat, model, dst)
         extractHandStructure(e, seat, dst)
+        if (dst.size >= GATED_D) {
+            for (i in D until GATED_D) dst[i] = 0.0
+            val table = e.players.size
+            dst[D + max(0, min(7, table - 2))] = 1.0
+        }
     }
 
     private fun extractCore(e: GameEngine, seat: Int, dst: DoubleArray) {

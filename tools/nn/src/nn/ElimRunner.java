@@ -43,14 +43,15 @@ public final class ElimRunner {
 
     private static final class NnPolicy implements Policy {
         final Mlp net;
+        final int xdim;
         final OpponentModel model = new OpponentModel(false);
-        NnPolicy(Mlp net) { this.net = net; }
+        NnPolicy(Mlp net) { this.net = net; this.xdim = net.in > Features.D ? Features.GATED_D : Features.D; }
         public void onHandStarted(GameEngine e) { BcCollector.feedHandStarted(model, e); }
         public void observeAction(GameEngine e, int seat, Action a) {
             BcCollector.recordAction(model, e, seat, a);
         }
         public Action decide(GameEngine e, int seat) {
-            double[] x = new double[Features.D];
+            double[] x = new double[xdim];
             Features.extract(e, seat, model, x);
             return Actions.toEngine(e, seat, net.argmax(x));
         }

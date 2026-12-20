@@ -12,14 +12,13 @@ import kotlin.math.max
 /**
  * NN 精英策略（高手档的决策 brain）。
  *
- * 决策链路：[NnFeatures]（153 维，内部消费 [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo]
- * equity + PreflopRanges）→ [MlpPolicy] 前向 → argmax → [NnActions] 落子。
- * 权重按开局桌型静态路由（[assetForPlayerCount]）：
- * - 4~9 人桌用 ppo_v6（ppo_v5 在 3~9 人桌/淘汰缩桌/死座分布上低学习率继续 PPO 的通用权重）；
- * - 3 人桌用 ppo_v6_3max（在 ppo_v6 基础上混合 3 人桌 HARD 硬标签 + 3 人桌缩 2 人蒸馏）；
- * - 2 人单挑桌用 ppo_v5_hu（ppo_v5 初始化 + 单挑 HARD 动作监督微调）。
- * 三套权重都使用同一 153 维特征与 [OpponentModel] 接口，存档 opponentStats 完全兼容；
- * 权重缺失/损坏时回退通用权重，再回退规则引擎。
+ * 决策链路：[NnFeatures]（153 维基础特征 + 8 维本桌总座位数 2~9 one-hot = 161 维，内部消费
+ * [OpponentModel] 对手统计 + [MonteCarlo][com.hfq.holdem.engine.MonteCarlo] equity + PreflopRanges）
+ * → [MlpPolicy] 前向 → argmax → [NnActions] 落子。
+ * 单一融合权重 ppo_v7（161→512→256→20），按「本桌总座位数」门控：
+ * - 由原三套专项权重蒸馏而来：2 人桌 ppo_v5_hu、3 人桌 ppo_v6_3max、4~9 人桌 ppo_v6；
+ * - 桌型 one-hot 位于 153~160 维（见 [NnFeatures.GATED_D]），同一权重覆盖全部桌型与淘汰死座缩桌；
+ * - 与 [OpponentModel] 接口和存档 opponentStats 完全兼容；权重缺失/损坏时由调用方回退规则引擎。
  *
  * 「感知器官」与 BotBrain 完全共享：自带一个 [OpponentModel] 喂全桌动作流，
  * `observeAction` 的记录口径与 `BotBrain.observeAction` 一致（含 allIn 判定），
@@ -53,7 +52,7 @@ class NnPlayer private constructor(
     }
 
     override fun decide(e: GameEngine, seat: Int): Action {
-        val x = DoubleArray(NnFeatures.D)
+        val x = DoubleArray(if (policy.inDim > NnFeatures.D) NnFeatures.GATED_D else NnFeatures.D)
         NnFeatures.extract(e, seat, model, x)
         return NnActions.toEngine(e, seat, policy.argmax(x))
     }
@@ -74,29 +73,16 @@ class NnPlayer private constructor(
     internal fun debugModel(): OpponentModel = model
 
     companion object {
-        /** 4~9 人桌通用权重 ppo_v6（153 维特征 256×128 网络）。 */
-        const val MODEL_ASSET = "nn/ppo_v6.mlp"
+        /** 桌型门控融合权重 ppo_v7：161 维输入（153 基础 + 8 维本桌人数 one-hot），512×256 网络。 */
+        const val MODEL_ASSET = "nn/ppo_v7.mlp"
 
         /**
-         * 3 人桌专项权重 ppo_v6_3max：修复 ppo_v5 在 3/3 打不过规则 HARD 的短板，
-         * 同时覆盖 3 人桌淘汰到 2 人的死座局面。
+         * 兼容旧调用点：所有开局桌型（2~9 人）统一使用同一个桌型门控融合权重，
+         * 由权重内部的 161 维本桌人数门控特征自行区分行为，不再做多文件静态路由。
          */
-        const val SMALL_MODEL_ASSET = "nn/ppo_v6_3max.mlp"
+        fun assetForPlayerCount(playerCount: Int): String = MODEL_ASSET
 
-        /**
-         * 单挑（2 人桌）专项权重：以 ppo_v5 为初始化的单挑 HARD 监督微调（418k 决策样本），
-         * 100BB 对 HARD/GTO 约 +46/+63 bb/100（ppo_v5 为 -308/-316）。
-         */
-        const val HU_MODEL_ASSET = "nn/ppo_v5_hu.mlp"
-
-        /** 按开局总座位数选择权重：2 人单挑 / 3 人桌 / 4~9 人桌。 */
-        fun assetForPlayerCount(playerCount: Int): String = when {
-            playerCount <= 2 -> HU_MODEL_ASSET
-            playerCount == 3 -> SMALL_MODEL_ASSET
-            else -> MODEL_ASSET
-        }
-
-        /** 从 assets 加载指定权重；权重缺失/损坏时返回 null，调用方回退 BotBrain 或默认权重。 */
+        /** 从 assets 加载指定权重；权重缺失/损坏时返回 null，调用方回退规则引擎。 */
         fun create(context: Context, asset: String = MODEL_ASSET): NnPlayer? = try {
             val bytes = context.assets.open(asset).use { it.readBytes() }
             NnPlayer(MlpPolicy.fromBytes(bytes))
