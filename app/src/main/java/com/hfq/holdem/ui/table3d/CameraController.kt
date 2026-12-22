@@ -79,6 +79,8 @@ class CameraController {
 class TableOrbitTouchListener(
     private val view: View,
     private val camera: CameraController,
+    /** 返回 true 表示这次点击已被牌面预览消费（不再走双击复位）。 */
+    private val onTap: ((Float, Float) -> Boolean)? = null,
 ) : View.OnTouchListener {
     private val touchSlop = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
     private var mode = 0 // 0 idle, 1 rotate, 2 pinch
@@ -229,16 +231,21 @@ class TableOrbitTouchListener(
                 mode = 0
                 val duration = event.eventTime - downTime
                 if (!wasPinch && !moved && duration < 320L) {
-                    val now = System.currentTimeMillis()
-                    val isDouble = now - lastTapTime < 340L &&
-                        hypot((event.x - lastTapX).toDouble(), (event.y - lastTapY).toDouble()) < 120.0
-                    if (isDouble) {
+                    val consumed = onTap?.invoke(event.x, event.y) ?: false
+                    if (consumed) {
                         lastTapTime = 0L
-                        camera.resetAnimated()
                     } else {
-                        lastTapTime = now
-                        lastTapX = event.x
-                        lastTapY = event.y
+                        val now = System.currentTimeMillis()
+                        val isDouble = now - lastTapTime < 340L &&
+                            hypot((event.x - lastTapX).toDouble(), (event.y - lastTapY).toDouble()) < 120.0
+                        if (isDouble) {
+                            lastTapTime = 0L
+                            camera.resetAnimated()
+                        } else {
+                            lastTapTime = now
+                            lastTapX = event.x
+                            lastTapY = event.y
+                        }
                     }
                 } else if (!wasPinch) {
                     // 松手前如果已经停住，不触发惯性

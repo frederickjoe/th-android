@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +116,7 @@ import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.PlayerStyle
 import com.hfq.holdem.i18n.tr
 import com.hfq.holdem.ui.table3d.CameraController
+import com.hfq.holdem.ui.table3d.CardHit
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -144,7 +146,15 @@ fun TableScreen(
     var showProfile by remember { mutableStateOf(false) }
     // 本局输光特效是否已经被「继续观战」关掉；点「再借」时清除。
     var bustEffectDismissed by remember { mutableStateOf(false) }
-    BackHandler { showLeaveConfirm = true }
+    var cardPreview by remember { mutableStateOf<List<Int>?>(null) }
+    LaunchedEffect(ui.handNumber) { cardPreview = null }
+    BackHandler {
+        if (cardPreview != null) {
+            cardPreview = null
+        } else {
+            showLeaveConfirm = true
+        }
+    }
 
     Box(
         Modifier
@@ -169,6 +179,7 @@ fun TableScreen(
                     onRewind = onRewind,
                     onTurnTimeout = { onAction(Action.Fold) },
                     bustEffectDismissed = bustEffectDismissed,
+                    onCardPreview = { cardPreview = it },
                 )
             }
             ActionPanel(
@@ -189,6 +200,9 @@ fun TableScreen(
                     onRebuy()
                 },
             )
+        }
+        cardPreview?.let { cards ->
+            CardPreviewOverlay(cards = cards, onDismiss = { cardPreview = null })
         }
     }
 
@@ -227,6 +241,51 @@ fun TableScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CardPreviewOverlay(cards: List<Int>, onDismiss: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val scale by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.84f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "cardPreviewScale",
+    )
+    val single = cards.size <= 1
+    val cardWidth = if (single) 142.dp else 118.dp
+    val dismissInteraction = remember { MutableInteractionSource() }
+    val keepInteraction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xB8040A07))
+            .clickable(
+                interactionSource = dismissInteraction,
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clickable(
+                    interactionSource = keepInteraction,
+                    indication = null,
+                    onClick = {},
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            cards.forEach { card ->
+                PlayingCard(card = card, faceUp = true, width = cardWidth)
+            }
+        }
     }
 }
 
@@ -822,6 +881,7 @@ private fun TableArea(
     onRewind: (Int) -> Unit,
     onTurnTimeout: () -> Unit,
     bustEffectDismissed: Boolean = false,
+    onCardPreview: (List<Int>) -> Unit = {},
 ) {
     var trayExpanded by remember { mutableStateOf(false) }
     var logExpanded by remember { mutableStateOf(false) }
@@ -869,6 +929,20 @@ private fun TableArea(
             onBotTalk = onBotTalk,
             onShowProfile = onShowProfile,
             onFlyingChanged = { chipsFlying.value = it },
+            onCardTap = { hit: CardHit ->
+                when {
+                    hit.slotIndex >= 0 -> {
+                        val card = ui.board.getOrNull(hit.slotIndex)
+                        if (card != null) onCardPreview(listOf(card))
+                    }
+                    hit.ownerSeat >= 0 -> {
+                        val player = ui.players.firstOrNull { it.seat == hit.ownerSeat }
+                        if (player != null && player.hole.size >= 2) {
+                            onCardPreview(player.hole.take(2))
+                        }
+                    }
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         )
 

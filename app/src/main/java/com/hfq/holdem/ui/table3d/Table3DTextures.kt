@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import com.hfq.holdem.engine.CardUtil
+import com.hfq.holdem.ui.SuitArt
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -101,36 +102,27 @@ object Table3DTextures {
         c.drawRoundRect(RectF(left + 8f, top + 8f, left + w - 8f, top + h - 8f), 11f, 11f, innerLine)
 
         val red = CardUtil.isRed(id)
-        val ink = if (red) Color.rgb(198, 54, 66) else Color.rgb(30, 35, 44)
+        val ink = if (red) Color.rgb(192, 34, 48) else Color.rgb(2, 3, 5)
         val rank = CardUtil.rankLabel(id)
-        val suit = CardUtil.suitSymbol(id)
+        val suitIndex = CardUtil.suit(id)
 
         val rankPaint = paint(ink).apply {
             typeface = serifBold
             textSize = if (rank.length >= 2) 34f else 42f
             textAlign = Paint.Align.CENTER
         }
-        val smallSuit = paint(ink).apply {
-            typeface = serifBold
-            textSize = 24f
-            textAlign = Paint.Align.CENTER
-        }
-        val bigSuit = paint(withAlpha(ink, 0.92f)).apply {
-            typeface = serifBold
-            textSize = 84f
-            textAlign = Paint.Align.CENTER
-        }
+        val suitPaint = paint(ink)
 
-        // 左上角：点数 + 小花色
+        // 左上角：点数 + 小花色（花色用矢量绘制，避免字体回退成灰色/彩色 emoji）
         c.drawText(rank, left + 27f, top + 44f, rankPaint)
-        c.drawText(suit, left + 27f, top + 72f, smallSuit)
+        SuitArt.drawOnCanvas(c, suitIndex, left + 27f, top + 63f, 25f, suitPaint)
         // 中间大花色（略偏下）
-        c.drawText(suit, left + w / 2f, top + h * 0.66f, bigSuit)
+        SuitArt.drawOnCanvas(c, suitIndex, left + w / 2f, top + h * 0.61f, 94f, suitPaint)
         // 右下角倒置
         c.save()
         c.rotate(180f, left + w / 2f, top + h / 2f)
         c.drawText(rank, left + 27f, top + 44f, rankPaint)
-        c.drawText(suit, left + 27f, top + 72f, smallSuit)
+        SuitArt.drawOnCanvas(c, suitIndex, left + 27f, top + 63f, 25f, suitPaint)
         c.restore()
 
         // 高光纸感
@@ -192,12 +184,7 @@ object Table3DTextures {
         val medRing = paint(gold, Paint.Style.STROKE).apply { strokeWidth = 2.5f }
         c.drawOval(RectF(cx - 44f, cy - 58f, cx + 44f, cy + 58f), medRing)
         c.drawOval(RectF(cx - 36f, cy - 49f, cx + 36f, cy + 49f), paint(withAlpha(gold, 0.45f), Paint.Style.STROKE).apply { strokeWidth = 1.2f })
-        val spade = paint(withAlpha(gold, 0.95f)).apply {
-            typeface = serifBold
-            textSize = 62f
-            textAlign = Paint.Align.CENTER
-        }
-        c.drawText("\u2660", cx, cy + 21f, spade)
+        SuitArt.drawOnCanvas(c, SuitArt.SPADE, cx, cy, 68f, paint(withAlpha(gold, 0.95f)))
 
         // 顶部与底部小菱形装饰
         val deco = paint(withAlpha(gold, 0.75f))
@@ -408,7 +395,7 @@ object Table3DTextures {
                 c.drawPath(path, dia)
             }
         }
-        drawSpacedText(c, "♠", cx, h * 0.87f, 54f, withAlpha(gold, 0.09f), spacing = 0f)
+        SuitArt.drawOnCanvas(c, SuitArt.SPADE, cx, h * 0.87f, 62f, paint(withAlpha(gold, 0.09f)))
         return bmp
     }
 

@@ -29,6 +29,7 @@ data class PlayerSnap(
 
 data class TableUiSnapshot(
     val handNumber: Int,
+    val humanSeat: Int = 0,
     val players: List<PlayerSnap>,
     val board: List<Int>,
     val pot: Int,
@@ -118,6 +119,10 @@ data class CardDraw(
     val yaw: Float,
     val scale: Float,
     val highlight: Boolean,
+    /** 手牌所属座位；公共牌为 -1。 */
+    val ownerSeat: Int = -1,
+    /** 公共牌槽位 0..4；手牌为 -1。 */
+    val slotIndex: Int = -1,
 )
 
 /**
@@ -1070,6 +1075,8 @@ class Table3DScene {
                 yaw = 0f,
                 scale = 0.86f + 0.14f * e,
                 highlight = t >= 1f && st.card in snap.winnerCards,
+                ownerSeat = -1,
+                slotIndex = i,
             )
         }
         // 玩家手牌
@@ -1122,14 +1129,25 @@ class Table3DScene {
                     scale = TableGeometry.HOLE_CARD_SCALE * (1f - 0.72f * fe)
                     roll = if (st.foldFaceUp) 0f else PI.toFloat()
                 }
+                val flipDone = if (!st.faceUp) {
+                    false
+                } else if (folding) {
+                    true
+                } else {
+                    val flipStart = st.flipStartNanos + cardIndex * st.flipDelayNanos
+                    flipStart != Long.MAX_VALUE && nowNanos >= flipStart + st.flipDurationNanos
+                }
+                val faceUpNow = if (folding) st.foldFaceUp else (t >= 1f && flipDone)
                 out += CardDraw(
                     card = card,
-                    faceUp = st.faceUp && !folding || (folding && st.foldFaceUp),
+                    faceUp = faceUpNow,
                     rollRad = roll,
                     x = x, y = y, z = z,
                     yaw = curYaw,
                     scale = scale,
                     highlight = !folding && t >= 1f && card in snap.winnerCards,
+                    ownerSeat = if (folding) -1 else seat,
+                    slotIndex = -1,
                 )
             }
         }

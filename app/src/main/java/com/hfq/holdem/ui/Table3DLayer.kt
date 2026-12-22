@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hfq.holdem.R
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.ui.table3d.CameraController
+import com.hfq.holdem.ui.table3d.CardHit
 import com.hfq.holdem.ui.table3d.PlayerSnap
 import com.hfq.holdem.ui.table3d.PokerGLView
 import com.hfq.holdem.ui.table3d.ScreenPoint
@@ -66,6 +67,7 @@ import kotlin.math.roundToInt
 
 private fun buildSnapshot(ui: GameUi, winnerCards: Set<Int>): TableUiSnapshot = TableUiSnapshot(
     handNumber = ui.handNumber,
+    humanSeat = ui.players.firstOrNull { it.isHuman }?.seat ?: 0,
     players = ui.players.map {
         PlayerSnap(
             seat = it.seat,
@@ -116,15 +118,18 @@ internal fun PokerTable3DLayer(
     onBotTalk: (Int) -> Unit,
     onShowProfile: () -> Unit,
     onFlyingChanged: (Boolean) -> Unit,
+    onCardTap: (CardHit) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val glView = remember(context, camera) { PokerGLView(context, camera) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestFlying by rememberUpdatedState(onFlyingChanged)
+    val latestCardTap by rememberUpdatedState(onCardTap)
 
     DisposableEffect(lifecycleOwner, glView) {
         glView.onFlyingChanged = { latestFlying(it) }
+        glView.onCardTap = { latestCardTap(it) }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> glView.onResume()
@@ -136,6 +141,7 @@ internal fun PokerTable3DLayer(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             glView.onFlyingChanged = null
+            glView.onCardTap = null
             glView.onPause()
         }
     }

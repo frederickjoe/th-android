@@ -30,7 +30,7 @@ object HoldemColors {
     val TextSecondary = Color(0xFFA5B7AC)
     val Danger = Color(0xFFE07A72)
     val Heart = Color(0xFFC63642)
-    val Ink = Color(0xFF20262F)
+    val Ink = Color(0xFF06080B)
     val CardWhite = Color(0xFFFDFBF4)
     val AllIn = Color(0xFFE8A34A)
 }

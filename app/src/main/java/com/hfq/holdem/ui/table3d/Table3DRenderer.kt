@@ -116,6 +116,43 @@ class PokerTableRenderer(
 
     private var viewWidth = 1
     private var viewHeight = 1
+
+    @Volatile
+    private var humanSeat = 0
+
+    private data class CardHitRegion(
+        val corners: FloatArray,
+        val hit: CardHit,
+        val depth: Float,
+    )
+
+    @Volatile
+    private var cardHitRegions: List<CardHitRegion> = emptyList()
+
+    fun hitTestCard(viewX: Float, viewY: Float): CardHit? {
+        val regions = cardHitRegions
+        for (region in regions) {
+            if (pointInQuad(region.corners, viewX, viewY)) return region.hit
+        }
+        return null
+    }
+
+    private fun pointInQuad(corners: FloatArray, px: Float, py: Float): Boolean {
+        var positive = false
+        var negative = false
+        for (i in 0 until 4) {
+            val j = (i + 1) % 4
+            val x1 = corners[i * 2]
+            val y1 = corners[i * 2 + 1]
+            val x2 = corners[j * 2]
+            val y2 = corners[j * 2 + 1]
+            val cross = (x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)
+            if (cross > 0.5f) positive = true
+            if (cross < -0.5f) negative = true
+            if (positive && negative) return false
+        }
+        return true
+    }
     private val aspect: Float get() = viewWidth.toFloat() / viewHeight.coerceAtLeast(1).toFloat()
 
     // programs
@@ -175,7 +212,7 @@ class PokerTableRenderer(
         setupChipInstanceBuffer()
 
         // 贴图
-        cardAtlasTex = uploadBitmap(Table3DTextures.createCardAtlas(), mipmap = true)
+        cardAtlasTex = uploadBitmap(Table3DTextures.createCardAtlas(), mipmap = false)
         feltTex = uploadBitmap(Table3DTextures.createFeltTexture(), mipmap = true)
         railTex = uploadBitmap(Table3DTextures.createRailTexture(), mipmap = true)
         woodTex = uploadBitmap(Table3DTextures.createWoodTexture(), mipmap = true)
@@ -220,6 +257,7 @@ class PokerTableRenderer(
         val snap = latestSnapshot
         if (snap != null && snap !== processedSnapshot) {
             processedSnapshot = snap
+            humanSeat = snap.humanSeat
             scene.onUi(snap, now)
         }
         scene.step(now, dt.coerceIn(0f, 0.05f))
@@ -244,6 +282,7 @@ class PokerTableRenderer(
         val cards = scene.collectCards(nowNanos)
         val cardModels = Array(cards.size) { i -> cardModelMatrix(cards[i]) }
         val chipBatches = buildChipBatches()
+        updateCardHitRegions(cards, cam.viewProj)
 
         // ---------------- shadow pass ----------------
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
@@ -384,8 +423,8 @@ class PokerTableRenderer(
         cardProgram.setInt("uShadowMap", 1)
         cardProgram.setFloat("uUnlit", 0f)
         cardProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        cardProgram.setFloat("uSpecStrength", 0.18f)
-        cardProgram.setFloat("uShininess", 30f)
+        cardProgram.setFloat("uSpecStrength", 0.10f)
+        cardProgram.setFloat("uShininess", 24f)
         cardProgram.setVec4("uFaceRect", 0f, 0f, 0.125f, 0.1429f)
         val backRect = cardCellRect(Table3DTextures.CARD_BACK_CELL)
         cardProgram.setVec4("uBackRect", backRect[0], backRect[1], backRect[2], backRect[3])
@@ -400,6 +439,48 @@ class PokerTableRenderer(
 
         GLES30.glBindVertexArray(0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    private fun updateCardHitRegions(cards: List<CardDraw>, viewProj: FloatArray) {
+        val regions = ArrayList<CardHitRegion>(8)
+        val w = viewWidth.toFloat()
+        val h = viewHeight.toFloat()
+        for (c in cards) {
+            if (!c.faceUp) continue
+            if (c.slotIndex < 0 && c.ownerSeat != humanSeat) continue
+            val halfW = TableGeometry.CARD_W * c.scale * 0.5f * 1.06f
+            val halfL = TableGeometry.CARD_L * c.scale * 0.5f * 1.06f
+            val ux = kotlin.math.cos(c.yaw) * halfW
+            val uz = -kotlin.math.sin(c.yaw) * halfW
+            val vx = kotlin.math.sin(c.yaw) * halfL
+            val vz = kotlin.math.cos(c.yaw) * halfL
+            val corners = FloatArray(8)
+            // 四角顺序：(-u,-v), (+u,-v), (+u,+v), (-u,+v)
+            val signs = floatArrayOf(-1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f)
+            var ok = true
+            for (k in 0 until 4) {
+                val su = signs[k * 2]
+                val sv = signs[k * 2 + 1]
+                val wx = c.x + ux * su + vx * sv
+                val wz = c.z + uz * su + vz * sv
+                val sp = projectWorld(viewProj, wx, c.y, wz)
+                if (!sp.visible) {
+                    ok = false
+                    break
+                }
+                corners[k * 2] = sp.nx * w
+                corners[k * 2 + 1] = sp.ny * h
+            }
+            if (!ok) continue
+            val centerSp = projectWorld(viewProj, c.x, c.y, c.z)
+            regions += CardHitRegion(
+                corners = corners,
+                hit = CardHit(c.card, c.ownerSeat, c.slotIndex),
+                depth = centerSp.depth,
+            )
+        }
+        regions.sortBy { it.depth }
+        cardHitRegions = regions
     }
 
     private fun applyGlobals(p: GlProgram, cam: CameraMatrices, nowNanos: Long) {

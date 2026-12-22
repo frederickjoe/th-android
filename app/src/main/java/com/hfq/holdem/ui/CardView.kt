@@ -66,7 +66,7 @@ fun PlayingCard(
 private fun CardFace(card: Int, width: Dp) {
     val ink = if (CardUtil.isRed(card)) HoldemColors.Heart else HoldemColors.Ink
     val rank = CardUtil.rankLabel(card)
-    val suit = CardUtil.suitSymbol(card)
+    val suit = CardUtil.suit(card)
     // 统一布局：rank 左上角，花色只保留一个、靠下放置（真扑克样式且不拥挤）。
     Box(
         Modifier.fillMaxSize().padding(
@@ -86,15 +86,13 @@ private fun CardFace(card: Int, width: Dp) {
             maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart),
         )
-        Text(
-            text = suit,
+        SuitArt.SuitGlyph(
+            suit = suit,
             color = ink,
-            fontSize = (width.value * 0.48f).sp,
-            lineHeight = (width.value * 0.50f).sp,
-            maxLines = 1,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = width * 0.10f),
+                .padding(bottom = width * 0.08f)
+                .size(width * 0.58f),
         )
     }
 }
@@ -109,11 +107,10 @@ private fun CardBack(width: Dp) {
                 .border(0.8.dp, Color(0x66EBCB83), RoundedCornerShape(width * 0.08f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "\u2660",
+            SuitArt.SuitGlyph(
+                suit = SuitArt.SPADE,
                 color = Color(0x99EBCB83),
-                fontSize = (width.value * 0.45f).sp,
-                lineHeight = (width.value * 0.47f).sp,
+                modifier = Modifier.size(width * 0.46f),
             )
         }
     }
@@ -130,10 +127,10 @@ fun EmptyCardSlot(width: Dp = 38.dp) {
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(width * 0.13f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "\u2660",
+        SuitArt.SuitGlyph(
+            suit = SuitArt.SPADE,
             color = Color(0x12FFFFFF),
-            fontSize = (width.value * 0.4f).sp,
+            modifier = Modifier.size(width * 0.46f),
         )
     }
 }
