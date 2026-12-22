@@ -244,7 +244,7 @@ private fun Center3DPanel(
                 .graphicsLayer {
                     val pose = camera.poseState.value
                     val vp = TableCamera.build(pose, widthPx / heightPx.coerceAtLeast(1f)).viewProj
-                    val sp = projectWorld(vp, 0f, 0.04f, 0.92f)
+                    val sp = projectWorld(vp, 0f, 0.04f, 1.18f)
                     translationX = (sp.nx * widthPx - size.width / 2f)
                         .coerceIn(4f, (widthPx - size.width - 4f).coerceAtLeast(4f))
                     translationY = (sp.ny * heightPx - size.height / 2f)

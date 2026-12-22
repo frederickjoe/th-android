@@ -296,11 +296,19 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                         // 否则中间状态会先被对账逻辑按下注后的余额重建，赢家筹码凭空出现。
                         val committedBefore = e.players.map { it.totalCommitted }.toIntArray()
                         val winsBefore = e.players.map { it.winAmount }.toIntArray()
+                        val boardBefore = e.board.size
                         e.advanceStreet()
                         if (e.phase == Phase.HAND_OVER) {
                             recordChipFlights(e, committedBefore, winsBefore)
                         }
                         refresh()
+                        // 公共牌发牌/翻牌动画播完后再让循环进入下一步：
+                        // 机器人不会在牌还没翻完时就开始显示思考和下注。
+                        val revealed = (e.board.size - boardBefore).coerceAtLeast(0)
+                        if (revealed > 0) {
+                            delay(com.hfq.holdem.ui.BoardRevealTiming.waitMs(revealed))
+                            if (!isActive) return@launch
+                        }
                     }
 
                     Phase.BETTING -> {

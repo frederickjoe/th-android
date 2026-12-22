@@ -327,16 +327,16 @@ object Table3DTextures {
     // ------------------------------------------------------------------
 
     fun createFeltTexture(): Bitmap {
-        // 贴图宽高比与椭圆桌面一致（FELT_RX / FELT_RZ），文字和花纹不会被拉扁
-        val w = 1024
-        val h = 790
+        // 贴图宽高比与竖椭圆桌面一致（FELT_RX / FELT_RZ），文字和花纹不会被拉变形
+        val w = 616
+        val h = 1024
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val cx = w * 0.5f
         val cy = h * 0.5f
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
-                cx, cy, w * 0.60f,
+                cx, cy, h * 0.56f,
                 intArrayOf(Color.rgb(16, 112, 76), Color.rgb(11, 84, 58), Color.rgb(7, 55, 39), Color.rgb(5, 38, 27)),
                 floatArrayOf(0f, 0.48f, 0.82f, 1f),
                 Shader.TileMode.CLAMP,
@@ -349,7 +349,7 @@ object Table3DTextures {
         repeat(26) {
             val bx = rnd.nextFloat() * w
             val by = rnd.nextFloat() * h
-            val r = 60f + rnd.nextFloat() * 150f
+            val r = 50f + rnd.nextFloat() * 130f
             val light = rnd.nextBoolean()
             val col = if (light) Color.argb(10, 190, 255, 215) else Color.argb(14, 0, 20, 12)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -358,7 +358,7 @@ object Table3DTextures {
             c.drawCircle(bx, by, r, p)
         }
         // 细绒噪点
-        repeat(15000) {
+        repeat(12000) {
             val x = rnd.nextFloat() * w
             val y = rnd.nextFloat() * h
             val len = 1f + rnd.nextFloat() * 4f
@@ -368,47 +368,47 @@ object Table3DTextures {
             c.drawLine(x, y, x + cos(angle) * len, y + sin(angle) * len, paint(col).apply { strokeWidth = 1f })
         }
 
-        // 金色椭圆边线（贴合椭圆桌沿）
+        // 金色椭圆边线（竖椭圆桌沿）
         val gold = Color.rgb(235, 203, 131)
-        val outer = RectF(24f, 24f, w - 24f, h - 24f)
-        c.drawOval(outer, paint(withAlpha(gold, 0.42f), Paint.Style.STROKE).apply { strokeWidth = 4f })
-        val inner = RectF(38f, 38f, w - 38f, h - 38f)
-        c.drawOval(inner, paint(withAlpha(gold, 0.20f), Paint.Style.STROKE).apply { strokeWidth = 1.6f })
-        val inner2 = RectF(50f, 50f, w - 50f, h - 50f)
-        c.drawOval(inner2, paint(withAlpha(gold, 0.10f), Paint.Style.STROKE).apply { strokeWidth = 1.2f })
+        val outer = RectF(18f, 22f, w - 18f, h - 22f)
+        c.drawOval(outer, paint(withAlpha(gold, 0.42f), Paint.Style.STROKE).apply { strokeWidth = 3.5f })
+        val inner = RectF(30f, 36f, w - 30f, h - 36f)
+        c.drawOval(inner, paint(withAlpha(gold, 0.20f), Paint.Style.STROKE).apply { strokeWidth = 1.5f })
+        val inner2 = RectF(40f, 48f, w - 40f, h - 48f)
+        c.drawOval(inner2, paint(withAlpha(gold, 0.10f), Paint.Style.STROKE).apply { strokeWidth = 1.1f })
 
         // 远端文字与装饰
-        drawSpacedText(c, "TEXAS HOLD'EM", cx, h * 0.16f, 44f, withAlpha(gold, 0.26f), spacing = 7f)
-        drawSpacedText(c, "NO LIMIT", cx, h * 0.205f, 18f, withAlpha(gold, 0.20f), spacing = 6f)
-        val deco = paint(withAlpha(gold, 0.20f), Paint.Style.STROKE).apply { strokeWidth = 1.4f }
-        c.drawLine(cx - 220f, h * 0.115f, cx - 44f, h * 0.115f, deco)
-        c.drawLine(cx + 44f, h * 0.115f, cx + 220f, h * 0.115f, deco)
-        c.drawLine(cx - 170f, h * 0.178f, cx - 56f, h * 0.178f, deco)
-        c.drawLine(cx + 56f, h * 0.178f, cx + 170f, h * 0.178f, deco)
+        drawSpacedText(c, "TEXAS HOLD'EM", cx, h * 0.115f, 34f, withAlpha(gold, 0.26f), spacing = 4f)
+        drawSpacedText(c, "NO LIMIT", cx, h * 0.145f, 14f, withAlpha(gold, 0.20f), spacing = 4f)
+        val deco = paint(withAlpha(gold, 0.20f), Paint.Style.STROKE).apply { strokeWidth = 1.3f }
+        c.drawLine(cx - w * 0.31f, h * 0.085f, cx - w * 0.10f, h * 0.085f, deco)
+        c.drawLine(cx + w * 0.10f, h * 0.085f, cx + w * 0.31f, h * 0.085f, deco)
+        c.drawLine(cx - w * 0.25f, h * 0.130f, cx - w * 0.11f, h * 0.130f, deco)
+        c.drawLine(cx + w * 0.11f, h * 0.130f, cx + w * 0.25f, h * 0.130f, deco)
 
-        // 桌面中央淡淡的椭圆装饰
+        // 桌面中央淡淡的竖椭圆装饰
         c.drawOval(
-            RectF(cx - 320f, cy - 247f, cx + 320f, cy + 247f),
-            paint(withAlpha(gold, 0.07f), Paint.Style.STROKE).apply { strokeWidth = 3f },
+            RectF(cx - w * 0.36f, cy - h * 0.22f, cx + w * 0.36f, cy + h * 0.22f),
+            paint(withAlpha(gold, 0.07f), Paint.Style.STROKE).apply { strokeWidth = 2.6f },
         )
         c.drawOval(
-            RectF(cx - 272f, cy - 210f, cx + 272f, cy + 210f),
-            paint(withAlpha(gold, 0.055f), Paint.Style.STROKE).apply { strokeWidth = 1.6f },
+            RectF(cx - w * 0.30f, cy - h * 0.185f, cx + w * 0.30f, cy + h * 0.185f),
+            paint(withAlpha(gold, 0.055f), Paint.Style.STROKE).apply { strokeWidth = 1.5f },
         )
 
         // 四角小菱形
         val dia = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(gold, 0.18f) }
         for (sx in listOf(-1f, 1f)) {
             for (sy in listOf(-1f, 1f)) {
-                val px = cx + sx * 335f
-                val py = cy + sy * 265f
+                val px = cx + sx * w * 0.29f
+                val py = cy + sy * h * 0.32f
                 val path = Path().apply {
-                    moveTo(px, py - 9f); lineTo(px + 9f, py); lineTo(px, py + 9f); lineTo(px - 9f, py); close()
+                    moveTo(px, py - 7f); lineTo(px + 7f, py); lineTo(px, py + 7f); lineTo(px - 7f, py); close()
                 }
                 c.drawPath(path, dia)
             }
         }
-        drawSpacedText(c, "♠", cx, h * 0.875f, 64f, withAlpha(gold, 0.09f), spacing = 0f)
+        drawSpacedText(c, "♠", cx, h * 0.87f, 54f, withAlpha(gold, 0.09f), spacing = 0f)
         return bmp
     }
 

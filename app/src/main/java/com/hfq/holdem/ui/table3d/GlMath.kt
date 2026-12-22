@@ -9,15 +9,15 @@ import kotlin.math.tan
 /** 可拖拽旋转/缩放的相机姿态（角度制）。 */
 data class CameraPose(
     val yawDeg: Float = 0f,
-    val pitchDeg: Float = 54f,
-    val distance: Float = 16.4f,
+    val pitchDeg: Float = 58f,
+    val distance: Float = 18.0f,
 ) {
     companion object {
         val Default = CameraPose()
         const val MIN_PITCH = 18f
         const val MAX_PITCH = 78f
-        const val MIN_DISTANCE = 11.0f
-        const val MAX_DISTANCE = 26.0f
+        const val MIN_DISTANCE = 11.5f
+        const val MAX_DISTANCE = 28.0f
     }
 }
 

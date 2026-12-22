@@ -198,7 +198,7 @@ class PokerTableRenderer(
             lightTarget.z + lightDir.z * 12f,
         )
         val lightView = GlMath.lookAt(lightEye, lightTarget, Vec3(0f, 1f, 0f))
-        val lightProj = GlMath.ortho(-5.4f, 5.4f, -5.4f, 5.4f, 2f, 24f)
+        val lightProj = GlMath.ortho(-6.8f, 6.8f, -6.8f, 6.8f, 1f, 30f)
         lightViewProj = GlMath.multiply(lightProj, lightView)
 
         val bg = IntArray(1)

@@ -162,6 +162,26 @@ object ChipFlightTiming {
     }
 }
 
+/**
+ * 公共牌发牌/翻牌动画时序：3D 场景与 ViewModel 的等待共用，
+ * 保证翻牌动画完整播完后机器人才开始思考并行动。
+ */
+object BoardRevealTiming {
+    const val DEAL_STAGGER_MS = 90L
+    const val DEAL_MS = 300L
+    const val FLIP_DELAY_MS = 30L
+    const val FLIP_MS = 240L
+    private const val SETTLE_MS = 90L
+
+    fun totalMs(cardCount: Int): Long {
+        if (cardCount <= 0) return 0L
+        return (cardCount - 1) * DEAL_STAGGER_MS + DEAL_MS + FLIP_DELAY_MS + FLIP_MS
+    }
+
+    /** 翻牌动画结束后再留一点余量，确保最后一帧已经落到屏幕上。 */
+    fun waitMs(cardCount: Int): Long = if (cardCount <= 0) 0L else totalMs(cardCount) + SETTLE_MS
+}
+
 data class GameUi(
     val screen: Screen = Screen.LOBBY,
     val config: RoomConfig = RoomConfig(),

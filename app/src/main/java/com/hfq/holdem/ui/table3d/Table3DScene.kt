@@ -2,6 +2,7 @@ package com.hfq.holdem.ui.table3d
 
 import com.hfq.holdem.engine.ChipAllocator
 import com.hfq.holdem.engine.ChipDenominations
+import com.hfq.holdem.ui.BoardRevealTiming
 import com.hfq.holdem.ui.ChipFlight
 import com.hfq.holdem.ui.ChipFlightKind
 import com.hfq.holdem.ui.ChipFlightTiming
@@ -1011,18 +1012,21 @@ class Table3DScene {
             boardStates.remove(i)
         }
         var newIndex = 0
+        val staggerNs = BoardRevealTiming.DEAL_STAGGER_MS * 1_000_000L
+        val dealNs = BoardRevealTiming.DEAL_MS * 1_000_000L
+        val flipDelayNs = BoardRevealTiming.FLIP_DELAY_MS * 1_000_000L
+        val flipNs = BoardRevealTiming.FLIP_MS * 1_000_000L
         for (i in board.indices) {
             if (boardStates.containsKey(i)) continue
-            val delay = newIndex * 110_000_000L
-            val dur = 360_000_000L
+            val delay = newIndex * staggerNs
             boardStates[i] = BoardSlotAnim(
                 index = i,
                 card = board[i],
                 dealStartNanos = nowNanos,
                 dealDelayNanos = delay,
-                dealDurationNanos = dur,
-                flipStartNanos = nowNanos + delay + dur + 30_000_000L,
-                flipDurationNanos = 280_000_000L,
+                dealDurationNanos = dealNs,
+                flipStartNanos = nowNanos + delay + dealNs + flipDelayNs,
+                flipDurationNanos = flipNs,
             )
             newIndex++
         }

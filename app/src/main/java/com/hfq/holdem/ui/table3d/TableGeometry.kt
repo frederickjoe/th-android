@@ -12,8 +12,8 @@ data class XZ(val x: Float, val z: Float)
  * 默认相机在 +Z 方向，down 方向对应屏幕下方；座位 0 永远在靠近玩家的一侧。
  */
 object TableGeometry {
-    const val FELT_RX = 2.85f
-    const val FELT_RZ = 2.20f
+    const val FELT_RX = 2.35f
+    const val FELT_RZ = 3.90f
     const val RAIL_WIDTH = 0.44f
     const val OUTER_RX = FELT_RX + RAIL_WIDTH
     const val OUTER_RZ = FELT_RZ + RAIL_WIDTH
@@ -34,17 +34,17 @@ object TableGeometry {
     const val HOLE_CARD_GAP = 0.04f
 
     /** 手牌离桌心的径向系数随角度略微变化：侧边座位让开公共牌，上下座位靠近桌心让开筹码堆。 */
-    const val CARD_RADIAL_BASE = 0.60f
-    const val CARD_RADIAL_COEF = 0.12f
+    const val CARD_RADIAL_BASE = 0.58f
+    const val CARD_RADIAL_COEF = 0.08f
     const val STACK_RADIAL = 0.90f
     const val STACK_COLUMN_SPACING = CHIP_DIAMETER + 0.015f
 
     const val POT_CX = 0f
-    const val POT_CZ = -0.53f
+    const val POT_CZ = -0.72f
     const val POT_RX = 0.88f
     const val POT_RZ = 0.27f
 
-    const val BOARD_Z = 0.34f
+    const val BOARD_Z = 0.40f
     const val BOARD_SPACING = 0.48f
     const val BOARD_CARDS = 5
 
@@ -53,8 +53,8 @@ object TableGeometry {
     const val DEAL_Y = 0.42f
     const val DEAL_Z = -0.10f
 
-    const val SEAT_OVERLAY_RX = OUTER_RX + 0.55f
-    const val SEAT_OVERLAY_RZ = OUTER_RZ + 0.88f
+    const val SEAT_OVERLAY_RX = OUTER_RX + 0.35f
+    const val SEAT_OVERLAY_RZ = OUTER_RZ + 0.45f
     const val SEAT_OVERLAY_Y = 0.10f
 
     fun seatAngle(seat: Int, count: Int): Float {
