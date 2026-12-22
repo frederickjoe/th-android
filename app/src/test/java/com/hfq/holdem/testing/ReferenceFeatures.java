@@ -34,6 +34,8 @@ public final class ReferenceFeatures {
     public static final int GATED_V2_D = 326;
     /** 大注防守门控模型：326 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 491 维。 */
     public static final int GATED_V3_D = 491;
+    /** check-raise 门控模型：491 + 1 门控指示（已过牌后面对首次下注）+ 161 复制特征 + 3 统计 = 656 维。 */
+    public static final int GATED_V4_D = 656;
     public static final double CATCH_GATE_MIN_RATE = 0.6;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
@@ -146,6 +148,37 @@ public final class ReferenceFeatures {
                 }
             }
         }
+        if (out.length >= GATED_V4_D) {
+            for (int i = GATED_V3_D; i < GATED_V4_D; i++) out[i] = 0.0;
+            if (checkRaiseGate(e, seat)) {
+                out[GATED_V3_D] = 1.0;
+                for (int i = 0; i < GATED_D; i++) out[GATED_V3_D + 1 + i] = out[i];
+                int la = e.getLastAggressor();
+                if (la >= 0) {
+                    out[GATED_V3_D + 1 + GATED_D] = model != null ? model.probeRate(la) : 0.33;
+                    out[GATED_V3_D + 2 + GATED_D] = model != null ? model.pfr(la) : 0.10;
+                    out[GATED_V3_D + 3 + GATED_D] = model != null ? model.aggression(la) : 0.35;
+                }
+            }
+        }
+    }
+
+    public static boolean checkRaiseGate(GameEngine e, int seat) {
+        return checkRaiseExecuteContext(e, seat);
+    }
+
+    public static boolean checkRaiseExecuteContext(GameEngine e, int seat) {
+        if (e.getStreet() == Street.PREFLOP) return false;
+        PlayerState p = e.getPlayers().get(seat);
+        if (!p.getInHand() || p.getFolded() || p.getAllIn()) return false;
+        if (!p.getCheckedThisStreet() || p.getStreetBet() != 0) return false;
+        if (e.getCurrentBet() <= 0 || Math.max(0, e.getCurrentBet() - p.getStreetBet()) <= 0) return false;
+        int active = 0, raises = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getSeat() != seat && q.getInHand() && !q.getFolded()) active++;
+            if (q.getHasActed() && isRaiseAct(q.getLastAction())) raises++;
+        }
+        return active >= 1 && active <= 2 && raises <= 1;
     }
 
     /** 大注防守门控：翻后面对本街首个下注（含过牌后反打），下注额超过下注前底池（即跟注额 > 行动后底池的一半）。 */

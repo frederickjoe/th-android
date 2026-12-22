@@ -49,6 +49,7 @@
   所有 brain 都喂同一份 `onHandStarted`/`observeAction` 动作流，存档与时光机共用一份 `opponentStats`。
 - 牌桌每个机器人头像右下角叠加 `DifficultyBadge`：轻松绿 1 点、标准蓝 2 点、高手橙红 3 点，纯图形无文字；
   真人座位与联机远程真人不显示徽章。
+- `PlayerState.checkedThisStreet`（过牌置 true、再行动/换街清零）随引擎快照/时光机序列化，供 `ppo_v10` 的 656 维 execute-only check-raise 门控使用。
 
 ## 时光机
 

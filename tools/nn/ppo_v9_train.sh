@@ -77,8 +77,8 @@ tail -n 2 "$LOGS/train_rl.log"
 PICK="${PPO_PICK:-3}"
 cp "$WORK/checkpoints/v9_rl1_ppo_ep${PICK}.mlp" "$WORK/ppo_v9.mlp"
 echo "--- md5 ---"
-md5sum "$WORK/ppo_v9.mlp" "$ROOT/app/src/main/assets/nn/ppo_v9.mlp" 2>/dev/null || md5sum "$WORK/ppo_v9.mlp"
+md5sum "$WORK/ppo_v9.mlp" "$ROOT/tools/nn/models/ppo_v9.mlp" 2>/dev/null || md5sum "$WORK/ppo_v9.mlp"
 if [ "${INSTALL:-0}" = "1" ]; then
-  cp "$WORK/ppo_v9.mlp" "$ROOT/app/src/main/assets/nn/ppo_v9.mlp"
-  echo "installed -> app/src/main/assets/nn/ppo_v9.mlp"
+  cp "$WORK/ppo_v9.mlp" "$ROOT/tools/nn/models/ppo_v9.mlp"
+  echo "installed -> tools/nn/models/ppo_v9.mlp"
 fi

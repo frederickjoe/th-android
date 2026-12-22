@@ -42,6 +42,13 @@ object NnFeatures {
      */
     const val GATED_V3_D = 491
 
+    /**
+     * check-raise 门控模型（ppo_v10）：491 基础上追加 1 维门控指示
+     * （本街已过牌后面对首次下注，且 1~2 个在局对手）+ 161 维复制特征
+     * + 3 维末次下注者统计 = 656 维。
+     */
+    const val GATED_V4_D = 656
+
     /** 抓鸡门控触发阈值：末次下注者的翻后过牌后偷池频率（收缩后）>= 该值才激活 326 维适配器。 */
     const val CATCH_GATE_MIN_RATE = 0.6
 
@@ -93,6 +100,37 @@ object NnFeatures {
                 }
             }
         }
+        if (dst.size >= GATED_V4_D) {
+            for (i in GATED_V3_D until GATED_V4_D) dst[i] = 0.0
+            if (checkRaiseGate(e, seat)) {
+                dst[GATED_V3_D] = 1.0
+                for (i in 0 until GATED_D) dst[GATED_V3_D + 1 + i] = dst[i]
+                val la = e.lastAggressor
+                if (la >= 0) {
+                    dst[GATED_V3_D + 1 + GATED_D] = model?.probeRate(la) ?: 0.33
+                    dst[GATED_V3_D + 2 + GATED_D] = model?.pfr(la) ?: 0.10
+                    dst[GATED_V3_D + 3 + GATED_D] = model?.aggression(la) ?: 0.35
+                }
+            }
+        }
+    }
+
+    /** check-raise 门控：翻后 1~2 人底池，本街自己已过牌、现在面对首次下注。 */
+    fun checkRaiseGate(e: GameEngine, seat: Int): Boolean = checkRaiseExecuteContext(e, seat)
+
+    fun checkRaiseExecuteContext(e: GameEngine, seat: Int): Boolean {
+        if (e.street == Street.PREFLOP) return false
+        val p = e.players[seat]
+        if (!p.inHand || p.folded || p.allIn) return false
+        if (!p.checkedThisStreet || p.streetBet != 0) return false
+        if (e.currentBet <= 0 || max(0, e.currentBet - p.streetBet) <= 0) return false
+        var active = 0
+        var raises = 0
+        for (q in e.players) {
+            if (q.seat != seat && q.inHand && !q.folded) active++
+            if (q.hasActed && isRaiseAct(q.lastAction)) raises++
+        }
+        return active in 1..2 && raises <= 1
     }
 
     /** 大注防守门控：翻后面对本街首个下注（含过牌后反打），下注额超过下注前底池（即跟注额 > 行动后底池的一半）。 */

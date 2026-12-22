@@ -270,3 +270,17 @@ $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiFixtureDump tools/nn/models
 不做常规保留时整体回归 -8.7±5.6，验证了「启发式先验 + normal 保留 + RL 筛选」的必要性。
 权重：`app/src/main/assets/nn/ppo_v9.mlp`（MD5 `da2a9315b4e202dfacf88ae31e3abceb`），ppo_v8 移至
 `tools/nn/models/ppo_v8.mlp` 作冻结基座；复现 `tools/nn/ppo_v9_train.sh`，详见 [`ppo_v9.md`](ppo_v9.md)。
+
+
+## ppo_v10 check-raise 门控（RL + 启发式，2026-12-22）
+
+`ppo_v9` 对 GTO check-raise 加注率仅 0.7%（对 HARD 2.1%），根因是引擎重置 `hasActed` 后特征
+无法识别「自己本街已过牌」。新增 `PlayerState.checkedThisStreet` 与 656 维 execute-only 门控
+（1 指示 + 161 复制 + 3 统计），冻结 `ppo_v9` 只训练 165×512 行。迭代结论：
+- setup + 完整 HARD 标签整体 **-6.3±5.2**（t=-2.39，128×200 5 配置）；
+- execute-only + 完整 HARD 标签 **-8.9±5.1**（t=-3.40），额外跟注拖累；
+- 最终 execute-only + 只学 HARD 加注动作（非加注用 ppo_v9 标签）+ RL PPO 微调：check-raise 加注率
+  对 HARD 2.1%→3.0%、对 GTO 0.7%→1.6%，弃牌/跟注比例基本不变；128×200 offset 49e9 整体配对差
+  **-1.6±3.8 bb/100（t=-0.82）**（HARD -1.1±6.5、GTO -2.1±3.9）无显著退化；大注 probe 防守保持。
+  权重 `app/src/main/assets/nn/ppo_v10.mlp`（MD5 `b26ea1255336db5ea2b8794487837d55`），
+  `ppo_v9` 移入 `tools/nn/models/ppo_v9.mlp`；复现 `tools/nn/ppo_v10_train.sh`，详见 [`ppo_v10.md`](ppo_v10.md)。

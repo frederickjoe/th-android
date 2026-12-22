@@ -105,6 +105,8 @@ class PlayerState(
     var streetBet: Int = 0
     var totalCommitted: Int = 0
     var hasActed: Boolean = false
+    /** 本街玩家最近一次动作是过牌（用于识别 check-raise 等延迟策略；行动后/街道切换重置）。 */
+    var checkedThisStreet: Boolean = false
     var lastAction: String? = null
     var winAmount: Int = 0
     var handName: String? = null
@@ -269,6 +271,7 @@ class GameEngine(
             p.streetBet = 0
             p.totalCommitted = 0
             p.hasActed = false
+            p.checkedThisStreet = false
             p.lastAction = null
             p.winAmount = 0
             p.handName = null
@@ -354,6 +357,7 @@ class GameEngine(
         if (p.chips == 0) p.allIn = true
         p.lastAction = tr(R.string.engine_blind, pay)
         p.hasActed = false
+        p.checkedThisStreet = false
         // 盲注入池即全下的玩家不会再有行动日志，这里补一条，否则结算时
         // 「短码只赢一小份」看起来像分池分错了。
         if (p.allIn) addLog(tr(R.string.engine_blind_all_in, p.name, pay))
@@ -391,6 +395,7 @@ class GameEngine(
             Action.Fold -> {
                 p.folded = true
                 p.hasActed = true
+                p.checkedThisStreet = false
                 p.lastAction = tr(R.string.engine_fold)
                 message = tr(R.string.engine_fold_action, p.name)
                 addLog(message)
@@ -401,6 +406,7 @@ class GameEngine(
                     return doCall(p, toCall)
                 }
                 p.hasActed = true
+                p.checkedThisStreet = true
                 p.lastAction = tr(R.string.engine_check)
                 message = tr(R.string.engine_check_action, p.name)
                 addLog(message)
@@ -427,6 +433,7 @@ class GameEngine(
                 currentBet = target
                 if (raiseSize >= minRaise) minRaise = raiseSize
                 p.hasActed = true
+                p.checkedThisStreet = false
                 players.forEach { other ->
                     if (other.seat != p.seat && other.inHand && !other.folded && !other.allIn) {
                         other.hasActed = false
@@ -460,6 +467,7 @@ class GameEngine(
         val pay = min(toCall, p.chips)
         commit(p, pay)
         p.hasActed = true
+        p.checkedThisStreet = false
         p.lastAction = if (p.allIn) {
             tr(R.string.engine_call_all_in, p.streetBet)
         } else {
@@ -528,6 +536,7 @@ class GameEngine(
         players.forEach {
             it.streetBet = 0
             it.hasActed = false
+            it.checkedThisStreet = false
             it.lastAction = null
         }
         currentBet = 0
@@ -848,6 +857,7 @@ class GameEngine(
                             put("streetBet", p.streetBet)
                             put("totalCommitted", p.totalCommitted)
                             put("hasActed", p.hasActed)
+                            put("checkedThisStreet", p.checkedThisStreet)
                             put("lastAction", p.lastAction ?: JSONObject.NULL)
                             put("winAmount", p.winAmount)
                             put("handName", p.handName ?: JSONObject.NULL)
@@ -902,6 +912,7 @@ class GameEngine(
             p.streetBet = o.optInt("streetBet")
             p.totalCommitted = o.optInt("totalCommitted")
             p.hasActed = o.optBoolean("hasActed")
+            p.checkedThisStreet = o.optBoolean("checkedThisStreet", false)
             p.lastAction = if (o.isNull("lastAction")) null else o.optString("lastAction")
             p.winAmount = o.optInt("winAmount")
             p.handName = if (o.isNull("handName")) null else o.optString("handName")

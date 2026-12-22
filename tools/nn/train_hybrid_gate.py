@@ -31,8 +31,9 @@ from torch_bridge import load_mlp, save_mlp
 torch.set_num_threads(int(os.environ.get('TORCH_THREADS', '16')))
 torch.manual_seed(int(os.environ.get('SEED', '12345')))
 
-BASE = 326
-D = 491
+BASE = int(os.environ.get('BASE_DIM', '326'))
+D = int(os.environ.get('IN_DIM', '491'))
+GATE_IDX = int(os.environ.get('GATE_IDX', str(BASE)))
 NEW = D - BASE
 INIT = sys.argv[1]
 OUT = sys.argv[2]
@@ -65,7 +66,7 @@ def load_bin(path, dim=D):
 
 
 def read_traj_gate(path, dim=D):
-    """读取 MultiRlRollout 轨迹，只保留门控激活（x[326]>0.5）的决策步。"""
+    """读取 MultiRlRollout 轨迹，只保留门控激活（x[GATE_IDX]>0.5）的决策步。"""
     xs, acts, rews = [], [], []
     with open(path, 'rb') as f:
         ntraj = struct.unpack('>i', f.read(4))[0]
@@ -77,7 +78,7 @@ def read_traj_gate(path, dim=D):
                 for _ in range(n):
                     x = np.frombuffer(f.read(8 * dim), dtype='>f8')
                     a = struct.unpack('>i', f.read(4))[0]
-                    if x[BASE] > 0.5:
+                    if x[GATE_IDX] > 0.5:
                         hand.append((x.astype(np.float32), a))
                 r = struct.unpack('>d', f.read(8))[0]
                 for x, a in hand:
@@ -93,7 +94,7 @@ def read_traj_gate(path, dim=D):
 W1, b1, W2, b2, W3, b3 = [p.detach().clone() for p in load_mlp(INIT)]
 if W1.shape[0] == BASE:
     W1 = torch.cat([W1, torch.zeros((NEW, W1.shape[1]))], dim=0)
-assert W1.shape[0] == D, (INIT, W1.shape)
+assert W1.shape[0] == D, (INIT, W1.shape, D)
 W1_frozen = W1[:BASE].detach().clone()
 Wextra = W1[BASE:].detach().clone().requires_grad_(True)
 for p in (b1, W2, b2, W3, b3):
@@ -122,7 +123,7 @@ if NORMAL_FILE:
     nx, ny = load_bin(NORMAL_FILE)
 else:
     nx = torch.zeros((0, D)); ny = torch.zeros((0,), dtype=torch.long)
-print(f'guide={len(gy)} normal={len(ny)} init={INIT}', flush=True)
+print(f'guide={len(gy)} normal={len(ny)} init={INIT} base={BASE} dim={D} gate={GATE_IDX}', flush=True)
 
 # 90/10 split by stride
 gv = (torch.arange(len(gy)) % 10) == 0

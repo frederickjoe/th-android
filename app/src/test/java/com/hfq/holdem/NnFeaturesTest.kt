@@ -62,7 +62,9 @@ class NnFeaturesTest {
                         ReferenceFeatures.extract(e, seat, model, ref)
                         val mine = DoubleArray(dim)
                         NnFeatures.extract(e, seat, model, mine)
-                        if (dim >= NnFeatures.GATED_V3_D) {
+                        if (dim >= NnFeatures.GATED_V4_D) {
+                            if (mine[NnFeatures.GATED_V3_D] > 0.5) gateActive++
+                        } else if (dim >= NnFeatures.GATED_V3_D) {
                             if (mine[NnFeatures.GATED_V2_D] > 0.5) gateActive++
                         } else if (dim >= NnFeatures.GATED_V2_D && mine[NnFeatures.GATED_D] > 0.5) {
                             gateActive++
@@ -145,6 +147,56 @@ class NnFeaturesTest {
     fun full491FeaturesBitIdenticalWithReference() {
         val gate = compareGames(seeds = 16, handsPerSeed = 60, dim = NnFeatures.GATED_V3_D)
         assertTrue("491 维对比应覆盖大注防守门控激活状态: gate=$gate", gate > 0)
+    }
+
+    @Test
+    fun full656FeaturesBitIdenticalWithReference() {
+        val gate = compareGames(seeds = 12, handsPerSeed = 60, dim = NnFeatures.GATED_V4_D)
+        assertTrue("656 维对比应覆盖 check-raise 门控激活状态: gate=$gate", gate > 0)
+    }
+
+    @Test
+    fun checkRaiseGateExecuteAndSnapshotRoundTrip() {
+        val e = GameEngine(RoomConfig(2, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 20261222L)
+        check(e.startHand())
+        val sb = e.toAct
+        check(e.applyAction(sb, Action.Raise(40)))
+        val bb = e.toAct
+        check(bb != sb)
+        check(e.applyAction(bb, Action.Call))
+        if (e.phase == Phase.ADVANCE) e.advanceStreet()
+        assertEquals(Street.FLOP, e.street)
+        assertEquals(Phase.BETTING, e.phase)
+        val first = e.toAct
+        assertEquals(bb, first)
+        assertTrue(!NnFeatures.checkRaiseExecuteContext(e, first))
+        val setupX = DoubleArray(NnFeatures.GATED_V4_D)
+        val model = OpponentModel(false)
+        NnFeatures.extract(e, first, model, setupX)
+        for (i in NnFeatures.GATED_V3_D until NnFeatures.GATED_V4_D) {
+            assertEquals(0.0, setupX[i], 0.0)
+        }
+
+        check(e.applyAction(first, Action.Check))
+        assertTrue(e.players[first].checkedThisStreet)
+        // 检查点序列化：checkedThisStreet 必须随引擎快照恢复
+        val restored = GameEngine(RoomConfig(2, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 1L)
+        restored.restoreFrom(e.toJson())
+        assertTrue(restored.players[first].checkedThisStreet)
+        assertEquals(sb, restored.toAct)
+        val betTo = restored.minRaiseToFor(sb)
+        check(restored.applyAction(sb, Action.Raise(betTo)))
+        assertEquals(first, restored.toAct)
+        assertTrue(NnFeatures.checkRaiseExecuteContext(restored, first))
+        assertTrue(NnFeatures.checkRaiseGate(restored, first))
+        val execX = DoubleArray(NnFeatures.GATED_V4_D)
+        NnFeatures.extract(restored, first, model, execX)
+        assertEquals(1.0, execX[NnFeatures.GATED_V3_D], 0.0)
+        val ref = DoubleArray(NnFeatures.GATED_V4_D)
+        ReferenceFeatures.extract(restored, first, model, ref)
+        for (i in execX.indices) {
+            assertEquals("check-raise ref dim=$i", java.lang.Double.doubleToLongBits(execX[i]), java.lang.Double.doubleToLongBits(ref[i]))
+        }
     }
 
     @Test

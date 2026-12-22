@@ -1,9 +1,12 @@
 # ppo_v9：ppo_v8 + 大注防守门控（RL + 启发式，2026-12-22）
 
+> 后续 `ppo_v10` 在 `ppo_v9` 上追加 execute-only check-raise 门控（RL + HARD 启发式）并成为现行；
+> [`ppo_v10.md`](ppo_v10.md)。`ppo_v9` 移至 `tools/nn/models/ppo_v9.mlp` 作冻结基座/复现输入。
+
 在 `ppo_v8` 的 326 维输入后追加 165 维「大注防守」场景门控，修复 NN 面对**翻后超池/超
 底池首次下注**（check-around 后的 probe/偷池）过度弃牌的漏洞，同时保持 `ppo_v8` 的常规强度。
 
-- 权重：`app/src/main/assets/nn/ppo_v9.mlp`
+- 权重：`tools/nn/models/ppo_v9.mlp`（2026-12-22 起为 ppo_v10 基座）
   - `491 → 512 → 256 → 20`，388,372 参数，3,106,992 bytes
   - MD5 `da2a9315b4e202dfacf88ae31e3abceb`
 - 冻结基座：`tools/nn/models/ppo_v8.mlp`（MD5 `7eed169315075f2533c643431cbeafc8`）
@@ -86,7 +89,7 @@
   合计 **+0.4±2.0 bb/100（t=0.40）**；逐配置配对差 -4.8 ~ +11.6，全部在噪声内。
 - 种子族 **42e9**（64 种子×200 手）：合计 **-0.8±2.3（t=-0.69）**，同样无显著退化。
 
-单元测试 **183 个全绿**（1 个完整自博弈基准默认跳过），新增：
+单元测试 **185 个全绿**（1 个完整自博弈基准默认跳过），新增：
 `full491FeaturesBitIdenticalWithReference`、`probeDefenseGateActivatesOnOverbetAndKeepsBaseFeatures`，
 并更新 `NnPolicyGameTest` 的 ppo_v9 端上逐种子定盘、`NnManiacResponseTest` 默认权重。
 
@@ -105,15 +108,15 @@ tools/nn/ppo_v9_train.sh [work_dir]
 
 ```text
 da2a9315b4e202dfacf88ae31e3abceb  tools/nn/build/ppo9/ppo_v9.mlp
-da2a9315b4e202dfacf88ae31e3abceb  app/src/main/assets/nn/ppo_v9.mlp
+da2a9315b4e202dfacf88ae31e3abceb  tools/nn/models/ppo_v9.mlp
 ```
 
 评估命令：
 
 ```bash
 CP="$(tools/nn/build_cp.sh)"
-$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval app/src/main/assets/nn/ppo_v9.mlp 6 64 200 16 21000000000 1.5 1.0
-python3 tools/nn/eval_fuse.py app/src/main/assets/nn/ppo_v9.mlp 64 200 45000000000 HARD
+$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval tools/nn/models/ppo_v9.mlp 6 64 200 16 21000000000 1.5 1.0
+python3 tools/nn/eval_fuse.py tools/nn/models/ppo_v9.mlp 64 200 45000000000 HARD
 ```
 
 后续要加更多启发式策略（如新场景门控），沿用同一模式：在特征尾部追加「场景指示 + 基础特征复制 +

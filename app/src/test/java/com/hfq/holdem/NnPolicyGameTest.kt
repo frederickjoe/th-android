@@ -25,7 +25,7 @@ import kotlin.math.max
  * `nn.FixtureDump` / `nn.MultiFixtureDump` 的逐种子结果（同种子、同共享 HARD brain、同 argmax 决策）。
  * 特征/前向/动作任何一位偏差都会改变后续牌局，逐种子净筹码立刻对不上——
  * 这是「端上 = 训练管线」的最强对照。
- * 基准值：ppo_v5 旧权重由 FixtureDump（2026-12-17）；现行 ppo_v9（ppo_v8 + 大注防守门控）由
+ * 基准值：ppo_v5 旧权重由 FixtureDump（2026-12-17）；现行 ppo_v10（ppo_v9 + check-raise 门控）由
  * MultiFixtureDump（2026-12-22，覆盖 2/2、3/3、3/2、6/6、6/2、9/2 等桌型与死座缩桌）。
  */
 class NnPolicyGameTest {
@@ -170,7 +170,7 @@ class NnPolicyGameTest {
         for (n in 2..9) {
             assertEquals(NnPlayer.MODEL_ASSET, NnPlayer.assetForPlayerCount(n))
         }
-        assertEquals("nn/ppo_v9.mlp", NnPlayer.MODEL_ASSET)
+        assertEquals("nn/ppo_v10.mlp", NnPlayer.MODEL_ASSET)
     }
 
     private fun loadAsset(name: String): ByteArray {
@@ -252,18 +252,18 @@ class NnPolicyGameTest {
     }
 
     /**
-     * ppo_v9 端上逐种子等价性：覆盖 2 人单挑、3 人桌满员/缩 2 人、
+     * ppo_v10 端上逐种子等价性：覆盖 2 人单挑、3 人桌满员/缩 2 人、
      * 6 人桌满员/缩 2 人、9 人桌缩 2 人等全部桌型门控分支。
-     * 基准值由 nn.MultiFixtureDump 对 ppo_v9.mlp 4 种子×50 手生成。
+     * 基准值由 nn.MultiFixtureDump 对 ppo_v10.mlp 4 种子×50 手生成。
      */
     @Test
     fun fusedModelReproducesTrainingPipeline() {
         val bytes = loadAsset(NnPlayer.MODEL_ASSET)
         val cases = listOf(
-            Triple(2, 2, longArrayOf(-4050L, -1320L, -1960L, 4150L)),
+            Triple(2, 2, longArrayOf(-4050L, -1320L, -2030L, 4150L)),
             Triple(3, 3, longArrayOf(4140L, 1200L, 1770L, 5155L)),
             Triple(3, 2, longArrayOf(-360L, -1180L, 1750L, 50L)),
-            Triple(6, 6, longArrayOf(1850L, 3815L, 2255L, 8490L)),
+            Triple(6, 6, longArrayOf(1850L, 3815L, 5835L, 8730L)),
             Triple(6, 2, longArrayOf(-1940L, -4020L, 320L, 4030L)),
             Triple(9, 2, longArrayOf(-4010L, -2060L, -1930L, 3690L)),
         )

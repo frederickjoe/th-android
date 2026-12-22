@@ -14,7 +14,7 @@ import java.io.File
 /**
  * 全下疯子专项回归：0 号座位（人类玩家）每次能加注就 all-in，其余座位由线上 NnPlayer
  * 决策（共享一个 brain，与 GameViewModel 的 HARD 档驱动方式一致）。
- * ppo_v5 通过联盟池加入 maniac 样本学会跟注惩罚；现行 ppo_v9（ppo_v8 + 大注防守门控）
+ * ppo_v5 通过联盟池加入 maniac 样本学会跟注惩罚；现行 ppo_v10（ppo_v9 + check-raise 门控）
  * 也必须在默认高手档保持响应。
  */
 class NnManiacResponseTest {
@@ -106,6 +106,6 @@ class NnManiacResponseTest {
 
     @Test
     fun allInManiacIsPunishedByDefaultModel() {
-        assertPunished("ppo_v9", evalManiac(NnPlayer.MODEL_ASSET))
+        assertPunished("ppo_v10", evalManiac(NnPlayer.MODEL_ASSET))
     }
 }

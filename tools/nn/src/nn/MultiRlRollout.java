@@ -108,6 +108,8 @@ public final class MultiRlRollout {
                     seed ^ 0x5DEECE66DL, true, 511);
         }
         OpponentModel featsModel = new OpponentModel(false);
+        // 门控最高层指示位：ppo_v9(491) 在 326，ppo_v10(656) 在 491。
+        int gateIdx = net.in > Features.GATED_V3_D ? Features.GATED_V3_D : Features.GATED_V2_D;
         Traj traj = new Traj();
         int played = 0;
         int episodes = 0;
@@ -195,7 +197,7 @@ public final class MultiRlRollout {
                         double[] x = new double[Math.max(Features.D, Features.featureDimFor(net.in))];
                         Features.extract(e, seat, featsModel, x);
                         int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
-                        if (!gateOnly || (x.length > Features.GATED_V2_D && x[Features.GATED_V2_D] > 0.5)) {
+                        if (!gateOnly || (x.length > gateIdx && x[gateIdx] > 0.5)) {
                             seg.states.add(x);
                             seg.actions.add(ai);
                         }
