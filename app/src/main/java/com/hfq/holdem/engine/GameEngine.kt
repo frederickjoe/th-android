@@ -48,7 +48,7 @@ enum class Difficulty(
     HARD(R.string.difficulty_hard_label, R.string.difficulty_hard_desc, 1400, 0.010),
 }
 
-data class RoomConfig(
+data class RoomConfig @JvmOverloads constructor(
     val playerCount: Int = 6,
     val startingChips: Int = 1000,
     val smallBlind: Int = 10,
