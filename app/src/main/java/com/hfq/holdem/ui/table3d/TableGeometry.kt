@@ -12,8 +12,8 @@ data class XZ(val x: Float, val z: Float)
  * 默认相机在 +Z 方向，down 方向对应屏幕下方；座位 0 永远在靠近玩家的一侧。
  */
 object TableGeometry {
-    const val FELT_RX = 2.55f
-    const val FELT_RZ = 2.65f
+    const val FELT_RX = 2.85f
+    const val FELT_RZ = 2.20f
     const val RAIL_WIDTH = 0.44f
     const val OUTER_RX = FELT_RX + RAIL_WIDTH
     const val OUTER_RZ = FELT_RZ + RAIL_WIDTH
@@ -22,7 +22,7 @@ object TableGeometry {
 
     const val CHIP_R = 0.155f
     const val CHIP_DIAMETER = CHIP_R * 2f
-    const val CHIP_H = 0.042f
+    const val CHIP_H = 0.038f
 
     const val CARD_W = 0.46f
     const val CARD_L = 0.644f
@@ -33,16 +33,19 @@ object TableGeometry {
     const val HOLE_CARD_W = CARD_W * HOLE_CARD_SCALE
     const val HOLE_CARD_GAP = 0.04f
 
-    const val CARD_RADIAL = 0.68f
+    /** 手牌离桌心的径向系数随角度略微变化：侧边座位让开公共牌，上下座位靠近桌心让开筹码堆。 */
+    const val CARD_RADIAL_BASE = 0.60f
+    const val CARD_RADIAL_COEF = 0.12f
+    const val STACK_RADIAL = 0.90f
     const val STACK_COLUMN_SPACING = CHIP_DIAMETER + 0.015f
 
     const val POT_CX = 0f
-    const val POT_CZ = -0.56f
-    const val POT_RX = 0.90f
-    const val POT_RZ = 0.33f
+    const val POT_CZ = -0.53f
+    const val POT_RX = 0.88f
+    const val POT_RZ = 0.27f
 
     const val BOARD_Z = 0.34f
-    const val BOARD_SPACING = 0.52f
+    const val BOARD_SPACING = 0.48f
     const val BOARD_CARDS = 5
 
     /** 发牌起点（桌面中央上方）。 */
@@ -50,8 +53,8 @@ object TableGeometry {
     const val DEAL_Y = 0.42f
     const val DEAL_Z = -0.10f
 
-    const val SEAT_OVERLAY_RX = OUTER_RX + 0.46f
-    const val SEAT_OVERLAY_RZ = OUTER_RZ + 0.72f
+    const val SEAT_OVERLAY_RX = OUTER_RX + 0.55f
+    const val SEAT_OVERLAY_RZ = OUTER_RZ + 0.88f
     const val SEAT_OVERLAY_Y = 0.10f
 
     fun seatAngle(seat: Int, count: Int): Float {
@@ -62,12 +65,18 @@ object TableGeometry {
     /** 卡牌/筹码的朝向：rotateY 角度，使牌顶指向桌心、底边朝向座位。 */
     fun seatCardYaw(seat: Int, count: Int): Float = (PI / 2.0).toFloat() - seatAngle(seat, count)
 
+    fun seatCardRadial(seat: Int, count: Int): Float {
+        val ca = kotlin.math.abs(cos(seatAngle(seat, count)))
+        return CARD_RADIAL_BASE + CARD_RADIAL_COEF * ca
+    }
+
     fun seatCardCenter(seat: Int, count: Int, index: Int): XZ {
         val a = seatAngle(seat, count)
         val ca = cos(a)
         val sa = sin(a)
-        val cx = FELT_RX * CARD_RADIAL * ca
-        val cz = FELT_RZ * CARD_RADIAL * sa
+        val radial = seatCardRadial(seat, count)
+        val cx = FELT_RX * radial * ca
+        val cz = FELT_RZ * radial * sa
         // 牌面局部 +X 在世界里的方向（与 rotateY(yaw) 一致）
         val yaw = seatCardYaw(seat, count)
         val lx = cos(yaw)
@@ -76,25 +85,12 @@ object TableGeometry {
         return XZ(cx + lx * offset, cz + lz * offset)
     }
 
-    /**
-     * 座位筹码堆的落点：放在手牌旁侧（沿桌沿切线方向让开手牌），
-     * 摞数越多越往旁边让，并略微向桌心收，保证几摞筹码都在桌布内且不压手牌/公共牌。
-     */
-    fun seatStackAnchor(seat: Int, count: Int, columnCount: Int = 1): XZ {
+    /** 座位筹码堆放在手牌外侧、紧靠护栏的桌布上（按角度分布，不压手牌/公共牌）。 */
+    fun seatStackAnchor(seat: Int, count: Int): XZ {
         val a = seatAngle(seat, count)
-        val cols = columnCount.coerceIn(1, 3)
-        val radial = if (cols >= 3) 0.78f else 0.80f
-        val shift = when (cols) {
-            1 -> 0.60f
-            2 -> 0.72f
-            else -> 0.88f
-        }
-        val yaw = seatCardYaw(seat, count)
-        val bx = FELT_RX * radial * cos(a)
-        val bz = FELT_RZ * radial * sin(a)
         return XZ(
-            bx + cos(yaw) * shift,
-            bz - sin(yaw) * shift,
+            FELT_RX * STACK_RADIAL * cos(a),
+            FELT_RZ * STACK_RADIAL * sin(a),
         )
     }
 

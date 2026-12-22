@@ -10,14 +10,14 @@ import kotlin.math.tan
 data class CameraPose(
     val yawDeg: Float = 0f,
     val pitchDeg: Float = 54f,
-    val distance: Float = 15.7f,
+    val distance: Float = 16.4f,
 ) {
     companion object {
         val Default = CameraPose()
         const val MIN_PITCH = 18f
         const val MAX_PITCH = 78f
-        const val MIN_DISTANCE = 10.5f
-        const val MAX_DISTANCE = 24.0f
+        const val MIN_DISTANCE = 11.0f
+        const val MAX_DISTANCE = 26.0f
     }
 }
 
