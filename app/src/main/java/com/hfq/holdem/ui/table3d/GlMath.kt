@@ -159,6 +159,8 @@ object TableCamera {
     const val FOV_Y = 38f
     const val NEAR = 0.4f
     const val FAR = 60f
+    /** 画面整体上移量（NDC），约 4% 屏幕高度。 */
+    const val SCREEN_SHIFT_Y_NDC = 0.08f
     val target = Vec3(0f, 0.02f, -0.08f)
 
     fun build(pose: CameraPose, aspect: Float): CameraMatrices {
@@ -176,6 +178,10 @@ object TableCamera {
         val view = GlMath.lookAt(eye, target, Vec3(0f, 1f, 0f))
         val proj = GlMath.perspective(FOV_Y, aspect.coerceAtLeast(0.1f), NEAR, FAR)
         val viewProj = GlMath.multiply(proj, view)
+        // 把整个牌桌画面略微上移，避免视觉重心偏下（同时作用于 3D 渲染和 Compose 投影）
+        for (col in 0 until 4) {
+            viewProj[col * 4 + 1] += SCREEN_SHIFT_Y_NDC * viewProj[col * 4 + 3]
+        }
         return CameraMatrices(eye, target, view, proj, viewProj)
     }
 }

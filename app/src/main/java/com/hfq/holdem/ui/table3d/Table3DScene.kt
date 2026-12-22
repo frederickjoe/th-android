@@ -289,24 +289,27 @@ class Table3DScene {
         if (pile.size > MAX_PILE_CHIPS) colorUp(pile)
         pile.sortWith(compareByDescending<ChipEntity> { it.denom }.thenBy { it.id })
         val columnCount = ((pile.size + ROWS_PER_COLUMN - 1) / ROWS_PER_COLUMN).coerceAtLeast(1)
-        val anchor = TableGeometry.seatStackAnchor(seat, seatCount)
+        val anchor = TableGeometry.seatStackAnchor(seat, seatCount, columnCount)
         val yaw = TableGeometry.seatCardYaw(seat, seatCount)
         val tangentX = kotlin.math.cos(yaw)
         val tangentZ = -kotlin.math.sin(yaw)
+        // 牌面局部 +Z 方向（朝桌沿/座位外侧）
+        val outwardX = kotlin.math.sin(yaw)
+        val outwardZ = kotlin.math.cos(yaw)
         pile.forEachIndexed { index, chip ->
-            // 均分到各摞，避免第一摞堆得过高遮住手牌
-            val column = index % columnCount
-            val row = index / columnCount
+            // 与旧 2D 一致：整堆按面额统一排序后，按每摞 12 枚依次累加
+            val column = index / ROWS_PER_COLUMN
+            val row = index % ROWS_PER_COLUMN
             chip.inSeatPile = seat
             chip.inPot = false
             chip.flying = false
             chip.column = column
             chip.row = row
-            val colOffset = (column - (columnCount - 1) * 0.5f) * TableGeometry.STACK_COLUMN_SPACING
+            val off = TableGeometry.stackPileOffset(column, columnCount)
             val jx = TableGeometry.pseudoSigned(chip.id * 37 + 3) * 0.003f
             val jz = TableGeometry.pseudoSigned(chip.id * 53 + 7) * 0.003f
-            chip.targetX = anchor.x + tangentX * colOffset + jx
-            chip.targetZ = anchor.z + tangentZ * colOffset + jz
+            chip.targetX = anchor.x + tangentX * off.x + outwardX * off.z + jx
+            chip.targetZ = anchor.z + tangentZ * off.x + outwardZ * off.z + jz
             chip.targetY = row * (TableGeometry.CHIP_H + 0.0006f)
             if (snap || chip.id in snapIds || !chip.hasTarget && chip.inSeatPile != seat) {
                 chip.x = chip.targetX
@@ -711,8 +714,10 @@ class Table3DScene {
         return top
     }
 
-    private fun pileAnchor(seat: Int, pileSize: Int): XZ =
-        TableGeometry.seatStackAnchor(seat, seatCount)
+    private fun pileAnchor(seat: Int, pileSize: Int): XZ {
+        val cols = if (pileSize <= 0) 1 else (pileSize + ROWS_PER_COLUMN - 1) / ROWS_PER_COLUMN
+        return TableGeometry.seatStackAnchor(seat, seatCount, cols)
+    }
 
     private fun stepPotPhysics(dt: Float) {
         if (pot.isEmpty()) {
@@ -1175,7 +1180,7 @@ class Table3DScene {
 
     companion object {
         private const val ROWS_PER_COLUMN = 12
-        private const val MAX_PILE_CHIPS = 36
+        private const val MAX_PILE_CHIPS = 48
         private const val GRAVITY = 9.8f
         private const val SUPPORT_DIST = TableGeometry.CHIP_R * 0.65f
         private const val FOLD_DURATION_NS = 640_000_000L

@@ -24,19 +24,18 @@ object TableGeometry {
     const val CHIP_DIAMETER = CHIP_R * 2f
     const val CHIP_H = 0.038f
 
-    const val CARD_W = 0.46f
-    const val CARD_L = 0.644f
+    const val CARD_W = 0.42f
+    const val CARD_L = 0.588f
     const val CARD_T = 0.009f
-    const val CARD_GAP = 0.06f
+    const val CARD_GAP = 0.02f
     /** 手牌尺寸比公共牌小一号（与旧 2D 界面比例一致，也给座位之间留出空间）。 */
     const val HOLE_CARD_SCALE = 0.78f
     const val HOLE_CARD_W = CARD_W * HOLE_CARD_SCALE
     const val HOLE_CARD_GAP = 0.04f
 
     /** 手牌离桌心的径向系数随角度略微变化：侧边座位让开公共牌，上下座位靠近桌心让开筹码堆。 */
-    const val CARD_RADIAL_BASE = 0.58f
+    const val CARD_RADIAL_BASE = 0.54f
     const val CARD_RADIAL_COEF = 0.08f
-    const val STACK_RADIAL = 0.90f
     const val STACK_COLUMN_SPACING = CHIP_DIAMETER + 0.015f
 
     const val POT_CX = 0f
@@ -45,7 +44,7 @@ object TableGeometry {
     const val POT_RZ = 0.27f
 
     const val BOARD_Z = 0.40f
-    const val BOARD_SPACING = 0.48f
+    const val BOARD_SPACING = 0.44f
     const val BOARD_CARDS = 5
 
     /** 发牌起点（桌面中央上方）。 */
@@ -85,13 +84,52 @@ object TableGeometry {
         return XZ(cx + lx * offset, cz + lz * offset)
     }
 
-    /** 座位筹码堆放在手牌外侧、紧靠护栏的桌布上（按角度分布，不压手牌/公共牌）。 */
-    fun seatStackAnchor(seat: Int, count: Int): XZ {
+    /** 不同摞数的筹码堆径向位置：3/4 摞更紧凑，需要略向桌心收一点才放得下。 */
+    fun stackRadial(columnCount: Int): Float = when (columnCount) {
+        1, 2 -> 0.90f
+        3 -> 0.875f
+        else -> 0.845f
+    }
+
+    /** 座位筹码堆的锚点（按角度分布，不压手牌/公共牌/护栏）。 */
+    fun seatStackAnchor(seat: Int, count: Int, columnCount: Int = 1): XZ {
         val a = seatAngle(seat, count)
+        val radial = stackRadial(columnCount)
         return XZ(
-            FELT_RX * STACK_RADIAL * cos(a),
-            FELT_RZ * STACK_RADIAL * sin(a),
+            FELT_RX * radial * cos(a),
+            FELT_RZ * radial * sin(a),
         )
+    }
+
+    /**
+     * 每一摞在锚点局部坐标里的偏移（x = 沿切线，z = 沿桌沿向外/向座位方向）。
+     * 1 摞居中；2 摞并排；3 摞三角形（一个尖朝桌心）；4 摞正方形，尽量紧凑且互不重叠。
+     */
+    fun stackPileOffset(column: Int, columnCount: Int): XZ {
+        val s = STACK_COLUMN_SPACING
+        return when (columnCount.coerceAtLeast(1)) {
+            1 -> XZ(0f, 0f)
+            2 -> XZ((column - 0.5f) * s, 0f)
+            3 -> {
+                val rc = s / sqrt(3f)
+                when (column) {
+                    0 -> XZ(0f, -rc)
+                    1 -> XZ(-s * 0.5f, rc * 0.5f)
+                    else -> XZ(s * 0.5f, rc * 0.5f)
+                }
+            }
+            4 -> XZ(
+                if (column % 2 == 0) -s * 0.5f else s * 0.5f,
+                if (column < 2) -s * 0.5f else s * 0.5f,
+            )
+            else -> {
+                // 极端情况下超过 4 摞：环形排布兜底
+                val cols = columnCount
+                val radius = s / (2f * sin(PI.toFloat() / cols)) * 1.02f
+                val ang = -PI.toFloat() / 2f + column * 2f * PI.toFloat() / cols
+                XZ(cos(ang) * radius, sin(ang) * radius)
+            }
+        }
     }
 
     fun seatStackColumnOffset(column: Int): Float = when (column) {
