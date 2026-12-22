@@ -114,6 +114,7 @@ import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.PlayerStyle
 import com.hfq.holdem.i18n.tr
+import com.hfq.holdem.ui.table3d.CameraController
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -851,242 +852,24 @@ private fun TableArea(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val h = maxHeight
-        val cx = w * 0.5f
-        val cy = h * 0.445f
-        val rx = w * 0.385f
-        val ry = h * 0.335f
-        val winnerCards = ui.players.filter { it.winAmount > 0 }.flatMap { it.bestFive }.toSet()
-
-        Canvas(Modifier.fillMaxSize()) {
-            val ovalW = size.width * 0.97f
-            val ovalH = size.height * 0.95f
-            val left = (size.width - ovalW) / 2f
-            val top = (size.height - ovalH) / 2f
-            val railStroke = 9.dp.toPx()
-            val inset = 8.dp.toPx()
-
-            drawOval(
-                color = HoldemColors.Rail,
-                topLeft = Offset(left, top),
-                size = Size(ovalW, ovalH),
-            )
-            drawOval(
-                color = HoldemColors.RailLight.copy(alpha = 0.55f),
-                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx()),
-                size = Size(ovalW - 4.dp.toPx(), ovalH - 4.dp.toPx()),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF126B49), HoldemColors.Felt, HoldemColors.FeltDeep),
-                    center = Offset(size.width / 2f, size.height / 2f),
-                    radius = ovalW * 0.62f,
-                ),
-                topLeft = Offset(left + inset, top + inset),
-                size = Size(ovalW - inset * 2, ovalH - inset * 2),
-            )
-            drawOval(
-                color = Color(0x33EBCB83),
-                topLeft = Offset(left + inset, top + inset),
-                size = Size(ovalW - inset * 2, ovalH - inset * 2),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-            drawOval(
-                color = Color(0x1A000000),
-                topLeft = Offset(left + railStroke + inset, top + railStroke + inset),
-                size = Size(
-                    ovalW - (railStroke + inset) * 2,
-                    ovalH - (railStroke + inset) * 2,
-                ),
-                style = Stroke(width = 24.dp.toPx()),
-            )
-        }
-
-        val seatCount = ui.players.size.coerceAtLeast(1)
-        // 所有座位整体下移一点，让牌桌视觉重心更居中。
-        val seatShift = 16.dp
-        ui.players.forEach { player ->
-            val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-            val inward = eightSeatInward(player.seat, seatCount)
-            val outward = sevenSeatOutward(player.seat, seatCount)
-            val px = cx + rx * cos(angle).toFloat() - inward * cos(angle).toFloat() +
-                outward * cos(angle).toFloat()
-            val py = cy + ry * sin(angle).toFloat() - inward * sin(angle).toFloat() +
-                outward * sin(angle).toFloat()
-            val seatW = if (player.isHuman) 100.dp else 88.dp
-            val seatH = if (player.isHuman) 86.dp else 80.dp
-            // 真人座位稍微下移，避免整体看起来偏高。
-            val seatDrop = if (player.isHuman) 40.dp else 0.dp
-            // 最上方的座位再下移一点，和左上角吐槽框拉开距离。
-            val topNudge = (if (sin(angle) < -0.8) 12.dp else 0.dp) +
-                nineSeatDrop(player.seat, seatCount)
-            SeatView(
-                player = player,
-                handNumber = ui.handNumber,
-                showdown = ui.showdown,
-                highlightCards = winnerCards,
-                avatarOnRight = cos(angle) > 0.05,
-                canTalk = ui.trashTalkEnabled && (ui.isHumanTurn || ui.handOver),
-                isSpeaking = ui.speechBusySeat == player.seat,
-                onTalk = { onBotTalk(player.seat) },
-                onShowProfile = onShowProfile,
-                // 自己的胜率只在轮到自己时出现；观战时每个在局玩家头顶挂各自的底池份额。
-                winRate = if (player.isHuman) {
-                    ui.winRate
-                } else if (ui.spectating && !ui.multiplayer && player.inHand && !player.folded) {
-                    ui.spectateWinRates[player.seat]?.takeIf { it > 0 }?.div(100.0)
-                } else {
-                    null
-                },
-                // 观战时其他玩家头顶只显示百分数，不再带「胜率」二字。
-                winRateCompact = !player.isHuman,
-                modifier = Modifier.offset(
-                    x = px - seatW / 2,
-                    y = py - seatH / 2 + seatShift + seatDrop + topNudge,
-                ),
-            )
-        }
-
-        CenterContent(
-            ui = ui,
-            highlightCards = winnerCards,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = cy - h * 0.5f - 4.dp),
-        )
-
-        // 筹码层：座位筹码堆、底池筹码、飞行动画。画在座位和公共牌之上，
-        // 但排在日志/吐槽面板之下，面板永远不会被筹码盖住。
         val density = LocalDensity.current
-        val cxPx = with(density) { cx.toPx() }
-        val cyPx = with(density) { cy.toPx() }
-        val rxPx = with(density) { rx.toPx() }
-        val ryPx = with(density) { ry.toPx() }
-        val shiftPx = with(density) { 16.dp.toPx() }
-        val humanDropPx = with(density) { 40.dp.toPx() }
-        val topNudgePx = with(density) { 12.dp.toPx() }
-        val flightSeatCount = ui.players.size.coerceAtLeast(1)
-        val seatHumans = ui.players.map { it.seat to it.isHuman }
-        val chipLayout = remember(
-            cxPx,
-            cyPx,
-            rxPx,
-            ryPx,
-            shiftPx,
-            humanDropPx,
-            topNudgePx,
-            flightSeatCount,
-            seatHumans,
-            density,
-        ) {
-            // 座位内部布局（dp），和 SeatView 保持一致：头像在手牌外侧，
-            // 筹码堆贴着头像外沿放，微微压住一点头像。
-            val seatW = with(density) { 88.dp.toPx() }
-            val seatWHuman = with(density) { 100.dp.toPx() }
-            val seatH = with(density) { 80.dp.toPx() }
-            val seatHHuman = with(density) { 86.dp.toPx() }
-            val avatarSize = with(density) { 27.dp.toPx() }
-            val avatarSizeHuman = with(density) { 32.dp.toPx() }
-            val cardWidth = with(density) { 22.dp.toPx() }
-            val cardWidthHuman = with(density) { 26.dp.toPx() }
-            val rowSpacing = with(density) { 3.dp.toPx() }
-            val rowSpacingHuman = with(density) { 4.dp.toPx() }
-            val cardGap = with(density) { 2.dp.toPx() }
-            val topPad = with(density) { 2.dp.toPx() }
-            val edgeGap = with(density) { 5.dp.toPx() }
-            val anchors = mutableMapOf<Int, Offset>()
-            val directions = mutableMapOf<Int, Int>()
-            val cardCenters = mutableMapOf<Int, Offset>()
-            val cardWidths = mutableMapOf<Int, Float>()
-            ui.players.forEach { player ->
-                val angle = Math.PI / 2 + player.seat * (2 * Math.PI / flightSeatCount)
-                val inPx = with(density) {
-                    eightSeatInward(player.seat, flightSeatCount).toPx()
-                }
-                val outPx = with(density) {
-                    sevenSeatOutward(player.seat, flightSeatCount).toPx()
-                }
-                val px = cxPx + rxPx * cos(angle).toFloat() - inPx * cos(angle).toFloat() +
-                    outPx * cos(angle).toFloat()
-                val py = cyPx + ryPx * sin(angle).toFloat() - inPx * sin(angle).toFloat() +
-                    outPx * sin(angle).toFloat()
-                val w = if (player.isHuman) seatWHuman else seatW
-                val h = if (player.isHuman) seatHHuman else seatH
-                val av = if (player.isHuman) avatarSizeHuman else avatarSize
-                val cw = if (player.isHuman) cardWidthHuman else cardWidth
-                val gap = if (player.isHuman) rowSpacingHuman else rowSpacing
-                val cardsWidth = cw * 2 + cardGap
-                val rowWidth = av + gap + cardsWidth
-                val rowLeft = (w - rowWidth) / 2f
-                val drop = if (player.isHuman) humanDropPx else 0f
-                val nudge = (if (sin(angle) < -0.8) topNudgePx else 0f) +
-                    with(density) { nineSeatDrop(player.seat, flightSeatCount).toPx() }
-                val seatTop = py - h / 2f + shiftPx + drop + nudge
-                val rowH = maxOf(av, cw * 1.4f)
-                val avatarCy = seatTop + topPad + rowH / 2f
-                val avatarOnRight = cos(angle) > 0.05
-                val avatarCx = if (avatarOnRight) {
-                    px + w / 2f - rowLeft - av / 2f
-                } else {
-                    px - w / 2f + rowLeft + av / 2f
-                }
-                // 靠近屏幕左右边缘的座位，筹码堆叠在头顶（底边贴头像上沿），
-                // 新摞从头像朝手牌方向排；其余座位仍放在手牌对面、与头像底边对齐。
-                val cardsDir = if (avatarOnRight) -1 else 1
-                // 手牌区域中心：弃牌动画从这里起飞（行内手牌和头像并排、垂直居中对齐）。
-                val cardsTotalWidth = cw * 2 + cardGap
-                val cardsCx = if (avatarOnRight) {
-                    avatarCx - av / 2f - gap - cardsTotalWidth / 2f
-                } else {
-                    avatarCx + av / 2f + gap + cardsTotalWidth / 2f
-                }
-                cardCenters[player.seat] = Offset(cardsCx, avatarCy)
-                cardWidths[player.seat] = cw
-                // 0.75：7 人桌的两个下侧座位（|cos|≈0.78）也按「头顶」放，
-                // 否则四摞筹码朝屏幕外侧叠会放不下；8 人桌（0.707）保持原样。
-                if (abs(cos(angle)) > 0.75) {
-                    // 头顶的筹码堆：外侧边缘和头像的外侧切线对齐（左侧座位往左、右侧往右）。
-                    val halfChip = with(density) { 7.2.dp.toPx() }
-                    val outward = -cardsDir
-                    anchors[player.seat] = Offset(
-                        x = avatarCx + outward * (av / 2f - halfChip),
-                        // 往上挪一点，别压到下面的手牌。
-                        y = avatarCy - av / 2f - with(density) { 2.dp.toPx() },
-                    )
-                    directions[player.seat] = cardsDir
-                } else {
-                    anchors[player.seat] = Offset(
-                        x = avatarCx + cardsDir * -(av / 2f + edgeGap),
-                        y = avatarCy + av / 2f,
-                    )
-                    directions[player.seat] = -cardsDir
-                }
-            }
-            val halfWidth = with(density) { 112.dp.toPx() }
-            ChipLayout(
-                seatAnchors = anchors,
-                seatDirections = directions,
-                potZone = Rect(
-                    left = cxPx - halfWidth,
-                    top = cyPx - with(density) { 72.dp.toPx() },
-                    right = cxPx + halfWidth,
-                    bottom = cyPx - with(density) { 16.dp.toPx() },
-                ),
-                cardCenters = cardCenters,
-                cardWidths = cardWidths,
-            )
+        val widthPx = with(density) { w.toPx() }
+        val heightPx = with(density) { h.toPx() }
+        val camera = remember { CameraController() }
+        val winnerCards = remember(ui.players.map { it.winAmount to it.bestFive }) {
+            ui.players.filter { it.winAmount > 0 }.flatMap { it.bestFive }.toSet()
         }
-        FoldFlightLayer(
+
+        PokerTable3DLayer(
             ui = ui,
-            cardCenters = chipLayout.cardCenters,
-            cardWidths = chipLayout.cardWidths,
-            center = Offset(cxPx, cyPx),
-        )
-        ChipTableLayer(
-            ui = ui,
-            layout = chipLayout,
-            modifier = Modifier.fillMaxSize(),
+            camera = camera,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            winnerCards = winnerCards,
+            onBotTalk = onBotTalk,
+            onShowProfile = onShowProfile,
             onFlyingChanged = { chipsFlying.value = it },
+            modifier = Modifier.fillMaxSize(),
         )
 
         SpeechTray(
@@ -1134,58 +917,33 @@ private fun TableArea(
         ui.bubbleSpeech?.let { speech ->
             val player = ui.players.firstOrNull { it.seat == speech.seat }
             if (player != null) {
-                val angle = Math.PI / 2 + player.seat * (2 * Math.PI / seatCount)
-                val inward = eightSeatInward(player.seat, seatCount)
-                val outward = sevenSeatOutward(player.seat, seatCount)
-                val px = cx + rx * cos(angle).toFloat() - inward * cos(angle).toFloat() +
-                    outward * cos(angle).toFloat()
-                val py = cy + ry * sin(angle).toFloat() - inward * sin(angle).toFloat() +
-                    outward * sin(angle).toFloat()
-                val seatH = if (player.isHuman) 86.dp else 80.dp
-                val seatW = if (player.isHuman) 100.dp else 88.dp
-                val avatarSize = if (player.isHuman) 32.dp else 27.dp
-                val cardWidth = if (player.isHuman) 26.dp else 22.dp
-                val cardHeight = cardWidth * 1.4f
-                val cardsWidth = cardWidth * 2 + 2.dp
-                val rowSpacing = if (player.isHuman) 4.dp else 3.dp
-                val rowWidth = avatarSize + rowSpacing + cardsWidth
-                val rowLeft = (seatW - rowWidth) * 0.5f
-                val rowHeight = maxOf(avatarSize, cardHeight)
-                val seatLeft = px - seatW / 2
-                val avatarOnRight = cos(angle) > 0.05
-                val avatarCenterX = if (avatarOnRight) {
-                    seatLeft + rowLeft + cardsWidth + rowSpacing + avatarSize * 0.5f
-                } else {
-                    seatLeft + rowLeft + avatarSize * 0.5f
-                }
-                val seatDrop = if (player.isHuman) 40.dp else 0.dp
-                val topNudge = (if (sin(angle) < -0.8) 12.dp else 0.dp) +
-                    nineSeatDrop(player.seat, seatCount)
-                val seatTop = py - seatH / 2 + seatShift + seatDrop + topNudge
-                val avatarTop = seatTop + 2.dp + (rowHeight - avatarSize) * 0.5f
-                val avatarBottom = avatarTop + avatarSize
+                val seatCount = ui.players.size.coerceAtLeast(1)
+                val sp = projectSeatOverlay(camera, player.seat, seatCount, widthPx, heightPx)
+                val px = with(density) { (sp.nx * widthPx).toDp() }
+                val py = with(density) { (sp.ny * heightPx).toDp() }
+                val avatarSize = if (player.isHuman) 34.dp else 30.dp
+                // 座位层以整个徽章盒中心对齐投影点，头像中心略高于盒中心。
+                val avatarCy = py - 13.dp
+                val avatarTop = avatarCy - avatarSize / 2
+                val avatarBottom = avatarCy + avatarSize / 2
                 val bubbleW = 176.dp
                 val fallbackBubbleH = 76.dp
                 val bubbleH = if (bubbleHeightPx > 0) {
-                    with(LocalDensity.current) { bubbleHeightPx.toDp() }
+                    with(density) { bubbleHeightPx.toDp() }
                 } else {
                     fallbackBubbleH
                 }
-                val placeAbove = sin(angle) >= 0.0
+                val placeAbove = py > h * 0.5f
                 val rawX = px - bubbleW / 2
                 val maxX = (w - bubbleW - 4.dp).coerceAtLeast(4.dp)
                 val rawY = if (placeAbove) {
-                    // 气泡在头像上方：尖角贴住头像顶边。
                     avatarTop - bubbleH - 5.dp
                 } else {
-                    // 气泡在头像下方：盖住名字/筹码，尖角贴住头像底边。
                     avatarBottom + 5.dp
                 }
                 val maxY = (h - bubbleH - 4.dp).coerceAtLeast(4.dp)
                 val bubbleLeft = rawX.coerceIn(4.dp, maxX)
-                // 气泡的尖角必须水平对齐到头像中心，而不是永远在气泡正中。
-                val tailCenter = (avatarCenterX - bubbleLeft)
-                    .coerceIn(14.dp, bubbleW - 14.dp)
+                val tailCenter = (px - bubbleLeft).coerceIn(14.dp, bubbleW - 14.dp)
                 SpeechBubble(
                     speech = speech,
                     above = placeAbove,
@@ -1611,7 +1369,7 @@ private fun SpeechBubble(
 }
 
 @Composable
-private fun WinRateChip(
+internal fun WinRateChip(
     rate: Double?,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1954,7 +1712,7 @@ private fun DealtCard(
  * 玩家刚出局时从大号、上方快速压下，落章后轻微回弹并扩散一圈冲击波，像真的盖章。
  */
 @Composable
-private fun BustedStamp(
+internal fun BustedStamp(
     big: Boolean,
     size: Dp,
     animate: Boolean,
