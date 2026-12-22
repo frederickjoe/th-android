@@ -32,6 +32,8 @@ public final class Features {
     public static final int GATED_D = 161;
     /** 过牌后小注抓鸡门控模型：161 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 326 维。 */
     public static final int GATED_V2_D = 326;
+    /** 大注防守门控模型：326 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 491 维。 */
+    public static final int GATED_V3_D = 491;
     /** 抓鸡门控触发阈值：末次下注者的翻后过牌后偷池频率（收缩后）>= 该值才激活 326 维适配器。 */
     public static final double CATCH_GATE_MIN_RATE = 0.6;
     /** 牌局本体维度（对手特征从这开始）。 */
@@ -110,8 +112,9 @@ public final class Features {
      * @param model 决策座位视角的对手建模；null 时用中性先验
      * @param out 长度 >= D 的输出数组
      */
-    /** 按模型输入维度选择特征分配长度：153 / 161 / 323。 */
+    /** 按模型输入维度选择特征分配长度：153 / 161 / 326 / 491。 */
     public static int featureDimFor(int netIn) {
+        if (netIn > GATED_V2_D) return GATED_V3_D;
         if (netIn > GATED_D) return GATED_V2_D;
         if (netIn > D) return GATED_D;
         return D;
@@ -139,6 +142,39 @@ public final class Features {
                 }
             }
         }
+        if (out.length >= GATED_V3_D) {
+            for (int i = GATED_V2_D; i < GATED_V3_D; i++) out[i] = 0.0;
+            if (probeDefenseGate(e, seat)) {
+                out[GATED_V2_D] = 1.0;
+                for (int i = 0; i < GATED_D; i++) out[GATED_V2_D + 1 + i] = out[i];
+                int la = e.getLastAggressor();
+                if (la >= 0) {
+                    out[GATED_V2_D + 1 + GATED_D] = model != null ? model.probeRate(la) : 0.33;
+                    out[GATED_V2_D + 2 + GATED_D] = model != null ? model.pfr(la) : 0.10;
+                    out[GATED_V2_D + 3 + GATED_D] = model != null ? model.aggression(la) : 0.35;
+                }
+            }
+        }
+    }
+
+    /** 大注防守门控：翻后面对本街首个下注（含过牌后反打），下注额超过下注前底池（即跟注额 > 行动后底池的一半）。 */
+    public static boolean probeDefenseGate(GameEngine e, int seat) {
+        return largeFirstBetContext(e, seat);
+    }
+
+    public static boolean largeFirstBetContext(GameEngine e, int seat) {
+        if (e.getStreet() == Street.PREFLOP) return false;
+        PlayerState p = e.getPlayers().get(seat);
+        int toCall = Math.max(0, e.getCurrentBet() - p.getStreetBet());
+        if (toCall <= 0) return false;
+        int pot = e.getPot();
+        if (pot <= 0) return false;
+        if ((long) toCall * 2L <= (long) pot) return false;
+        int raises = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getHasActed() && isRaiseAct(q.getLastAction())) raises++;
+        }
+        return raises <= 1;
     }
 
     /** 抓鸡门控：小注首次下注 + 末次下注者历史过牌后偷池频率高（识别爱偷鸡/松凶对手）。 */

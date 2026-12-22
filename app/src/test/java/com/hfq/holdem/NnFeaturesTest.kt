@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * NnFeatures 与训练侧参考实现（ReferenceFeatures = tools/nn Features.java 副本）的逐位一致性：
@@ -61,7 +62,11 @@ class NnFeaturesTest {
                         ReferenceFeatures.extract(e, seat, model, ref)
                         val mine = DoubleArray(dim)
                         NnFeatures.extract(e, seat, model, mine)
-                        if (dim >= NnFeatures.GATED_V2_D && mine[NnFeatures.GATED_D] > 0.5) gateActive++
+                        if (dim >= NnFeatures.GATED_V3_D) {
+                            if (mine[NnFeatures.GATED_V2_D] > 0.5) gateActive++
+                        } else if (dim >= NnFeatures.GATED_V2_D && mine[NnFeatures.GATED_D] > 0.5) {
+                            gateActive++
+                        }
                         for (i in ref.indices) {
                             assertEquals(
                                 "seed=$s hand=$h dim=$i",
@@ -134,6 +139,60 @@ class NnFeaturesTest {
     fun full326FeaturesBitIdenticalWithReference() {
         val gate = compareGames(seeds = 6, handsPerSeed = 50, dim = NnFeatures.GATED_V2_D)
         assertTrue("326 维对比应覆盖抓鸡门控激活状态: gate=$gate", gate > 0)
+    }
+
+    @Test
+    fun full491FeaturesBitIdenticalWithReference() {
+        val gate = compareGames(seeds = 16, handsPerSeed = 60, dim = NnFeatures.GATED_V3_D)
+        assertTrue("491 维对比应覆盖大注防守门控激活状态: gate=$gate", gate > 0)
+    }
+
+    @Test
+    fun probeDefenseGateActivatesOnOverbetAndKeepsBaseFeatures() {
+        val e = GameEngine(RoomConfig(2, 2000, 10, 20, Difficulty.HARD, "P", "😎", 500), 20261222L)
+        check(e.startHand())
+        var guard = 0
+        while (e.phase != Phase.HAND_OVER && e.street == Street.PREFLOP && guard++ < 100) {
+            if (e.phase == Phase.ADVANCE) { e.advanceStreet(); continue }
+            if (e.phase != Phase.BETTING) break
+            val seat = e.toAct
+            if (seat < 0) break
+            val p = e.players[seat]
+            val toCall = max(0, e.currentBet - p.streetBet)
+            check(e.applyAction(seat, if (toCall == 0) Action.Check else Action.Call))
+        }
+        assertEquals(Street.FLOP, e.street)
+        assertEquals(Phase.BETTING, e.phase)
+        val first = e.toAct
+        check(e.applyAction(first, Action.Check))
+        val second = e.toAct
+        check(second != first)
+        val potBefore = e.pot
+        val overbetTo = min(e.maxRaiseToFor(second), potBefore + e.bigBlind)
+        check(overbetTo > potBefore)
+        check(e.applyAction(second, Action.Raise(overbetTo)))
+        assertEquals(Phase.BETTING, e.phase)
+        assertEquals(first, e.toAct)
+        assertTrue(NnFeatures.largeFirstBetContext(e, first))
+        assertTrue(NnFeatures.probeDefenseGate(e, first))
+
+        val fresh = OpponentModel(false)
+        val base = DoubleArray(NnFeatures.GATED_D)
+        NnFeatures.extract(e, first, fresh, base)
+        val full = DoubleArray(NnFeatures.GATED_V3_D)
+        NnFeatures.extract(e, first, fresh, full)
+        val ref = DoubleArray(NnFeatures.GATED_V3_D)
+        ReferenceFeatures.extract(e, first, fresh, ref)
+        assertEquals(1.0, full[NnFeatures.GATED_V2_D], 0.0)
+        for (i in 0 until NnFeatures.GATED_D) {
+            assertEquals("v3 copy dim=$i", java.lang.Double.doubleToLongBits(base[i]), java.lang.Double.doubleToLongBits(full[NnFeatures.GATED_V2_D + 1 + i]))
+        }
+        assertEquals(fresh.probeRate(second), full[NnFeatures.GATED_V2_D + 1 + NnFeatures.GATED_D], 0.0)
+        assertEquals(fresh.pfr(second), full[NnFeatures.GATED_V2_D + 2 + NnFeatures.GATED_D], 0.0)
+        assertEquals(fresh.aggression(second), full[NnFeatures.GATED_V2_D + 3 + NnFeatures.GATED_D], 0.0)
+        for (i in full.indices) {
+            assertEquals("v3 ref dim=$i", java.lang.Double.doubleToLongBits(full[i]), java.lang.Double.doubleToLongBits(ref[i]))
+        }
     }
 
     @Test

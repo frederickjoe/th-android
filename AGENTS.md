@@ -39,7 +39,7 @@ export BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0
 $GRADLE -p . testDebugUnitTest --console=plain
 ```
 
-当前共 **181 个单元测试**（1 个完整自博弈回归默认跳过）；覆盖清单与测试说明见 [`docs/testing.md`](docs/testing.md)。
+当前共 **183 个单元测试**（1 个完整自博弈回归默认跳过）；覆盖清单与测试说明见 [`docs/testing.md`](docs/testing.md)。
 只跑某一类：`$GRADLE -p . testDebugUnitTest --tests "com.hfq.holdem.OpponentModelTest" --console=plain`。
 
 ### 3.2 Debug 构建
@@ -70,8 +70,8 @@ md5sum TexasHoldem-2.0.apk
 ## 4. 文档与关键规则索引
 
 - 代码地图、存档偏好键（`holdem_lobby`）、时光机实现约定：[`docs/architecture.md`](docs/architecture.md)。
-- 现行 AI 难度与 `ppo_v8`（ppo_v7 + 抓鸡门控）接入：[`docs/ai.md`](docs/ai.md)、[`tools/nn/ppo_v8.md`](tools/nn/ppo_v8.md)；
-  ppo_v7 桌型融合基座：[`tools/nn/ppo_v7.md`](tools/nn/ppo_v7.md)；旧模型、GTO/CFR 与历史：[`tools/nn/history.md`](tools/nn/history.md)。
+- 现行 AI 难度与 `ppo_v9`（ppo_v8 + 大注防守门控，RL+启发式）接入：[`docs/ai.md`](docs/ai.md)、[`tools/nn/ppo_v9.md`](tools/nn/ppo_v9.md)；
+  `ppo_v8`/`ppo_v7` 基座：[`tools/nn/ppo_v8.md`](tools/nn/ppo_v8.md)、[`tools/nn/ppo_v7.md`](tools/nn/ppo_v7.md)；旧模型、GTO/CFR 与历史：[`tools/nn/history.md`](tools/nn/history.md)。
 - LLM 垃圾话规则：[`docs/llm_trash_talk.md`](docs/llm_trash_talk.md)。
 - 国际化：[`i18n.md`](i18n.md)。
 - 模拟器/真机测试、必测清单、存档恢复、日志排查：[`docs/testing.md`](docs/testing.md)。
@@ -90,7 +90,7 @@ md5sum TexasHoldem-2.0.apk
 
 ## 6. 完成定义（DoD）
 
-- [ ] `testDebugUnitTest` 全绿（当前 181 个，完整自博弈回归默认跳过）
+- [ ] `testDebugUnitTest` 全绿（当前 183 个，完整自博弈回归默认跳过）
 - [ ] Release 构建成功，v2 签名验证通过
 - [ ] 真机覆盖安装成功，旧存档能恢复；大厅 → 开始 → 至少 1 手 → 下一手 → 发言/吐槽 → 日志
 - [ ] 杀进程重开牌局恢复；离桌回大厅存档清除；`logcat` 无 FATAL / ANR

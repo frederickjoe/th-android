@@ -258,3 +258,15 @@ $JAVA_HOME/bin/java -cp "tools/nn/build:$CP" nn.MultiFixtureDump tools/nn/models
 
 - 标准 vs 轻松：+167.1 ± 84.6（t=3.87）
 - 高手 vs 标准：+109.3 ± 70.2（t=3.05）；换一组种子为 +59.3 ± 63.3（t=1.84）
+
+## ppo_v9 大注防守门控（RL + 启发式，2026-12-22）
+
+接续 `ppo_v8`：`ProbeEval` 发现 ppo_v8 对 1.0~2.0 池的超池 probe 过度弃牌（1.5 池弃牌 87%，探针甚至盈利
++35 bb/100），而 ppo_v8 抓鸡门控只覆盖 ≤下注前底池的小注。新增 491 维 `probeDefenseGate` 门控适配器
+（追加 1 指示 + 161 复制 + 3 末次下注者统计），冻结 ppo_v8 只训练 165×512 行：先用 HARD 规则教师
+（`BigProbeCollector`）+ ppo_v8 常规保留（`BigGateNormalCollector`）CE 预训练，再用 `MultiRlRollout ... gate`
+采多桌真实牌局门控状态做 PPO 微调 + 教师锚定。最终 ppo_v9 将 1.5/2.0 池 probe 探针净赢压到 -646/-687 bb/100，
+128 种子×200 手 5 配置对 HARD +0.8±4.0、GTO +0.0±0.6（合计 +0.4±2.0，整体持平）。只照搬 HARD 启发式标签
+不做常规保留时整体回归 -8.7±5.6，验证了「启发式先验 + normal 保留 + RL 筛选」的必要性。
+权重：`app/src/main/assets/nn/ppo_v9.mlp`（MD5 `da2a9315b4e202dfacf88ae31e3abceb`），ppo_v8 移至
+`tools/nn/models/ppo_v8.mlp` 作冻结基座；复现 `tools/nn/ppo_v9_train.sh`，详见 [`ppo_v9.md`](ppo_v9.md)。

@@ -32,6 +32,8 @@ public final class ReferenceFeatures {
     public static final int GATED_D = 161;
     /** 过牌后小注抓鸡门控模型：161 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 326 维。 */
     public static final int GATED_V2_D = 326;
+    /** 大注防守门控模型：326 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 491 维。 */
+    public static final int GATED_V3_D = 491;
     public static final double CATCH_GATE_MIN_RATE = 0.6;
     /** 牌局本体维度（对手特征从这开始）。 */
     public static final int CORE = 64;
@@ -131,6 +133,39 @@ public final class ReferenceFeatures {
                 }
             }
         }
+        if (out.length >= GATED_V3_D) {
+            for (int i = GATED_V2_D; i < GATED_V3_D; i++) out[i] = 0.0;
+            if (probeDefenseGate(e, seat)) {
+                out[GATED_V2_D] = 1.0;
+                for (int i = 0; i < GATED_D; i++) out[GATED_V2_D + 1 + i] = out[i];
+                int la = e.getLastAggressor();
+                if (la >= 0) {
+                    out[GATED_V2_D + 1 + GATED_D] = model != null ? model.probeRate(la) : 0.33;
+                    out[GATED_V2_D + 2 + GATED_D] = model != null ? model.pfr(la) : 0.10;
+                    out[GATED_V2_D + 3 + GATED_D] = model != null ? model.aggression(la) : 0.35;
+                }
+            }
+        }
+    }
+
+    /** 大注防守门控：翻后面对本街首个下注（含过牌后反打），下注额超过下注前底池（即跟注额 > 行动后底池的一半）。 */
+    public static boolean probeDefenseGate(GameEngine e, int seat) {
+        return largeFirstBetContext(e, seat);
+    }
+
+    public static boolean largeFirstBetContext(GameEngine e, int seat) {
+        if (e.getStreet() == Street.PREFLOP) return false;
+        PlayerState p = e.getPlayers().get(seat);
+        int toCall = Math.max(0, e.getCurrentBet() - p.getStreetBet());
+        if (toCall <= 0) return false;
+        int pot = e.getPot();
+        if (pot <= 0) return false;
+        if ((long) toCall * 2L <= (long) pot) return false;
+        int raises = 0;
+        for (PlayerState q : e.getPlayers()) {
+            if (q.getHasActed() && isRaiseAct(q.getLastAction())) raises++;
+        }
+        return raises <= 1;
     }
 
     public static boolean catchGate(GameEngine e, int seat, OpponentModel model) {

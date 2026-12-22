@@ -36,6 +36,12 @@ object NnFeatures {
     /** 过牌后小注抓鸡门控模型：161 + 1 维场景指示 + 161 维复制特征 + 3 维末次下注者统计 = 326 维。 */
     const val GATED_V2_D = 326
 
+    /**
+     * 大注防守门控模型（ppo_v9）：326 基础上追加 1 维场景指示 + 161 维复制特征
+     * + 3 维末次下注者统计 = 491 维；场景为翻后首次下注且下注额超过下注前底池（跟注额 > 行动后底池的一半）。
+     */
+    const val GATED_V3_D = 491
+
     /** 抓鸡门控触发阈值：末次下注者的翻后过牌后偷池频率（收缩后）>= 该值才激活 326 维适配器。 */
     const val CATCH_GATE_MIN_RATE = 0.6
 
@@ -74,6 +80,37 @@ object NnFeatures {
                 }
             }
         }
+        if (dst.size >= GATED_V3_D) {
+            for (i in GATED_V2_D until GATED_V3_D) dst[i] = 0.0
+            if (probeDefenseGate(e, seat)) {
+                dst[GATED_V2_D] = 1.0
+                for (i in 0 until GATED_D) dst[GATED_V2_D + 1 + i] = dst[i]
+                val la = e.lastAggressor
+                if (la >= 0) {
+                    dst[GATED_V2_D + 1 + GATED_D] = model?.probeRate(la) ?: 0.33
+                    dst[GATED_V2_D + 2 + GATED_D] = model?.pfr(la) ?: 0.10
+                    dst[GATED_V2_D + 3 + GATED_D] = model?.aggression(la) ?: 0.35
+                }
+            }
+        }
+    }
+
+    /** 大注防守门控：翻后面对本街首个下注（含过牌后反打），下注额超过下注前底池（即跟注额 > 行动后底池的一半）。 */
+    fun probeDefenseGate(e: GameEngine, seat: Int): Boolean = largeFirstBetContext(e, seat)
+
+    fun largeFirstBetContext(e: GameEngine, seat: Int): Boolean {
+        if (e.street == Street.PREFLOP) return false
+        val p = e.players[seat]
+        val toCall = max(0, e.currentBet - p.streetBet)
+        if (toCall <= 0) return false
+        val pot = e.pot
+        if (pot <= 0) return false
+        if (toCall.toLong() * 2L <= pot.toLong()) return false
+        var raises = 0
+        for (q in e.players) {
+            if (q.hasActed && isRaiseAct(q.lastAction)) raises++
+        }
+        return raises <= 1
     }
 
     /** 抓鸡门控：小注首次下注 + 末次下注者历史过牌后偷池频率高（识别爱偷鸡/松凶对手）。 */

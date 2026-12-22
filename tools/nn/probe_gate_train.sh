@@ -57,8 +57,8 @@ echo "=== [3/3] train gate adapter ==="
 tail -n 3 "$LOGS/train_probe_gate.log"
 cp "$WORK/checkpoints/ppo_v8_ep${EPOCHS}.mlp" "$WORK/ppo_v8.mlp"
 echo "--- md5 ---"
-md5sum "$WORK/ppo_v8.mlp" "$ROOT/app/src/main/assets/nn/ppo_v8.mlp" 2>/dev/null || md5sum "$WORK/ppo_v8.mlp"
+md5sum "$WORK/ppo_v8.mlp" "$ROOT/tools/nn/models/ppo_v8.mlp" 2>/dev/null || md5sum "$WORK/ppo_v8.mlp"
 if [ "${INSTALL:-0}" = "1" ]; then
-  cp "$WORK/ppo_v8.mlp" "$ROOT/app/src/main/assets/nn/ppo_v8.mlp"
-  echo "installed -> app/src/main/assets/nn/ppo_v8.mlp"
+  cp "$WORK/ppo_v8.mlp" "$ROOT/tools/nn/models/ppo_v8.mlp"
+  echo "installed -> tools/nn/models/ppo_v8.mlp"
 fi

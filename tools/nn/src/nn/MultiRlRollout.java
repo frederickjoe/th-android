@@ -29,6 +29,8 @@ import java.util.concurrent.*;
  * 可选 startChipsCsv（如 500,1000,2000,4000,5000）：每个种子随机起始筹码；
  * 可选 oppMixCsv（hard,champ,gto,easy,maniac 5 个权重）：按座位逐座混合对手（每局重抽），
  * 缺省保持旧版整局统一对手池行为与随机流不变。
+ * 可选 args[15]=gate：只把大注防守门控激活（x[326]>0.5）的决策步写入轨迹，
+ * 供 ppo_v9 适配器 RL 微调使用；不影响对局随机流与完整轨迹格式。
  */
 public final class MultiRlRollout {
     private static final long BASE_SEED = 20261216L;
@@ -55,6 +57,14 @@ public final class MultiRlRollout {
                            double leagueHard, double leagueChamp, double gtoProb,
                            double lateProb, int[] tables, int[] startChoices, double[] oppMix,
                            boolean nnOnEven, double explore, long seedSalt) {
+        return one(seedIdx, hands, net, champion, leagueHard, leagueChamp, gtoProb,
+                lateProb, tables, startChoices, oppMix, nnOnEven, explore, seedSalt, false);
+    }
+
+    public static Traj one(int seedIdx, int hands, Mlp net, Mlp champion,
+                           double leagueHard, double leagueChamp, double gtoProb,
+                           double lateProb, int[] tables, int[] startChoices, double[] oppMix,
+                           boolean nnOnEven, double explore, long seedSalt, boolean gateOnly) {
         long seed = BASE_SEED + seedIdx * 1_000_003L + seedSalt;
         Random r = new Random(seed ^ 0xA5A5A5A5L);
         int table = tables[r.nextInt(tables.length)];
@@ -185,8 +195,10 @@ public final class MultiRlRollout {
                         double[] x = new double[Math.max(Features.D, Features.featureDimFor(net.in))];
                         Features.extract(e, seat, featsModel, x);
                         int ai = r.nextDouble() < explore ? net.sample(x, r) : net.argmax(x);
-                        seg.states.add(x);
-                        seg.actions.add(ai);
+                        if (!gateOnly || (x.length > Features.GATED_V2_D && x[Features.GATED_V2_D] > 0.5)) {
+                            seg.states.add(x);
+                            seg.actions.add(ai);
+                        }
                         a = Actions.toEngine(e, seat, ai);
                     } else if (oppMix != null) {
                         int k = seatKind[seat];
@@ -307,6 +319,7 @@ public final class MultiRlRollout {
             for (int i = 0; i < parts.length; i++) startChoices[i] = Integer.parseInt(parts[i].trim());
         }
         String mixCsv = args.length > 14 ? args[14] : "";
+        boolean gateOnly = args.length > 15 && args[15].equals("gate");
         double[] oppMix = null;
         if (!mixCsv.isEmpty()) {
             String[] parts = mixCsv.split(",");
@@ -339,7 +352,7 @@ public final class MultiRlRollout {
             final int idx = i;
             final boolean onEven = (idx & 1) == 0;
             fs.add(pool.submit(() -> one(idx, hands, net.copy(), champ, lh, lc, gp, lp, tbs,
-                    starts, mix, onEven, explore, salt)));
+                    starts, mix, onEven, explore, salt, gateOnly)));
         }
         List<Traj> trajs = new ArrayList<>();
         try { for (Future<Traj> f : fs) trajs.add(f.get()); }

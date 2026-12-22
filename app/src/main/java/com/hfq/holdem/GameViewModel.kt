@@ -1431,8 +1431,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     }
 
     /**
-     * 机器人决策 brain 工厂：高手档用 NN 精英策略（单一权重 ppo_v8 = 桌型门控 ppo_v7 +
-     * 抓鸡门控适配器；326 维特征含本桌人数 one-hot 与对手 probeRate 抓鸡门控）；
+     * 机器人决策 brain 工厂：高手档用 NN 精英策略（单一权重 ppo_v9 = 桌型门控 ppo_v7 +
+     * 抓鸡门控 + 大注防守门控；491 维特征含本桌人数 one-hot、对手 probeRate 与超池下注防守门控）；
      * 权重缺失/损坏时回退规则引擎；轻松/标准档维持 BotBrain 不变。
      */
     private fun createBrain(

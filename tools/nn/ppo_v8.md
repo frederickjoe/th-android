@@ -1,9 +1,12 @@
 # ppo_v8：ppo_v7 + 抓鸡门控适配器（2026-12-20）
 
+> 后续 `ppo_v9` 在 `ppo_v8` 上追加 165 维「大注防守」门控（RL + HARD 启发式训练），现行权重为
+> [`ppo_v9.md`](ppo_v9.md)；`ppo_v8` 移至 `tools/nn/models/ppo_v8.mlp` 作基座/复现输入（MD5 不变）。
+
 在 `ppo_v7`（桌型门控单模型，161 维输入）基础上加一个**场景门控适配器**，修复 NN 面对
 「全桌过牌后小额下注偷池」过度弃牌（被人类用任意牌偷鸡）的漏洞，同时保持常规对局强度。
 
-- 权重：`app/src/main/assets/nn/ppo_v8.mlp`
+- 权重：`tools/nn/models/ppo_v8.mlp`（历史线上版本，ppo_v9 基座）
   - 326 → 512 → 256 → 20，总共 303,892 参数；其中新增 165×512 = 84,480 个门控适配参数
   - 2,431,152 bytes，MD5 `7eed169315075f2533c643431cbeafc8`
 - 基座：`tools/nn/models/ppo_v7.mlp`（MD5 `fa4b9bcb01dc59731b3f991245ea5937`）
@@ -95,7 +98,7 @@ AdamW（lr 1e-3 cosine，wd 1e-4），15 epoch，batch 2048，seed 12345，16 �
   配对差 **+0.3±2.0**（seed-t=0.34）——持平。
 - **跟踪集**（16 配置含深码，32×100，offset 21e9）：综合 +2.2±4.0；100bb -2.8±3.4；
   250bb +17.0±11.8。
-- **单测**：181 个测试全过（1 个完整自博弈基准默认跳过）；新增 326 维与 Reference 逐位对比、
+- **单测**：183 个测试全过（1 个完整自博弈基准默认跳过）；新增 326 维与 Reference 逐位对比、
   抓鸡门控激活/未激活单元测试、ppo_v8 端上 2/2、3/3、3/2、6/6、6/2、9/2 定盘测试。
 
 ## 5. 复现
@@ -111,16 +114,16 @@ tools/nn/probe_gate_train.sh
 
 # 评估抓鸡能力（可对比 ppo_v7 / ppo_v8 / HARD）
 CP="$(tools/nn/build_cp.sh)"
-$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval app/src/main/assets/nn/ppo_v8.mlp 6 32 100 4 21000000000 0.5 1.0
-$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval app/src/main/assets/nn/ppo_v8.mlp 6 32 100 4 21000000000 0.33 0.3
-python3 tools/nn/eval_fuse.py app/src/main/assets/nn/ppo_v8.mlp 64 200 22000000000
+$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval tools/nn/models/ppo_v8.mlp 6 32 100 4 21000000000 0.5 1.0
+$JAVA_HOME/bin/java -cp "$CP" nn.ProbeEval tools/nn/models/ppo_v8.mlp 6 32 100 4 21000000000 0.33 0.3
+python3 tools/nn/eval_fuse.py tools/nn/models/ppo_v8.mlp 64 200 22000000000
 ```
 
 预期产物 MD5：
 
 ```text
 7eed169315075f2533c643431cbeafc8  tools/nn/build/probe_gate/ppo_v8.mlp
-7eed169315075f2533c643431cbeafc8  app/src/main/assets/nn/ppo_v8.mlp
+7eed169315075f2533c643431cbeafc8  tools/nn/models/ppo_v8.mlp
 ```
 
 参数文件：`tools/nn/models/ppo_v7.mlp`（基座），`tools/nn/src/nn/ProbeEval.java`、
