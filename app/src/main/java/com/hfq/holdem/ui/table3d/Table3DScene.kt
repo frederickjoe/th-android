@@ -1087,9 +1087,11 @@ class Table3DScene {
             } else 0.0
             if (folding && foldT >= 1.0) continue
             val yaw = TableGeometry.seatCardYaw(seat, n)
+            val pileSize = piles[seat]?.size ?: 0
+            val pileCols = if (pileSize <= 0) 1 else (pileSize + ROWS_PER_COLUMN - 1) / ROWS_PER_COLUMN
             for (cardIndex in 0..1) {
                 val card = st.cards.getOrNull(cardIndex) ?: continue
-                val finalPos = TableGeometry.seatCardCenter(seat, n, cardIndex)
+                val finalPos = TableGeometry.seatHoleCardCenter(seat, n, cardIndex, pileCols)
                 val holeT = TableGeometry.CARD_T * TableGeometry.HOLE_CARD_SCALE
                 val fy = holeT * 0.5f + 0.004f + cardIndex * 0.0012f
                 val dealStart = st.dealStartNanos + st.dealDelayNanos + cardIndex * st.dealStepNanos

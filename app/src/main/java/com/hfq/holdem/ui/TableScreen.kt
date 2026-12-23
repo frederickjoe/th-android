@@ -253,11 +253,9 @@ private fun CardPreviewOverlay(cards: List<Int>, onDismiss: () -> Unit) {
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
         label = "cardPreviewScale",
     )
-    val single = cards.size <= 1
-    val cardWidth = if (single) 142.dp else 118.dp
     val dismissInteraction = remember { MutableInteractionSource() }
     val keepInteraction = remember { MutableInteractionSource() }
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xB8040A07))
@@ -268,6 +266,14 @@ private fun CardPreviewOverlay(cards: List<Int>, onDismiss: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val gap = if (cards.size <= 2) 14.dp else 8.dp
+        val available = (maxWidth - 32.dp - gap * (cards.size - 1).coerceAtLeast(0))
+        val fitted = if (cards.isEmpty()) 0.dp else available / cards.size
+        val cardWidth = when {
+            cards.size <= 1 -> 142.dp
+            cards.size == 2 -> 118.dp
+            else -> minOf(96.dp, fitted)
+        }
         Row(
             modifier = Modifier
                 .graphicsLayer {
@@ -279,7 +285,7 @@ private fun CardPreviewOverlay(cards: List<Int>, onDismiss: () -> Unit) {
                     indication = null,
                     onClick = {},
                 ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             cards.forEach { card ->
@@ -932,8 +938,8 @@ private fun TableArea(
             onCardTap = { hit: CardHit ->
                 when {
                     hit.slotIndex >= 0 -> {
-                        val card = ui.board.getOrNull(hit.slotIndex)
-                        if (card != null) onCardPreview(listOf(card))
+                        // 公共牌一起展示：已经翻了几张就显示几张（翻牌 3 / 转牌 4 / 河牌 5）
+                        if (ui.board.isNotEmpty()) onCardPreview(ui.board.toList())
                     }
                     hit.ownerSeat >= 0 -> {
                         val player = ui.players.firstOrNull { it.seat == hit.ownerSeat }

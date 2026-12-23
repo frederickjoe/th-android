@@ -30,13 +30,12 @@ object TableGeometry {
     const val CARD_GAP = 0.02f
     /** 手牌尺寸比公共牌小一号（与旧 2D 界面比例一致，也给座位之间留出空间）。 */
     const val HOLE_CARD_SCALE = 0.78f
-    const val HOLE_CARD_W = CARD_W * HOLE_CARD_SCALE
-    const val HOLE_CARD_GAP = 0.04f
 
-    /** 手牌离桌心的径向系数随角度略微变化：侧边座位让开公共牌，上下座位靠近桌心让开筹码堆。 */
-    const val CARD_RADIAL_BASE = 0.54f
-    const val CARD_RADIAL_COEF = 0.08f
     const val STACK_COLUMN_SPACING = CHIP_DIAMETER + 0.015f
+    const val HOLE_CARD_W = CARD_W * HOLE_CARD_SCALE
+    const val HOLE_CARD_L = CARD_L * HOLE_CARD_SCALE
+    const val HOLE_CARD_GAP = 0.04f
+    const val HOLE_CARD_STACK_GAP = 0.03f
 
     const val POT_CX = 0f
     const val POT_CZ = -0.72f
@@ -64,24 +63,35 @@ object TableGeometry {
     /** 卡牌/筹码的朝向：rotateY 角度，使牌顶指向桌心、底边朝向座位。 */
     fun seatCardYaw(seat: Int, count: Int): Float = (PI / 2.0).toFloat() - seatAngle(seat, count)
 
-    fun seatCardRadial(seat: Int, count: Int): Float {
-        val ca = kotlin.math.abs(cos(seatAngle(seat, count)))
-        return CARD_RADIAL_BASE + CARD_RADIAL_COEF * ca
+    /** 筹码堆朝桌心方向占用的最大半径（决定手牌紧贴筹码堆时要让开多少）。 */
+    fun stackInwardExtent(columnCount: Int): Float {
+        val cols = columnCount.coerceAtLeast(1)
+        var maxInward = 0f
+        for (col in 0 until cols) {
+            val off = stackPileOffset(col, cols)
+            if (-off.z > maxInward) maxInward = -off.z
+        }
+        return maxInward + CHIP_R
     }
 
-    fun seatCardCenter(seat: Int, count: Int, index: Int): XZ {
-        val a = seatAngle(seat, count)
-        val ca = cos(a)
-        val sa = sin(a)
-        val radial = seatCardRadial(seat, count)
-        val cx = FELT_RX * radial * ca
-        val cz = FELT_RZ * radial * sa
-        // 牌面局部 +X 在世界里的方向（与 rotateY(yaw) 一致）
+    /**
+     * 手牌位置基于该座位当前筹码堆的位置计算：
+     * 紧贴在筹码堆朝桌心的一侧（留一条小缝），两张牌沿桌沿并排。
+     * [stackColumnCount] 为该座位筹码堆当前摞数（1..4）。
+     */
+    fun seatHoleCardCenter(seat: Int, count: Int, index: Int, stackColumnCount: Int = 1): XZ {
+        val anchor = seatStackAnchor(seat, count, stackColumnCount)
         val yaw = seatCardYaw(seat, count)
-        val lx = cos(yaw)
-        val lz = -sin(yaw)
+        // 牌面局部 +Z 指向座位外侧（远离桌心）
+        val outwardX = sin(yaw)
+        val outwardZ = cos(yaw)
+        val tangentX = cos(yaw)
+        val tangentZ = -sin(yaw)
+        val distance = stackInwardExtent(stackColumnCount) + HOLE_CARD_STACK_GAP + HOLE_CARD_L * 0.5f
+        val cx = anchor.x - outwardX * distance
+        val cz = anchor.z - outwardZ * distance
         val offset = (index - 0.5f) * (HOLE_CARD_W + HOLE_CARD_GAP)
-        return XZ(cx + lx * offset, cz + lz * offset)
+        return XZ(cx + tangentX * offset, cz + tangentZ * offset)
     }
 
     /** 不同摞数的筹码堆径向位置：3/4 摞更紧凑，需要略向桌心收一点才放得下。 */
