@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +64,10 @@ import com.hfq.holdem.ui.table3d.TableCamera
 import com.hfq.holdem.ui.table3d.TableGeometry
 import com.hfq.holdem.ui.table3d.TableUiSnapshot
 import com.hfq.holdem.ui.table3d.projectWorld
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private fun buildSnapshot(ui: GameUi, winnerCards: Set<Int>): TableUiSnapshot = TableUiSnapshot(
     handNumber = ui.handNumber,
@@ -92,17 +96,41 @@ private fun buildSnapshot(ui: GameUi, winnerCards: Set<Int>): TableUiSnapshot = 
     winnerCards = winnerCards,
 )
 
+/**
+ * 座位头像/信息层的位置：以该座位筹码堆的投影为基准，再沿「屏幕上的桌外方向」
+ * 外移固定屏幕距离（[outwardOffsetPx]），不再用固定的外圈椭圆，避免左右下方头像飘得太远。
+ */
 internal fun projectSeatOverlay(
     camera: CameraController,
     seat: Int,
     count: Int,
     widthPx: Float,
     heightPx: Float,
+    outwardOffsetPx: Float = 0f,
 ): ScreenPoint {
     val pose = camera.poseState.value
     val vp = TableCamera.build(pose, widthPx / heightPx.coerceAtLeast(1f)).viewProj
-    val anchor = TableGeometry.seatOverlayAnchor(seat, count)
-    return projectWorld(vp, anchor.x, anchor.y, anchor.z)
+    val stack = TableGeometry.seatStackAnchor(seat, count, 2)
+    val base = projectWorld(vp, stack.x, 0.12f, stack.z)
+    if (outwardOffsetPx <= 0f) return base
+    val a = TableGeometry.seatAngle(seat, count)
+    val outWorld = projectWorld(
+        vp,
+        stack.x + cos(a) * 0.8f,
+        0.12f,
+        stack.z + sin(a) * 0.8f,
+    )
+    val dx = (outWorld.nx - base.nx) * widthPx
+    val dy = (outWorld.ny - base.ny) * heightPx
+    val len = hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(0.001f)
+    val ux = dx / len
+    val uy = dy / len
+    return ScreenPoint(
+        nx = base.nx + ux * outwardOffsetPx / widthPx.coerceAtLeast(1f),
+        ny = base.ny + uy * outwardOffsetPx / heightPx.coerceAtLeast(1f),
+        depth = base.depth,
+        visible = base.visible,
+    )
 }
 
 /**
@@ -158,17 +186,25 @@ internal fun PokerTable3DLayer(
 
         val seatCount = ui.players.size.coerceAtLeast(1)
         val seatScale = when {
-            seatCount >= 8 -> 0.86f
-            seatCount >= 6 -> 0.93f
+            seatCount >= 8 -> 0.90f
+            seatCount >= 6 -> 0.95f
             else -> 1f
         }
+        val overlayOffsetPx = with(LocalDensity.current) { 46.dp.toPx() }
         ui.players.forEach { player ->
             key(player.seat) {
                 Box(
                     modifier = Modifier
                         .wrapContentSize(Alignment.TopStart)
                         .graphicsLayer {
-                            val sp = projectSeatOverlay(camera, player.seat, seatCount, widthPx, heightPx)
+                            val sp = projectSeatOverlay(
+                                camera,
+                                player.seat,
+                                seatCount,
+                                widthPx,
+                                heightPx,
+                                overlayOffsetPx,
+                            )
                             if (sp.visible) {
                                 translationX = (sp.nx * widthPx - size.width / 2f)
                                     .coerceIn(4f, (widthPx - size.width - 4f).coerceAtLeast(4f))
@@ -303,7 +339,7 @@ private fun Seat3DView(
     val wasOut = remember { mutableStateOf(player.out) }
     val justBecameOut = player.out && !wasOut.value
     SideEffect { wasOut.value = player.out }
-    val seatW = 96.dp
+    val seatW = 84.dp
     val avatarSize = if (big) 34.dp else 30.dp
     val avatarColors = listOf(
         Color(0xFF2A4A3C),
@@ -362,7 +398,8 @@ private fun Seat3DView(
     Box(modifier = Modifier.width(seatW)) {
         Column(
             modifier = Modifier
-                .width(seatW)
+                .align(Alignment.TopCenter)
+                .widthIn(min = 54.dp, max = seatW)
                 .alpha(if (player.folded || player.out) 0.45f else 1f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
@@ -378,7 +415,7 @@ private fun Seat3DView(
                         )
                     } else Modifier,
                 )
-                .padding(vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -422,7 +459,7 @@ private fun Seat3DView(
                     fontWeight = if (player.isHuman) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 72.dp),
+                    modifier = Modifier.widthIn(max = 56.dp),
                 )
             }
             Text(

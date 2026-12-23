@@ -998,7 +998,14 @@ private fun TableArea(
             val player = ui.players.firstOrNull { it.seat == speech.seat }
             if (player != null) {
                 val seatCount = ui.players.size.coerceAtLeast(1)
-                val sp = projectSeatOverlay(camera, player.seat, seatCount, widthPx, heightPx)
+                val sp = projectSeatOverlay(
+                    camera,
+                    player.seat,
+                    seatCount,
+                    widthPx,
+                    heightPx,
+                    with(density) { 46.dp.toPx() },
+                )
                 val px = with(density) { (sp.nx * widthPx).toDp() }
                 val py = with(density) { (sp.ny * heightPx).toDp() }
                 val avatarSize = if (player.isHuman) 34.dp else 30.dp
