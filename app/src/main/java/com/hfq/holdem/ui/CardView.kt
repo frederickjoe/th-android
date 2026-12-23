@@ -80,9 +80,9 @@ private fun CardFace(card: Int, width: Dp) {
             text = rank,
             color = ink,
             fontFamily = DisplaySerif,
-            fontSize = (width.value * 0.38f).sp,
+            fontSize = (width.value * 0.41f).sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = (width.value * 0.36f).sp,
+            lineHeight = (width.value * 0.39f).sp,
             maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart),
         )

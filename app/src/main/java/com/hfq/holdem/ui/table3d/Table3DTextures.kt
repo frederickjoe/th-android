@@ -35,7 +35,7 @@ object Table3DTextures {
     private val serifBold: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val serif: Typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
 
-    /** 与界面文字一致的打包衬线字体（R.font.display_serif），加载失败时退回系统衬线。 */
+    /** 与界面文字一致的打包衬线字体（R.font.display_serif，Liberation Serif Bold），加载失败时退回系统衬线。 */
     private var displayFont: Typeface = serifBold
 
     fun installFont(typeface: Typeface) {
@@ -113,22 +113,33 @@ object Table3DTextures {
         val rank = CardUtil.rankLabel(id)
         val suitIndex = CardUtil.suit(id)
 
+        // Liberation Serif Bold 大写/数字等高，J 不再下伸；仅 Q 的尾笔略低于基线，稍微收小上移避免贴到角标花色
+        val isTailLetter = rank == "Q"
+        val rankTextSize = when {
+            rank.length >= 2 -> 36f
+            isTailLetter -> 39f
+            else -> 45f
+        }
+        val rankBaseline = when {
+            isTailLetter -> top + 41f
+            else -> top + 44f
+        }
         val rankPaint = paint(ink).apply {
             typeface = displayFont
-            textSize = if (rank.length >= 2) 34f else 42f
+            textSize = rankTextSize
             textAlign = Paint.Align.CENTER
         }
         val suitPaint = paint(ink)
 
         // 左上角：点数 + 小花色（花色用矢量绘制，避免字体回退成灰色/彩色 emoji）
-        c.drawText(rank, left + 27f, top + 44f, rankPaint)
+        c.drawText(rank, left + 27f, rankBaseline, rankPaint)
         SuitArt.drawOnCanvas(c, suitIndex, left + 27f, top + 63f, 25f, suitPaint)
         // 中间大花色：严格居中于牌面中心
         SuitArt.drawOnCanvas(c, suitIndex, left + w / 2f, top + h * 0.5f, 86f, suitPaint)
         // 右下角倒置
         c.save()
         c.rotate(180f, left + w / 2f, top + h / 2f)
-        c.drawText(rank, left + 27f, top + 44f, rankPaint)
+        c.drawText(rank, left + 27f, rankBaseline, rankPaint)
         SuitArt.drawOnCanvas(c, suitIndex, left + 27f, top + 63f, 25f, suitPaint)
         c.restore()
 
@@ -272,9 +283,9 @@ object Table3DTextures {
         // 面额数字
         val label = denom.toString()
         val textSize = when {
-            denom >= 1000 -> 54f
-            denom >= 100 -> 62f
-            else -> 72f
+            denom >= 1000 -> 56f
+            denom >= 100 -> 66f
+            else -> 76f
         }
         val text = paint(Color.rgb(26, 26, 26)).apply {
             typeface = displayFont

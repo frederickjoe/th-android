@@ -1969,16 +1969,17 @@ private fun SeatView(
         isWinner -> HoldemColors.Gold.copy(alpha = 0.8f)
         else -> Color(0x33FFFFFF)
     }
+    val netWin = (player.winAmount - player.totalCommitted).coerceAtLeast(0)
     val status = when {
         isSpeaking -> stringResource(R.string.table_typing)
         player.out -> stringResource(R.string.table_out)
         showdown && player.handName != null ->
             if (player.winAmount > 0) {
-                "+${CardUtil.formatChips(player.winAmount)} · ${player.handName}"
+                "+${CardUtil.formatChips(netWin)} · ${player.handName}"
             } else {
                 player.handName
             }
-        player.winAmount > 0 -> "+${CardUtil.formatChips(player.winAmount)}"
+        player.winAmount > 0 -> "+${CardUtil.formatChips(netWin)}"
         player.isThinking -> stringResource(R.string.table_thinking)
         player.lastAction != null -> player.lastAction
         player.allIn -> stringResource(R.string.table_all_in)

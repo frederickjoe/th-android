@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.hfq.holdem.R
 
-/** 牌面点数与筹码面额共用的衬线字体：打包的 Noto Serif Bold（SIL OFL 1.1 许可），数字与大写字母等高。 */
+/** 牌面点数与筹码面额共用的衬线字体：打包的 Liberation Serif Bold（SIL OFL 1.1 许可），大写字母与数字等高。 */
 val DisplaySerif = FontFamily(Font(R.font.display_serif, FontWeight.Bold))
 
 object HoldemColors {

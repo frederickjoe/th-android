@@ -360,16 +360,18 @@ private fun Seat3DView(
     }
     val canTalk = ui.trashTalkEnabled && (ui.isHumanTurn || ui.handOver)
     val isSpeaking = ui.speechBusySeat == player.seat
+    // 结算显示净胜筹码：奖池收入 - 本手投入，而不是把退回的本金也算成盈利
+    val netWin = (player.winAmount - player.totalCommitted).coerceAtLeast(0)
     val status = when {
         isSpeaking -> stringResource(R.string.table_typing)
         player.out -> stringResource(R.string.table_out)
         ui.showdown && player.handName != null ->
             if (player.winAmount > 0) {
-                "+${CardUtil.formatChips(player.winAmount)} · ${player.handName}"
+                "+${CardUtil.formatChips(netWin)} · ${player.handName}"
             } else {
                 player.handName
             }
-        player.winAmount > 0 -> "+${CardUtil.formatChips(player.winAmount)}"
+        player.winAmount > 0 -> "+${CardUtil.formatChips(netWin)}"
         player.isThinking -> stringResource(R.string.table_thinking)
         player.lastAction != null -> player.lastAction
         player.allIn -> stringResource(R.string.table_all_in)
