@@ -35,6 +35,13 @@ object Table3DTextures {
     private val serifBold: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     private val serif: Typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
 
+    /** 与界面文字一致的打包衬线字体（R.font.display_serif），加载失败时退回系统衬线。 */
+    private var displayFont: Typeface = serifBold
+
+    fun installFont(typeface: Typeface) {
+        displayFont = typeface
+    }
+
     private fun paint(color: Int = Color.WHITE, style: Paint.Style = Paint.Style.FILL): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
@@ -107,7 +114,7 @@ object Table3DTextures {
         val suitIndex = CardUtil.suit(id)
 
         val rankPaint = paint(ink).apply {
-            typeface = serifBold
+            typeface = displayFont
             textSize = if (rank.length >= 2) 34f else 42f
             textAlign = Paint.Align.CENTER
         }
@@ -116,8 +123,8 @@ object Table3DTextures {
         // 左上角：点数 + 小花色（花色用矢量绘制，避免字体回退成灰色/彩色 emoji）
         c.drawText(rank, left + 27f, top + 44f, rankPaint)
         SuitArt.drawOnCanvas(c, suitIndex, left + 27f, top + 63f, 25f, suitPaint)
-        // 中间大花色（略偏下）
-        SuitArt.drawOnCanvas(c, suitIndex, left + w / 2f, top + h * 0.61f, 94f, suitPaint)
+        // 中间大花色：严格居中于牌面中心
+        SuitArt.drawOnCanvas(c, suitIndex, left + w / 2f, top + h * 0.5f, 86f, suitPaint)
         // 右下角倒置
         c.save()
         c.rotate(180f, left + w / 2f, top + h / 2f)
@@ -270,7 +277,7 @@ object Table3DTextures {
             else -> 72f
         }
         val text = paint(Color.rgb(26, 26, 26)).apply {
-            typeface = serifBold
+            typeface = displayFont
             this.textSize = textSize
             textAlign = Paint.Align.CENTER
         }
@@ -280,7 +287,7 @@ object Table3DTextures {
         c.drawText(label, cx, baseline, text)
         // 数字轻微高光/阴影
         c.drawText(label, cx, baseline + 1.5f, paint(Color.argb(44, 0, 0, 0)).apply {
-            typeface = serifBold
+            typeface = displayFont
             this.textSize = textSize
             textAlign = Paint.Align.CENTER
             style = Paint.Style.STROKE
@@ -410,7 +417,7 @@ object Table3DTextures {
     ) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
-            typeface = serifBold
+            typeface = displayFont
             textSize = size
             textAlign = Paint.Align.CENTER
         }

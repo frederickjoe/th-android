@@ -1,7 +1,10 @@
 package com.hfq.holdem.ui.table3d
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.opengl.GLES30
+import androidx.core.content.res.ResourcesCompat
+import com.hfq.holdem.R
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import java.nio.FloatBuffer
@@ -211,7 +214,14 @@ class PokerTableRenderer(
         planeMesh = uploadStandard(Table3DMeshes.buildUnitPlane(), card = false)
         setupChipInstanceBuffer()
 
-        // 贴图
+        // 贴图：牌面点数与筹码面额使用与放大预览牌一致的打包衬线字体
+        val displayFont = try {
+            ResourcesCompat.getFont(context, R.font.display_serif)
+        } catch (_: Throwable) {
+            null
+        } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        Table3DTextures.installFont(displayFont)
+
         cardAtlasTex = uploadBitmap(Table3DTextures.createCardAtlas(), mipmap = false)
         feltTex = uploadBitmap(Table3DTextures.createFeltTexture(), mipmap = true)
         railTex = uploadBitmap(Table3DTextures.createRailTexture(), mipmap = true)
