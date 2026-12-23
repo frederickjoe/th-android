@@ -333,7 +333,7 @@ object Table3DTextures {
 
     fun createFeltTexture(): Bitmap {
         // 贴图宽高比与竖椭圆桌面一致（FELT_RX / FELT_RZ），文字和花纹不会被拉变形
-        val w = 616
+        val w = 640
         val h = 1024
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

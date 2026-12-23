@@ -12,8 +12,8 @@ data class XZ(val x: Float, val z: Float)
  * 默认相机在 +Z 方向，down 方向对应屏幕下方；座位 0 永远在靠近玩家的一侧。
  */
 object TableGeometry {
-    const val FELT_RX = 2.35f
-    const val FELT_RZ = 3.90f
+    const val FELT_RX = 2.55f
+    const val FELT_RZ = 4.10f
     const val RAIL_WIDTH = 0.44f
     const val OUTER_RX = FELT_RX + RAIL_WIDTH
     const val OUTER_RZ = FELT_RZ + RAIL_WIDTH
@@ -28,8 +28,8 @@ object TableGeometry {
     const val CARD_L = 0.588f
     const val CARD_T = 0.009f
     const val CARD_GAP = 0.02f
-    /** 手牌尺寸比公共牌小一号（与旧 2D 界面比例一致，也给座位之间留出空间）。 */
-    const val HOLE_CARD_SCALE = 0.78f
+    /** 手牌与公共牌保持同一尺寸。 */
+    const val HOLE_CARD_SCALE = 1.0f
 
     const val STACK_COLUMN_SPACING = CHIP_DIAMETER + 0.015f
     const val HOLE_CARD_W = CARD_W * HOLE_CARD_SCALE
