@@ -169,14 +169,21 @@ internal fun PokerTable3DLayer(
                         .wrapContentSize(Alignment.TopStart)
                         .graphicsLayer {
                             val sp = projectSeatOverlay(camera, player.seat, seatCount, widthPx, heightPx)
-                            translationX = (sp.nx * widthPx - size.width / 2f)
-                                .coerceIn(4f, (widthPx - size.width - 4f).coerceAtLeast(4f))
-                            translationY = (sp.ny * heightPx - size.height / 2f)
-                                .coerceIn(4f, (heightPx - size.height - 4f).coerceAtLeast(4f))
+                            if (sp.visible) {
+                                translationX = (sp.nx * widthPx - size.width / 2f)
+                                    .coerceIn(4f, (widthPx - size.width - 4f).coerceAtLeast(4f))
+                                translationY = (sp.ny * heightPx - size.height / 2f)
+                                    .coerceIn(4f, (heightPx - size.height - 4f).coerceAtLeast(4f))
+                                alpha = 1f
+                            } else {
+                                // 放大到座位投影出屏后移走，避免透明座位挡住拖动/点击
+                                translationX = -10000f
+                                translationY = -10000f
+                                alpha = 0f
+                            }
                             scaleX = seatScale
                             scaleY = seatScale
                             transformOrigin = TransformOrigin.Center
-                            alpha = if (sp.visible) 1f else 0f
                         },
                 ) {
                     Seat3DView(

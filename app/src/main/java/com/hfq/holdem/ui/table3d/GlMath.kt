@@ -16,7 +16,7 @@ data class CameraPose(
         val Default = CameraPose()
         const val MIN_PITCH = 18f
         const val MAX_PITCH = 78f
-        const val MIN_DISTANCE = 11.5f
+        const val MIN_DISTANCE = 2.5f
         const val MAX_DISTANCE = 28.0f
     }
 }
