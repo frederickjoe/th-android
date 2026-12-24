@@ -159,8 +159,8 @@ object TableCamera {
     const val FOV_Y = 38f
     const val NEAR = 0.4f
     const val FAR = 60f
-    /** 画面整体上移量（NDC），约 4% 屏幕高度。 */
-    const val SCREEN_SHIFT_Y_NDC = 0.08f
+    /** 画面整体上移量（NDC），让牌桌在底部操作区上方留出空间、同时利用顶部空白。 */
+    const val SCREEN_SHIFT_Y_NDC = 0.18f
     val target = Vec3(0f, 0.02f, -0.08f)
 
     fun build(pose: CameraPose, aspect: Float): CameraMatrices {

@@ -886,7 +886,7 @@ uniform float uTime;
 out vec4 fragColor;
 void main() {
     vec2 uv = gl_FragCoord.xy / uResolution;
-    vec2 p = uv - vec2(0.5, 0.52);
+    vec2 p = uv - vec2(0.5, 0.45);
     p.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(p);
     vec3 top = vec3(0.040, 0.150, 0.108);
