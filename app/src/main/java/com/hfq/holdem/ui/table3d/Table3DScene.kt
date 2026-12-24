@@ -155,9 +155,6 @@ class Table3DScene {
     val isFlying: Boolean
         get() = pending > 0 || anims.isNotEmpty()
 
-    val hasSmoothMotion: Boolean
-        get() = potPhysicsActive || piles.values.any { list -> list.any { it.hasTarget } }
-
     fun onUi(snapshot: TableUiSnapshot, nowNanos: Long) {
         latestSnap = snapshot
         seatCount = snapshot.players.size.coerceAtLeast(1)
@@ -288,7 +285,11 @@ class Table3DScene {
         layoutPile(seat, snap = snap)
     }
 
-    private fun layoutPile(seat: Int, snap: Boolean = false, snapIds: Set<Long> = emptySet()) {
+    private fun layoutPile(
+        seat: Int,
+        @Suppress("UNUSED_PARAMETER") snap: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") snapIds: Set<Long> = emptySet(),
+    ) {
         val pile = piles[seat] ?: return
         if (pile.isEmpty()) return
         if (pile.size > MAX_PILE_CHIPS) colorUp(pile)
@@ -316,21 +317,12 @@ class Table3DScene {
             chip.targetX = anchor.x + tangentX * off.x + outwardX * off.z + jx
             chip.targetZ = anchor.z + tangentZ * off.x + outwardZ * off.z + jz
             chip.targetY = row * (TableGeometry.CHIP_H + 0.0006f)
-            if (snap || chip.id in snapIds || !chip.hasTarget && chip.inSeatPile != seat) {
-                chip.x = chip.targetX
-                chip.y = chip.targetY
-                chip.z = chip.targetZ
-                chip.hasTarget = false
-            } else {
-                chip.hasTarget = (abs(chip.x - chip.targetX) > 0.0005f ||
-                    abs(chip.y - chip.targetY) > 0.0005f ||
-                    abs(chip.z - chip.targetZ) > 0.0005f)
-                if (!chip.hasTarget) {
-                    chip.x = chip.targetX
-                    chip.y = chip.targetY
-                    chip.z = chip.targetZ
-                }
-            }
+            // 座位筹码堆直接落到排序后的槽位：不再做跨摞平滑滑动，
+            // 否则 1 摞与 2 摞切换时顶部的 5 面额筹码会穿过整摞筹码导致闪烁/被遮挡消失。
+            chip.x = chip.targetX
+            chip.y = chip.targetY
+            chip.z = chip.targetZ
+            chip.hasTarget = false
             chip.vx = 0f; chip.vy = 0f; chip.vz = 0f; chip.asleep = true
         }
     }
@@ -921,25 +913,6 @@ class Table3DScene {
         } else {
             physicsAccumulator = 0f
         }
-        // 3) 座位堆平滑归位
-        for ((_, pile) in piles) {
-            for (chip in pile) {
-                if (!chip.hasTarget || chip.flying) continue
-                val k = 1f - exp(-16f * dt)
-                chip.x += (chip.targetX - chip.x) * k
-                chip.y += (chip.targetY - chip.y) * k
-                chip.z += (chip.targetZ - chip.z) * k
-                if (abs(chip.x - chip.targetX) < 0.0005f &&
-                    abs(chip.y - chip.targetY) < 0.0005f &&
-                    abs(chip.z - chip.targetZ) < 0.0005f
-                ) {
-                    chip.x = chip.targetX
-                    chip.y = chip.targetY
-                    chip.z = chip.targetZ
-                    chip.hasTarget = false
-                }
-            }
-        }
         // 4) 清理已经飞完的弃牌状态
         val it = holeStates.entries.iterator()
         while (it.hasNext()) {
@@ -1157,7 +1130,7 @@ class Table3DScene {
     }
 
     fun isAnimating(nowNanos: Long): Boolean {
-        if (pending > 0 || anims.isNotEmpty() || potPhysicsActive || hasSmoothMotion) return true
+        if (pending > 0 || anims.isNotEmpty() || potPhysicsActive) return true
         for (b in boardStates.values) {
             if (nowNanos < b.flipStartNanos + b.flipDurationNanos) return true
             if (nowNanos < b.dealStartNanos + b.dealDelayNanos + b.dealDurationNanos) return true
