@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -127,6 +128,8 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val TableActionPanelHeight = 162.dp
+
 @Composable
 fun TableScreen(
     ui: GameUi,
@@ -159,48 +162,58 @@ fun TableScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0B261B), HoldemColors.Background, Color(0xFF030B07)),
-                ),
-            ),
+            .background(HoldemColors.Background),
     ) {
-        Column(Modifier.fillMaxSize()) {
+        // 3D 场景铺满全屏（含状态栏和底部操作区背后）
+        TableArea(
+            ui,
+            onBotTalk = onBotTalk,
+            onShowProfile = { showProfile = true },
+            onRewind = onRewind,
+            onTurnTimeout = { onAction(Action.Fold) },
+            bustEffectDismissed = bustEffectDismissed,
+            onCardPreview = { cardPreview = it },
+        )
+        // 顶栏透明背景，直接叠在 3D 场景上
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth(),
+        ) {
             TopBar(
                 ui = ui,
                 onSpeakClick = { showSpeechDialog = true },
                 onLeaveClick = { showLeaveConfirm = true },
             )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                TableArea(
-                    ui,
-                    onBotTalk = onBotTalk,
-                    onShowProfile = { showProfile = true },
-                    onRewind = onRewind,
-                    onTurnTimeout = { onAction(Action.Fold) },
-                    bustEffectDismissed = bustEffectDismissed,
-                    onCardPreview = { cardPreview = it },
-                )
-            }
-            ActionPanel(
-                ui = ui,
-                onAction = onAction,
-                onNextHand = onNextHand,
-                onContinueSpectating = {
-                    bustEffectDismissed = true
-                    onContinueSpectating()
-                },
-                onLeave = onLeave,
-                onRestart = {
-                    bustEffectDismissed = false
-                    onRestart()
-                },
-                onRebuy = {
-                    bustEffectDismissed = false
-                    onRebuy()
-                },
-            )
         }
+        // 底部操作区半透明，同时拦截落在面板空白处的触摸，避免透传旋转 3D 场景
+        ActionPanel(
+            ui = ui,
+            onAction = onAction,
+            onNextHand = onNextHand,
+            onContinueSpectating = {
+                bustEffectDismissed = true
+                onContinueSpectating()
+            },
+            onLeave = onLeave,
+            onRestart = {
+                bustEffectDismissed = false
+                onRestart()
+            },
+            onRebuy = {
+                bustEffectDismissed = false
+                onRebuy()
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent()
+                        }
+                    }
+                },
+        )
         cardPreview?.let { cards ->
             CardPreviewOverlay(cards = cards, onDismiss = { cardPreview = null })
         }
@@ -958,7 +971,8 @@ private fun TableArea(
             onToggle = { trayExpanded = !trayExpanded },
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = 8.dp, top = 0.dp),
+                .statusBarsPadding()
+                .padding(start = 8.dp, top = 42.dp),
         )
 
         ActionLogPanel(
@@ -968,7 +982,8 @@ private fun TableArea(
             onToggle = { logExpanded = !logExpanded },
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 8.dp, bottom = 6.dp),
+                .navigationBarsPadding()
+                .padding(start = 8.dp, bottom = TableActionPanelHeight + 6.dp),
         )
 
         // 联机行动倒计时：轮到自己时出现在右下角（联机无时光机，此处空闲），超时自动弃牌。
@@ -977,7 +992,8 @@ private fun TableArea(
             onTimeout = onTurnTimeout,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 10.dp, bottom = 10.dp),
+                .navigationBarsPadding()
+                .padding(end = 10.dp, bottom = TableActionPanelHeight + 10.dp),
         )
 
         if (ui.timeMachineEnabled) {
@@ -990,7 +1006,8 @@ private fun TableArea(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 6.dp),
+                    .navigationBarsPadding()
+                    .padding(end = 8.dp, bottom = TableActionPanelHeight + 6.dp),
             )
         }
 
@@ -2302,6 +2319,7 @@ private fun ActionPanel(
     onLeave: () -> Unit,
     onRestart: () -> Unit,
     onRebuy: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var raiseTo by remember { mutableIntStateOf(0) }
     val bb = ui.config.bigBlind.coerceAtLeast(1)
@@ -2317,19 +2335,27 @@ private fun ActionPanel(
     val shownRaise = raiseTo.coerceIn(minTo, maxTo)
 
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF0C2119), Color(0xFF061410)),
+                    listOf(Color(0xB80C2119), Color(0xC8061410)),
                 ),
             )
+            .drawBehind {
+                drawLine(
+                    color = Color(0x33EBCB83),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
             .navigationBarsPadding(),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(162.dp)
+                .height(TableActionPanelHeight)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             if (ui.gameOver) {
