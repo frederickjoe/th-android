@@ -214,6 +214,9 @@ fun TableScreen(
                     }
                 },
         )
+        ui.achievementToast?.let { toast ->
+            AchievementUnlockOverlay(toast = toast)
+        }
         cardPreview?.let { cards ->
             CardPreviewOverlay(cards = cards, onDismiss = { cardPreview = null })
         }

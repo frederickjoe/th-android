@@ -1,5 +1,6 @@
 package com.hfq.holdem.ui
 
+import com.hfq.holdem.career.CareerStats
 import com.hfq.holdem.engine.Phase
 import com.hfq.holdem.engine.RoomConfig
 
@@ -37,6 +38,12 @@ data class SpeechUi(
     val avatar: String,
     val text: String,
     val isHuman: Boolean,
+)
+
+/** 正在展示的成就解锁提示；token 递增用于重新触发入场/彩带动画。 */
+data class AchievementToastUi(
+    val id: String,
+    val token: Long,
 )
 
 /** 时光机里可回退的一个「轮到真人行动」的时刻。 */
@@ -226,6 +233,10 @@ data class GameUi(
     val timeMachinePoints: List<TimeMachinePointUi> = emptyList(),
     val bubbleSpeech: SpeechUi? = null,
     val humanProfile: PlayerProfileUi? = null,
+    /** 跨牌局累计的生涯战绩与成就。 */
+    val career: CareerStats = CareerStats(),
+    /** 本手新解锁的成就提示（按队列逐条展示）。 */
+    val achievementToast: AchievementToastUi? = null,
     /** 联机模式：隐藏时光机/存档相关入口，房间由大厅联机流程管理。 */
     val multiplayer: Boolean = false,
 )

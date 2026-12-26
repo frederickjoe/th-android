@@ -52,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hfq.holdem.R
+import com.hfq.holdem.career.Achievement
+import com.hfq.holdem.career.CareerStats
 import com.hfq.holdem.i18n.PlayerNames
 import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.ChipDenominations
@@ -61,7 +63,12 @@ import com.hfq.holdem.llm.LlmConfig
 import com.hfq.holdem.llm.ThinkingMode
 
 @Composable
-fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplayer: () -> Unit = {}) {
+fun LobbyScreen(
+    initial: RoomConfig,
+    onStart: (RoomConfig) -> Unit,
+    onMultiplayer: () -> Unit = {},
+    career: CareerStats = CareerStats(),
+) {
     val chipOptions = listOf(500, 1000, 2000, 5000)
     val blindOptions = listOf(10, 20, 50, 100)
     val context = LocalContext.current
@@ -114,6 +121,7 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
     }
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showLlmSettings by remember { mutableStateOf(false) }
+    var showCareer by remember { mutableStateOf(false) }
     var llmConfig by remember {
         mutableStateOf(
             LlmConfig(
@@ -207,7 +215,55 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 letterSpacing = 1.sp,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+            // 战绩与成就入口：称号 + 成就进度，连胜时带火焰。
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(HoldemColors.Panel.copy(alpha = 0.92f))
+                    .border(1.dp, Color(0x33EBCB83), RoundedCornerShape(11.dp))
+                    .clickable { showCareer = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("\uD83C\uDFC6", fontSize = 12.sp)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(career.titleRes),
+                    color = HoldemColors.Gold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = stringResource(
+                        R.string.career_progress,
+                        career.unlockedCount,
+                        Achievement.values().size,
+                    ),
+                    color = HoldemColors.TextSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+                if (career.currentWinStreak >= 2) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "\uD83D\uDD25${career.currentWinStreak}",
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "\u203A",
+                    color = HoldemColors.Gold.copy(alpha = 0.75f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             Column(
                 Modifier
@@ -609,6 +665,10 @@ fun LobbyScreen(initial: RoomConfig, onStart: (RoomConfig) -> Unit, onMultiplaye
                 showLlmSettings = false
             },
         )
+    }
+
+    if (showCareer) {
+        CareerDialog(stats = career, onDismiss = { showCareer = false })
     }
 
     if (showAvatarPicker) {

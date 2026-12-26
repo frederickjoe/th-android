@@ -190,6 +190,7 @@ class MainActivity : ComponentActivity() {
                                     initial = vm.ui.config,
                                     onStart = vm::startGame,
                                     onMultiplayer = { showMpHome = true },
+                                    career = vm.ui.career,
                                 )
                             }
                         }

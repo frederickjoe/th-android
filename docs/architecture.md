@@ -13,6 +13,10 @@
 | `engine/HandEvaluator.kt` | 牌型比较与描述 |
 | `GameViewModel.kt` | 游戏驱动、按座位难度分派 brain、LLM 上下文、气泡、日志、时光机、自动存档 |
 | `GameStateStore.kt` | `saved_game_v1` 存档读写 |
+| `career/CareerStats.kt` | 生涯战绩、成就与解锁条件纯逻辑（`CareerProgress.apply`）、JSON 编解码 |
+| `career/CareerStore.kt` | `career_stats_v1` 读写（跨牌局累计） |
+| `ui/CareerDialog.kt` | 大厅战绩与成就弹窗 |
+| `ui/AchievementUnlockOverlay.kt` | 牌桌内成就解锁提示与彩带庆祝 |
 | `TimeMachinePoint.kt` | 内存中的时光机快照结构 |
 | `ui/TableScreen.kt` | 牌桌、座位、气泡、日志、吐槽、时光机、发言弹窗 |
 | `ui/DifficultyBadge.kt` | 机器人难度纯图形徽章（1/2/3 圆点 + 分档配色，无文字），牌桌头像与大厅选择器共用 |
@@ -36,6 +40,7 @@
 - `llm_base_url`、`llm_api_key`、`llm_model`、`llm_thinking_enabled`、`llm_thinking_mode`、`llm_trash_talk`
 - `show_win_rate`、`time_machine_enabled`
 - `app_language`：界面语言（`system` / `en` / `zh`）
+- `career_stats_v1`：生涯战绩与已解锁成就 JSON（独立于整局存档，离桌不清）
 
 存档 `saved_game_v1` 里新增字段必须提供默认值，保证旧存档可读。
 
@@ -59,3 +64,14 @@
 - 快照只存在内存里，进程重启后从恢复时刻重新记录。
 - 回退会截断旧时间线、日志、发言、手牌历史。
 - 回退前必须 `cancelAndJoin` 机器人决策协程，避免并发读写。
+
+## 生涯战绩与成就
+
+- 只统计单机模式里真人实际参与发牌的手牌；观战手和联机对局不计入，弃牌/输牌会中断当前连胜。
+- 每手结束在 `GameViewModel.recordHandIfNeeded` 里收集 `HandOutcome` 并调用纯函数 `CareerProgress.apply`；
+  以 `(gameSeed, handNumber)` 去重，时光机回退重玩同一手不会重复计数或重复解锁。
+- 14 枚成就定义在 `Achievement` 枚举：首胜、首次摊牌获胜、偷池（对手全弃）、3/5 连胜、全下获胜、
+  单手净赢 ≥ 20BB、空城计（两张底牌点数 ≤ 10 且对手全弃）、摊牌三条及以上/葫芦/四条/同花顺/皇家同花顺、累计 100 手。
+- 成就按数量解锁称号（初来乍到 → 牌桌新秀 → 牌桌常客 → 牌桌高手 → 牌桌传奇 → 一代赌神）。
+- 牌桌内多枚成就同手解锁时由 `GameViewModel` 队列逐条展示（每条约 4.2 秒），
+  `AchievementUnlockOverlay` 显示卡片与彩带且不拦截触摸；大厅顶部入口打开 `CareerDialog` 查看战绩墙。

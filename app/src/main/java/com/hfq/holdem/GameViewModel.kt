@@ -9,6 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hfq.holdem.R
+import com.hfq.holdem.career.Achievement
+import com.hfq.holdem.career.CareerProgress
+import com.hfq.holdem.career.CareerStats
+import com.hfq.holdem.career.CareerStore
+import com.hfq.holdem.career.HandOutcome
 import com.hfq.holdem.engine.Action
 import com.hfq.holdem.engine.BotBrain
 import com.hfq.holdem.engine.PlayerBrain
@@ -16,6 +21,7 @@ import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.ChipDenominations
 import com.hfq.holdem.engine.Difficulty
 import com.hfq.holdem.engine.GameEngine
+import com.hfq.holdem.engine.HandEvaluator
 import com.hfq.holdem.engine.MonteCarlo
 import com.hfq.holdem.engine.Phase
 import com.hfq.holdem.engine.PlayerState
@@ -29,6 +35,7 @@ import com.hfq.holdem.llm.TrashTalkPrompt
 import com.hfq.holdem.net.Mp
 import com.hfq.holdem.net.MpHostBridge
 import com.hfq.holdem.net.RemoteHuman
+import com.hfq.holdem.ui.AchievementToastUi
 import com.hfq.holdem.ui.ChipFlight
 import com.hfq.holdem.ui.ChipFlightKind
 import com.hfq.holdem.ui.ChipFlightTiming
@@ -100,8 +107,15 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var gameEpoch = 0
     private var bubbleSpeech: SpeechUi? = null
     private var bubbleJob: Job? = null
+    private var career = CareerStats()
+    private val achievementQueue = ArrayDeque<Achievement>()
+    private var achievementToast: AchievementToastUi? = null
+    private var achievementToastJob: Job? = null
+    private var achievementToastSerial = 0L
 
     init {
+        career = CareerStore.load(getApplication())
+        ui = ui.copy(career = career)
         restoreSavedGame()
     }
 
@@ -115,6 +129,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         bubbleJob?.cancel()
         bubbleJob = null
         bubbleSpeech = null
+        clearAchievementToasts()
         thinkingSeat = -1
         speechBusySeat = -1
         speechError = null
@@ -155,6 +170,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             timeMachineEnabled = timeMachineEnabled,
             timeMachinePoints = emptyList(),
             bubbleSpeech = null,
+            achievementToast = null,
         )
         startHandInternal()
     }
@@ -181,6 +197,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         bubbleJob?.cancel()
         bubbleJob = null
         bubbleSpeech = null
+        clearAchievementToasts()
         thinkingSeat = -1
         speechBusySeat = -1
         speechError = null
@@ -539,6 +556,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         bubbleJob?.cancel()
         bubbleJob = null
         bubbleSpeech = null
+        clearAchievementToasts()
         job = null
         engine = null
         brains = emptyMap()
@@ -557,7 +575,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         lastRecordedHand = -1
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
-        ui = GameUi(screen = Screen.LOBBY, config = ui.config)
+        ui = GameUi(screen = Screen.LOBBY, config = ui.config, career = career)
     }
 
     /**
@@ -664,6 +682,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         if (chipsAtHandStart.isEmpty()) return
         // 先同步本手最后的赢家日志，再把整手盈亏作为结算事件追加到时间线。
         syncSessionLog(e)
+        recordCareerIfNeeded(e)
         val changes = e.players.mapIndexedNotNull { index, p ->
             val before = chipsAtHandStart.getOrNull(index) ?: return@mapIndexedNotNull null
             val delta = p.chips - before
@@ -680,6 +699,65 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             talkTimeline.addLast(TalkEvent(e.handNumber, summary))
             while (talkTimeline.size > TALK_TIMELINE_LIMIT) talkTimeline.removeFirst()
         }
+    }
+
+    /**
+     * 生涯战绩只统计单机模式里真人实际参与发牌的手牌；
+     * 观战手、联机对局不计入。时光机重复回放同一手由 [CareerProgress] 去重。
+     */
+    private fun recordCareerIfNeeded(e: GameEngine) {
+        if (mpMode) return
+        val human = e.human
+        if (!human.inHand || human.hole.size < 2) return
+        val before = chipsAtHandStart.getOrNull(0) ?: human.chips
+        val won = human.winAmount > 0
+        val showdown = e.showdownReveal && !human.folded
+        val score = if (showdown && e.board.size == 5) {
+            HandEvaluator.score(human.hole + e.board.toIntArray())
+        } else {
+            null
+        }
+        val outcome = HandOutcome(
+            won = won,
+            netWin = human.chips - before,
+            grossWin = human.winAmount,
+            bigBlind = e.config.bigBlind,
+            showdown = showdown,
+            allIn = human.allIn,
+            holeCards = human.hole.toList(),
+            handScore = score,
+        )
+        val update = CareerProgress.apply(career, e.gameSeed, e.handNumber, outcome)
+        if (update.stats != career) {
+            career = update.stats
+            CareerStore.save(getApplication(), career)
+            ui = ui.copy(career = career)
+        }
+        if (update.unlockedNow.isNotEmpty()) enqueueAchievementToasts(update.unlockedNow)
+    }
+
+    private fun enqueueAchievementToasts(items: List<Achievement>) {
+        if (items.isEmpty()) return
+        achievementQueue.addAll(items)
+        if (achievementToastJob?.isActive == true) return
+        achievementToastJob = viewModelScope.launch {
+            while (isActive) {
+                val next = achievementQueue.removeFirstOrNull() ?: break
+                achievementToast = AchievementToastUi(next.id, ++achievementToastSerial)
+                ui = ui.copy(achievementToast = achievementToast)
+                delay(ACHIEVEMENT_TOAST_MS)
+            }
+            achievementToast = null
+            ui = ui.copy(achievementToast = null)
+        }
+    }
+
+    private fun clearAchievementToasts() {
+        achievementToastJob?.cancel()
+        achievementToastJob = null
+        achievementQueue.clear()
+        achievementToast = null
+        if (ui.achievementToast != null) ui = ui.copy(achievementToast = null)
     }
 
     /**
@@ -1387,6 +1465,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             },
             bubbleSpeech = bubbleSpeech,
             humanProfile = humanProfile,
+            career = career,
+            achievementToast = achievementToast,
         )
         if (mpMode) {
             // 快照广播：常规动作 120ms 节流；本手结束、轮到远程真人时必须立即发，
@@ -1677,6 +1757,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         const val TALK_QUEUE_LIMIT = 3
         const val TIME_MACHINE_LIMIT = 80
         const val BUBBLE_DURATION_MS = 5000L
+        const val ACHIEVEMENT_TOAST_MS = 4200L
         /** 存档限流：两次落盘之间的最小间隔。 */
         const val PERSIST_MIN_INTERVAL_MS = 1_000L
         /** 联机快照广播限流：常规动作之间的最小间隔（本手结束/远程真人轮次不受限）。 */
