@@ -108,6 +108,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
     private var bubbleSpeech: SpeechUi? = null
     private var bubbleJob: Job? = null
     private var career = CareerStats()
+    private var careerDisabled = false
     private val achievementQueue = ArrayDeque<Achievement>()
     private var achievementToast: AchievementToastUi? = null
     private var achievementToastJob: Job? = null
@@ -150,6 +151,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         nextTimeMachinePointId = 1
         // 新的一局第一次刷新就落盘，不受上一局留下的限流时钟影响。
         lastPersistElapsed = 0L
+        careerDisabled = false
         val newEngine = GameEngine(config)
         engine = newEngine
         brains = createBrains(config)
@@ -160,6 +162,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             humanBusted = false,
             spectating = false,
             gameOverText = "",
+            careerDisabledForGame = false,
             trashTalkEnabled = loadTrashTalkEnabled(),
             showWinRate = showWinRate,
             winRate = null,
@@ -217,6 +220,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         remoteHumanSeats = humans.map { it.seat }.toSet()
         Mp.get(getApplication()).hostBridge = this
         lastPersistElapsed = 0L
+        careerDisabled = false
         val newEngine = GameEngine(config)
         engine = newEngine
         // 把机器人占位名换成真实加入的客人。
@@ -239,6 +243,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             humanBusted = false,
             spectating = false,
             gameOverText = "",
+            careerDisabledForGame = false,
             multiplayer = true,
             trashTalkEnabled = loadTrashTalkEnabled(),
             showWinRate = showWinRate,
@@ -575,6 +580,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         lastRecordedHand = -1
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
+        careerDisabled = false
         ui = GameUi(screen = Screen.LOBBY, config = ui.config, career = career)
     }
 
@@ -592,6 +598,10 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         val epoch = gameEpoch
         val running = job
 
+        // 时光机一旦使用，本局后续手牌不再计入生涯战绩与成就（直到新开一局），
+        // 避免回退重玩被重复计数或刷成就；牌桌上会持续显示提示。
+        careerDisabled = true
+        ui = ui.copy(careerDisabledForGame = true)
         rewinding = true
         speechJob?.cancel()
         speechJob = null
@@ -706,7 +716,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
      * 观战手、联机对局不计入。时光机重复回放同一手由 [CareerProgress] 去重。
      */
     private fun recordCareerIfNeeded(e: GameEngine) {
-        if (mpMode) return
+        if (mpMode || careerDisabled) return
         val human = e.human
         if (!human.inHand || human.hole.size < 2) return
         val before = chipsAtHandStart.getOrNull(0) ?: human.chips
@@ -1467,6 +1477,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             humanProfile = humanProfile,
             career = career,
             achievementToast = achievementToast,
+            careerDisabledForGame = careerDisabled,
         )
         if (mpMode) {
             // 快照广播：常规动作 120ms 节流；本手结束、轮到远程真人时必须立即发，
@@ -1514,6 +1525,7 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
                 loggedLines = loggedLines,
                 opponentStatsJson = primaryBrain?.statsJson() ?: "",
                 timeline = talkTimeline.toList(),
+                careerDisabled = careerDisabled,
             ),
         )
     }
@@ -1624,11 +1636,13 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         bubbleSpeech = null
         showWinRate = loadShowWinRate()
         timeMachineEnabled = loadTimeMachineEnabled()
+        careerDisabled = saved.careerDisabled
         timeMachinePoints.clear()
         nextTimeMachinePointId = 1
         ui = ui.copy(
             screen = Screen.GAME,
             config = e.config,
+            careerDisabledForGame = careerDisabled,
             trashTalkEnabled = loadTrashTalkEnabled(),
             showWinRate = showWinRate,
             winRate = null,

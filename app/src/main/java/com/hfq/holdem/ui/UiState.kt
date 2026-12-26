@@ -237,6 +237,8 @@ data class GameUi(
     val career: CareerStats = CareerStats(),
     /** 本手新解锁的成就提示（按队列逐条展示）。 */
     val achievementToast: AchievementToastUi? = null,
+    /** 本局使用过时光机：本局后续手牌不计入生涯战绩与成就，直到新开一局。 */
+    val careerDisabledForGame: Boolean = false,
     /** 联机模式：隐藏时光机/存档相关入口，房间由大厅联机流程管理。 */
     val multiplayer: Boolean = false,
 )

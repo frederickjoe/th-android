@@ -147,6 +147,7 @@ fun TableScreen(
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showSpeechDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
+    var showCareerWarning by remember { mutableStateOf(false) }
     // 本局输光特效是否已经被「继续观战」关掉；点「再借」时清除。
     var bustEffectDismissed by remember { mutableStateOf(false) }
     var cardPreview by remember { mutableStateOf<List<Int>?>(null) }
@@ -184,6 +185,7 @@ fun TableScreen(
                 ui = ui,
                 onSpeakClick = { showSpeechDialog = true },
                 onLeaveClick = { showLeaveConfirm = true },
+                onCareerWarningClick = { showCareerWarning = true },
             )
         }
         // 底部操作区半透明，同时拦截落在面板空白处的触摸，避免透传旋转 3D 场景
@@ -220,6 +222,22 @@ fun TableScreen(
         cardPreview?.let { cards ->
             CardPreviewOverlay(cards = cards, onDismiss = { cardPreview = null })
         }
+    }
+
+    if (showCareerWarning) {
+        AlertDialog(
+            onDismissRequest = { showCareerWarning = false },
+            containerColor = HoldemColors.Panel,
+            titleContentColor = HoldemColors.Gold,
+            textContentColor = HoldemColors.TextPrimary,
+            title = { Text(stringResource(R.string.table_career_disabled_title)) },
+            text = { Text(stringResource(R.string.table_time_machine_career_warning)) },
+            confirmButton = {
+                TextButton(onClick = { showCareerWarning = false }) {
+                    Text(stringResource(R.string.career_warning_ack), color = HoldemColors.Gold)
+                }
+            },
+        )
     }
 
     if (showSpeechDialog) {
@@ -771,7 +789,12 @@ private fun profileSummary(profile: PlayerProfileUi?): String {
 }
 
 @Composable
-private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Unit) {
+private fun TopBar(
+    ui: GameUi,
+    onSpeakClick: () -> Unit,
+    onLeaveClick: () -> Unit,
+    onCareerWarningClick: () -> Unit,
+) {
     val difficultyLabel = if (ui.config.hasMixedBotDifficulties()) {
         stringResource(R.string.difficulty_custom_label)
     } else {
@@ -797,6 +820,25 @@ private fun TopBar(ui: GameUi, onSpeakClick: () -> Unit, onLeaveClick: () -> Uni
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (ui.careerDisabledForGame) {
+                Spacer(Modifier.width(5.dp))
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x332B1D0A))
+                        .border(1.dp, Color(0x99F0B45A), CircleShape)
+                        .clickable(onClick = onCareerWarningClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "\u26A0",
+                        color = Color(0xFFF5C77A),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             Spacer(Modifier.width(6.dp))
             // 信息列吃掉剩余宽度并允许省略，保证右侧「发言 / 离桌」按钮在窄屏也放得下。
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
@@ -1148,6 +1190,27 @@ private fun TimeMachineDialog(
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
                 )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(HoldemColors.AllIn.copy(alpha = 0.12f))
+                        .border(
+                            1.dp,
+                            HoldemColors.AllIn.copy(alpha = 0.5f),
+                            RoundedCornerShape(9.dp),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.table_time_machine_career_warning),
+                        color = Color(0xFFFFD59A),
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 if (points.isEmpty()) {
                     Text(

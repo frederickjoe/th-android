@@ -474,6 +474,9 @@ object FallbackTexts : Texts {
             R.string.career_stat_allin_hint -> "全下后赢下底池"
             R.string.career_stat_on_fire -> "🔥 连胜中"
             R.string.career_stat_streak_best -> "最高 %1\$d 连胜"
+            R.string.table_time_machine_career_warning -> "⚠ 使用时光机回退后，本局后续手牌将不再计入生涯战绩与成就，直到新开一局。"
+            R.string.table_career_disabled_title -> "本局不计战绩与成就"
+            R.string.career_warning_ack -> "知道了"
             else -> ""
         }
         return if (args.isEmpty()) fmt else String.format(fmt, *args)

@@ -509,4 +509,8 @@
     <string name="career_stat_allin_hint">Won after going all-in</string>
     <string name="career_stat_on_fire">🔥 On a streak</string>
     <string name="career_stat_streak_best">Best streak: %1$d</string>
+
+    <string name="table_time_machine_career_warning">⚠ After you rewind, the rest of this game won\'t count toward career stats or achievements until you start a new game.</string>
+    <string name="table_career_disabled_title">Stats &amp; achievements paused</string>
+    <string name="career_warning_ack">Got it</string>
 </resources>

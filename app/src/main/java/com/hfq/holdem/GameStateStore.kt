@@ -31,6 +31,8 @@ data class SavedGame(
     val opponentStatsJson: String = "",
     /** 按时间排序的动作/发言事件，供垃圾话提示词使用；旧存档为空。 */
     val timeline: List<TalkEvent> = emptyList(),
+    /** 本局是否已经使用过时光机（用过后本局不计生涯战绩与成就，直到新开一局）。 */
+    val careerDisabled: Boolean = false,
 )
 
 /**
@@ -89,6 +91,7 @@ object GameStateStore {
             put("loggedHand", game.loggedHand)
             put("loggedLines", game.loggedLines)
             put("opponentStats", game.opponentStatsJson)
+            put("careerDisabled", game.careerDisabled)
             put(
                 "timeline",
                 JSONArray().apply {
@@ -166,6 +169,7 @@ object GameStateStore {
                 loggedHand = json.optInt("loggedHand", -1),
                 loggedLines = json.optInt("loggedLines", 0),
                 opponentStatsJson = json.optString("opponentStats", ""),
+                careerDisabled = json.optBoolean("careerDisabled", false),
                 timeline = buildList {
                     val arr = json.optJSONArray("timeline") ?: JSONArray()
                     for (i in 0 until arr.length()) {
