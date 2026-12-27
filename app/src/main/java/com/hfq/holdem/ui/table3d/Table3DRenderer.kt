@@ -222,7 +222,7 @@ class PokerTableRenderer(
         } ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
         Table3DTextures.installFont(displayFont)
 
-        cardAtlasTex = uploadBitmap(Table3DTextures.createCardAtlas(), mipmap = false)
+        cardAtlasTex = uploadBitmap(Table3DTextures.createCardAtlas(), mipmap = true)
         feltTex = uploadBitmap(Table3DTextures.createFeltTexture(), mipmap = true)
         railTex = uploadBitmap(Table3DTextures.createRailTexture(), mipmap = true)
         woodTex = uploadBitmap(Table3DTextures.createWoodTexture(), mipmap = true)
@@ -414,7 +414,7 @@ class PokerTableRenderer(
         sceneInstProgram.setInt("uShadowMap", 1)
         sceneInstProgram.setFloat("uUnlit", 0f)
         sceneInstProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        setMaterial(sceneInstProgram, roughness = 0.40f, f0 = 0.050f, bump = 0.0f, sheen = 0.0f)
+        setMaterial(sceneInstProgram, roughness = 0.74f, f0 = 0.030f, bump = 0.0f, sheen = 0.0f)
         for ((denom, data) in chipBatches) {
             if (data.isEmpty()) continue
             val tex = chipTextures[denom] ?: continue
@@ -429,7 +429,7 @@ class PokerTableRenderer(
         cardProgram.setInt("uShadowMap", 1)
         cardProgram.setFloat("uUnlit", 0f)
         cardProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        setMaterial(cardProgram, roughness = 0.42f, f0 = 0.036f, bump = 0.015f, sheen = 0.03f)
+        setMaterial(cardProgram, roughness = 0.50f, f0 = 0.032f, bump = 0.004f, sheen = 0.02f)
         cardProgram.setVec4("uFaceRect", 0f, 0f, 0.125f, 0.1429f)
         val backRect = cardCellRect(Table3DTextures.CARD_BACK_CELL)
         cardProgram.setVec4("uBackRect", backRect[0], backRect[1], backRect[2], backRect[3])
@@ -707,11 +707,13 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
+out float vPart;
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
     vWorld = wp.xyz;
     vNormal = normalize(mat3(uModel) * aNormal);
     vUv = aUv;
+    vPart = 0.0;
     vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.018, 1.0);
     gl_Position = uViewProj * wp;
 }
@@ -729,6 +731,7 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
+out float vPart;
 void main() {
     float c = cos(aInst.w);
     float s = sin(aInst.w);
@@ -738,6 +741,7 @@ void main() {
     vWorld = wp;
     vNormal = normalize(ln);
     vUv = aUv;
+    vPart = 0.0;
     vShadowCoord = uLightViewProj * vec4(wp + vNormal * 0.015, 1.0);
     gl_Position = uViewProj * vec4(wp, 1.0);
 }
@@ -758,10 +762,12 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
+out float vPart;
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
     vWorld = wp.xyz;
     vNormal = normalize(mat3(uModel) * aNormal);
+    vPart = aPart;
     if (aPart > 1.5) {
         vUv = mix(uBackRect.xy, uBackRect.zw, aUv);
     } else if (aPart > 0.5) {
@@ -780,6 +786,7 @@ in vec3 vWorld;
 in vec3 vNormal;
 in vec2 vUv;
 in vec4 vShadowCoord;
+in float vPart;
 uniform sampler2D uTex;
 uniform sampler2D uShadowMap;
 uniform vec2 uShadowTexel;
@@ -895,9 +902,12 @@ void main() {
     vec3 albedo = pow(max(tex.rgb, vec3(0.0)), vec3(2.2)) * uTint.rgb;
     vec3 N0 = normalize(vNormal);
     float height = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-    vec3 N = perturbNormal(vWorld, N0, height, uBump);
+    // 牌背花纹凹凸压到很弱，并提高牌背粗糙度，避免细金纹在缩小时闪烁/锯齿
+    float backMask = step(1.5, vPart);
+    float bumpScale = uBump * mix(1.0, 0.18, backMask);
+    vec3 N = perturbNormal(vWorld, N0, height, bumpScale);
     vec3 V = normalize(uCameraPos - vWorld);
-    float rough = clamp(uRoughness, 0.045, 1.0);
+    float rough = clamp(uRoughness + backMask * 0.10, 0.045, 1.0);
     vec3 f0 = vec3(uF0);
 
     float NoLKey = max(dot(N0, uLightDir), 0.0);

@@ -251,13 +251,13 @@ object Table3DTextures {
         c.drawRect(0f, 0f, w, h, bg)
 
         // 细密斜向织纹
-        val weave = paint(Color.argb(16, 220, 240, 255), Paint.Style.STROKE).apply { strokeWidth = 0.6f }
+        val weave = paint(Color.argb(10, 220, 240, 255), Paint.Style.STROKE).apply { strokeWidth = 0.6f }
         var wx = -h
         while (wx < w + h) {
             c.drawLine(wx, 0f, wx + h, h, weave)
             wx += 5.5f
         }
-        val weave2 = paint(Color.argb(10, 0, 10, 25), Paint.Style.STROKE).apply { strokeWidth = 0.6f }
+        val weave2 = paint(Color.argb(7, 0, 10, 25), Paint.Style.STROKE).apply { strokeWidth = 0.6f }
         wx = -h
         while (wx < w + h) {
             c.drawLine(wx, h, wx + h, 0f, weave2)
@@ -286,7 +286,7 @@ object Table3DTextures {
         // 菱形格纹与细点（只画在内框范围内）
         c.save()
         c.clipRect(19f, 19f, w - 19f, h - 19f)
-        val line = paint(Color.argb(46, 235, 203, 131), Paint.Style.STROKE).apply { strokeWidth = 1.1f }
+        val line = paint(Color.argb(30, 235, 203, 131), Paint.Style.STROKE).apply { strokeWidth = 1.0f }
         val step = 18f
         var x = -h
         while (x < w + h) {
@@ -295,7 +295,7 @@ object Table3DTextures {
             x += step
         }
         // 菱形交点处的小金点
-        val dot = paint(Color.argb(120, 248, 226, 174))
+        val dot = paint(Color.argb(72, 248, 226, 174))
         for (gy in 0..11) {
             for (gx in 0..8) {
                 val px = 24f + gx * 14f
@@ -548,8 +548,33 @@ object Table3DTextures {
             else Color.argb(5, 90, 74, 50)
             c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, 0.4f + rnd.nextFloat() * 0.8f, paint(col))
         }
-        c.drawCircle(cx, cy, 75f, paint(Color.argb(110, 40, 30, 20), Paint.Style.STROKE).apply { strokeWidth = 2.4f })
-        c.drawCircle(cx, cy, 70.5f, paint(Color.argb(30, 255, 255, 255), Paint.Style.STROKE).apply { strokeWidth = 1.3f })
+        // 中央嵌片略凹：左上内阴影更重、右下边缘带一点环境反光，强化真实凹槽感
+        val recessShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx + 8f, cy + 10f, 84f,
+                intArrayOf(
+                    Color.argb(0, 40, 30, 20), Color.argb(0, 40, 30, 20),
+                    Color.argb(44, 40, 30, 20), Color.argb(112, 32, 22, 14),
+                ),
+                floatArrayOf(0f, 0.52f, 0.84f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.save()
+        c.clipPath(Path().apply { addCircle(cx, cy, 75f, Path.Direction.CW) })
+        c.drawCircle(cx, cy, 75f, recessShade)
+        c.restore()
+        c.drawCircle(cx, cy, 75f, paint(Color.argb(150, 32, 22, 14), Paint.Style.STROKE).apply { strokeWidth = 2.6f })
+        c.drawCircle(cx, cy, 70.5f, paint(Color.argb(30, 255, 255, 255), Paint.Style.STROKE).apply { strokeWidth = 1.2f })
+        // 凹槽右下内缘的柔和反光
+        c.drawArc(
+            RectF(cx - 71.8f, cy - 71.8f, cx + 71.8f, cy + 71.8f),
+            8f, 72f, false,
+            paint(Color.argb(64, 255, 252, 238), Paint.Style.STROKE).apply {
+                strokeWidth = 2.6f
+                maskFilter = BlurMaskFilter(1.4f, BlurMaskFilter.Blur.NORMAL)
+            },
+        )
 
         // 面额数字：带压印阴影与高光
         val label = denom.toString()

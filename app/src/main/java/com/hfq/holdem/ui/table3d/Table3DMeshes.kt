@@ -192,11 +192,24 @@ object Table3DMeshes {
         val uvCenter = 0.25f
         val uvR = 0.246f
 
-        // 顶面
-        val topCenter = b.vertexStandard(0f, halfH, 0f, 0f, 1f, 0f, uvCenter, uvCenter)
+        // 顶面外圈 + 内凹的中央嵌片（真筹码的白色数字面略低于花边，形成浅碟形）
+        val rShoulder = 0.0960f
+        val rRecess = 0.0855f
+        val recessDepth = 0.0065f
+        val uvRShoulder = uvR * (rShoulder / rFace)
+        val uvRRecess = uvR * (rRecess / rFace)
         val topRing = IntArray(seg + 1)
+        val shoulderRing = IntArray(seg + 1)
+        val floorRing = IntArray(seg + 1)
+        val wallTopRing = IntArray(seg + 1)
+        val wallBotRing = IntArray(seg + 1)
+        val floorCenter = b.vertexStandard(0f, halfH - recessDepth, 0f, 0f, 1f, 0f, uvCenter, uvCenter)
         val botCenter = b.vertexStandard(0f, -halfH, 0f, 0f, -1f, 0f, uvCenter, uvCenter)
         val botRing = IntArray(seg + 1)
+        val dr = rShoulder - rRecess
+        val wallLen = sqrt(dr * dr + recessDepth * recessDepth).coerceAtLeast(1e-5f)
+        val wallNr = -recessDepth / wallLen
+        val wallNy = dr / wallLen
         for (i in 0..seg) {
             val a = (i.toFloat() / seg) * 2f * PI.toFloat()
             val c = cos(a); val s = sin(a)
@@ -205,6 +218,26 @@ object Table3DMeshes {
                 0f, 1f, 0f,
                 uvCenter + uvR * c, uvCenter + uvR * s,
             )
+            shoulderRing[i] = b.vertexStandard(
+                rShoulder * c, halfH, rShoulder * s,
+                0f, 1f, 0f,
+                uvCenter + uvRShoulder * c, uvCenter + uvRShoulder * s,
+            )
+            floorRing[i] = b.vertexStandard(
+                rRecess * c, halfH - recessDepth, rRecess * s,
+                0f, 1f, 0f,
+                uvCenter + uvRRecess * c, uvCenter + uvRRecess * s,
+            )
+            wallTopRing[i] = b.vertexStandard(
+                rShoulder * c, halfH, rShoulder * s,
+                c * wallNr, wallNy, s * wallNr,
+                uvCenter + uvRShoulder * c, uvCenter + uvRShoulder * s,
+            )
+            wallBotRing[i] = b.vertexStandard(
+                rRecess * c, halfH - recessDepth, rRecess * s,
+                c * wallNr, wallNy, s * wallNr,
+                uvCenter + uvRRecess * c, uvCenter + uvRRecess * s,
+            )
             botRing[i] = b.vertexStandard(
                 rFace * c, -halfH, rFace * s,
                 0f, -1f, 0f,
@@ -212,7 +245,13 @@ object Table3DMeshes {
             )
         }
         for (i in 0 until seg) {
-            b.tri(topCenter, topRing[i], topRing[i + 1])
+            // 顶面外圈（花边环面）
+            b.quad(topRing[i], topRing[i + 1], shoulderRing[i + 1], shoulderRing[i])
+            // 凹槽斜壁
+            b.quad(wallTopRing[i], wallTopRing[i + 1], wallBotRing[i + 1], wallBotRing[i])
+            // 凹下的中央嵌片
+            b.tri(floorCenter, floorRing[i], floorRing[i + 1])
+            // 底面
             b.tri(botCenter, botRing[i + 1], botRing[i])
         }
 
