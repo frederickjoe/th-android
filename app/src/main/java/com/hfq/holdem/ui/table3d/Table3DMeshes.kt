@@ -154,7 +154,8 @@ object Table3DMeshes {
     fun buildOuterWall(): StandardMeshData {
         val b = MeshBuilder(8)
         val segments = 192
-        val topY = -0.12f
+        // 与护栏外沿底边（-0.17）精确对齐，避免与护栏外侧面共面重叠导致旋转视角时接缝闪烁
+        val topY = -0.17f
         val botY = TableGeometry.TABLE_BOTTOM
         for (s in 0 until segments) {
             val a0 = (s.toFloat() / segments) * 2f * PI.toFloat()

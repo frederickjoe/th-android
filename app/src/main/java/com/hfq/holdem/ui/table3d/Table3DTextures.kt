@@ -934,10 +934,10 @@ object Table3DTextures {
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.rgb(64, 34, 18), Color.rgb(48, 25, 13), Color.rgb(34, 17, 9),
+                    Color.rgb(28, 15, 9), Color.rgb(52, 28, 15), Color.rgb(38, 20, 11),
                     Color.rgb(24, 12, 6), Color.rgb(12, 6, 3),
                 ),
-                floatArrayOf(0f, 0.28f, 0.55f, 0.8f, 1f),
+                floatArrayOf(0f, 0.12f, 0.55f, 0.82f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
@@ -994,36 +994,29 @@ object Table3DTextures {
                 paint(Color.argb(10 + rnd.nextInt(10), 0, 0, 0)).apply { strokeWidth = 1.0f + rnd.nextFloat() * 1.4f },
             )
         }
-        // 清漆高光与底部压暗
+        // 清漆柔和高光与底部自然压暗（去掉黄铜嵌线与踢脚亮线，避免细条在转动时闪烁）
         val varnish = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
                 intArrayOf(
-                    Color.argb(34, 255, 214, 160), Color.argb(0, 255, 214, 160),
-                    Color.argb(0, 0, 0, 0), Color.argb(90, 0, 0, 0),
+                    Color.argb(0, 255, 214, 160), Color.argb(18, 255, 214, 160),
+                    Color.argb(0, 0, 0, 0), Color.argb(74, 0, 0, 0),
                 ),
-                floatArrayOf(0.2f, 0.45f, 0.72f, 1f),
+                floatArrayOf(0.1f, 0.42f, 0.72f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), varnish)
-
-        // 黄铜嵌线（木壁上方可见处）
-        val inlayY = 0.265f * h
-        c.drawRect(0f, inlayY, w.toFloat(), inlayY + 11f, paint(Color.rgb(74, 48, 20)))
-        c.drawRect(0f, inlayY + 1.5f, w.toFloat(), inlayY + 9.5f, Paint().apply {
+        // 木壁最上缘加一点柔和环境遮蔽，让与皮革护栏的接缝自然干净
+        val topAo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                0f, inlayY, 0f, inlayY + 11f,
-                intArrayOf(Color.rgb(110, 74, 30), Color.rgb(226, 184, 104), Color.rgb(255, 235, 185), Color.rgb(178, 128, 58), Color.rgb(88, 58, 24)),
-                floatArrayOf(0f, 0.24f, 0.48f, 0.76f, 1f),
+                0f, 0f, 0f, 46f,
+                intArrayOf(Color.argb(70, 0, 0, 0), Color.argb(0, 0, 0, 0)),
+                null,
                 Shader.TileMode.CLAMP,
             )
-        })
-        c.drawRect(0f, inlayY + 14f, w.toFloat(), inlayY + 16f, paint(Color.argb(80, 0, 0, 0)))
-        // 下方踢脚沟槽
-        val footY = h * 0.93f
-        c.drawRect(0f, footY, w.toFloat(), footY + 7f, paint(Color.argb(140, 0, 0, 0)))
-        c.drawRect(0f, footY + 7f, w.toFloat(), footY + 10f, paint(Color.argb(30, 255, 214, 160)))
+        }
+        c.drawRect(0f, 0f, w.toFloat(), 46f, topAo)
         return bmp
     }
 
