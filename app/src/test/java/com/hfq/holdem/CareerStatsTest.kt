@@ -44,6 +44,8 @@ class CareerStatsTest {
         hole: List<Int> = listOf(card("Ah"), card("Kd")),
         handScore: Int? = null,
         bigBlind: Int = 10,
+        stackAtHandStart: Int = 1000,
+        opponentsAtShowdown: Int = 0,
     ) = HandOutcome(
         won = true,
         netWin = net,
@@ -53,6 +55,8 @@ class CareerStatsTest {
         allIn = allIn,
         holeCards = hole,
         handScore = handScore,
+        stackAtHandStart = stackAtHandStart,
+        opponentsAtShowdown = opponentsAtShowdown,
     )
 
     private fun loss() = HandOutcome(
@@ -277,6 +281,7 @@ class CareerStatsTest {
         )
         assertEquals(0, fold.stats.allInWins)
         assertFalse(fold.unlockedNow.contains(Achievement.ALL_IN_WIN))
+        assertTrue(fold.unlockedNow.contains(Achievement.ALL_IN_FOLD_WIN))
 
         val showdown = CareerProgress.apply(
             CareerStats(),
@@ -306,7 +311,7 @@ class CareerStatsTest {
         )
         assertEquals(listOf(Achievement.ALL_IN_WIN), showdown.unlockedNow)
 
-        // 一次全下偷池（低牌）也不应顺带解锁多个成就。
+        // 一次全下偷池（低牌）只解锁「梭哈威慑」，不会顺带解锁其他成就。
         val fold = CareerProgress.apply(
             CareerStats(),
             8L,
@@ -319,7 +324,7 @@ class CareerStatsTest {
                 hole = listOf(card("2c"), card("Td")),
             ),
         )
-        assertTrue(fold.unlockedNow.isEmpty())
+        assertEquals(listOf(Achievement.ALL_IN_FOLD_WIN), fold.unlockedNow)
         assertEquals(0, fold.stats.allInWins)
         assertEquals(1, fold.stats.bluffWins)
     }
@@ -487,12 +492,15 @@ class CareerStatsTest {
         fun titleFor(count: Int) = CareerStats(unlocked = ids.take(count).toSet()).titleRes
         assertEquals(R.string.career_title_0, titleFor(0))
         assertEquals(R.string.career_title_1, titleFor(1))
-        assertEquals(R.string.career_title_1, titleFor(3))
-        assertEquals(R.string.career_title_2, titleFor(4))
-        assertEquals(R.string.career_title_3, titleFor(8))
-        assertEquals(R.string.career_title_4, titleFor(11))
-        assertEquals(R.string.career_title_5, titleFor(14))
-        assertEquals(14, Achievement.values().size)
+        assertEquals(R.string.career_title_1, titleFor(5))
+        assertEquals(R.string.career_title_2, titleFor(6))
+        assertEquals(R.string.career_title_2, titleFor(11))
+        assertEquals(R.string.career_title_3, titleFor(12))
+        assertEquals(R.string.career_title_3, titleFor(20))
+        assertEquals(R.string.career_title_4, titleFor(21))
+        assertEquals(R.string.career_title_4, titleFor(29))
+        assertEquals(R.string.career_title_5, titleFor(30))
+        assertEquals(30, Achievement.values().size)
     }
 
     @Test
@@ -509,6 +517,7 @@ class CareerStatsTest {
             biggestNetWin = 2800,
             currentWinStreak = 3,
             bestWinStreak = 7,
+            foldStreak = 2,
             bestHandCategory = HandEvaluator.STRAIGHT_FLUSH,
             unlocked = setOf(
                 Achievement.FIRST_WIN.id,
@@ -533,7 +542,220 @@ class CareerStatsTest {
         assertEquals(2, partial.handsWon)
         assertEquals(0, partial.bluffWins)
         assertEquals(0, partial.strongHandWins)
+        assertEquals(0, partial.foldStreak)
         assertEquals(-1, partial.bestHandCategory)
         assertEquals(setOf("first_win", "quads"), partial.unlocked)
+    }
+
+    @Test
+    fun milestoneAchievementsRequireHigherTotals() {
+        val hands300 = CareerProgress.apply(
+            CareerStats(handsPlayed = 299),
+            101L,
+            1,
+            loss(),
+        )
+        assertTrue(hands300.unlockedNow.contains(Achievement.HANDS_300))
+
+        val wins49 = CareerProgress.apply(
+            CareerStats(handsWon = 48),
+            102L,
+            1,
+            win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+        )
+        assertFalse(wins49.unlockedNow.contains(Achievement.WINS_50))
+        val wins50 = CareerProgress.apply(
+            wins49.stats,
+            102L,
+            2,
+            win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+        )
+        assertTrue(wins50.unlockedNow.contains(Achievement.WINS_50))
+
+        val showdown25 = CareerProgress.apply(
+            CareerStats(showdownWins = 24),
+            103L,
+            1,
+            win(showdown = true, handScore = score("Th Ts 8d 5c 3s 2h 4d")),
+        )
+        assertTrue(showdown25.unlockedNow.contains(Achievement.SHOWDOWN_25))
+
+        val fold30 = CareerProgress.apply(
+            CareerStats(foldWins = 29),
+            104L,
+            1,
+            win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+        )
+        assertTrue(fold30.unlockedNow.contains(Achievement.FOLD_WIN_30))
+
+        var streakStats = CareerStats()
+        for (h in 1..10) {
+            val u = CareerProgress.apply(
+                streakStats,
+                105L,
+                h,
+                win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+            )
+            streakStats = u.stats
+            assertEquals(h == 10, u.unlockedNow.contains(Achievement.STREAK_10))
+        }
+
+        val game49 = CareerProgress.apply(CareerStats(), 106L, 49, loss())
+        assertFalse(game49.unlockedNow.contains(Achievement.SINGLE_GAME_50))
+        val game50 = CareerProgress.apply(game49.stats, 106L, 50, loss())
+        assertTrue(game50.unlockedNow.contains(Achievement.SINGLE_GAME_50))
+    }
+
+    @Test
+    fun hundredBigBlindPotAndShortStackComeback() {
+        val below100bb = CareerProgress.apply(
+            CareerStats(),
+            111L,
+            1,
+            win(net = 999, bigBlind = 10),
+        )
+        assertFalse(below100bb.unlockedNow.contains(Achievement.BIG_POT_100))
+        val at100bb = CareerProgress.apply(
+            below100bb.stats,
+            111L,
+            2,
+            win(net = 1000, bigBlind = 10, showdown = false),
+        )
+        assertTrue(at100bb.unlockedNow.contains(Achievement.BIG_POT_100))
+        assertTrue(Achievement.BIG_POT.id in at100bb.stats.unlocked)
+
+        val short = CareerProgress.apply(
+            CareerStats(),
+            112L,
+            1,
+            win(showdown = false, net = 30, stackAtHandStart = 50),
+        )
+        assertTrue(short.unlockedNow.contains(Achievement.COMEBACK_SHORT))
+        val normalStack = CareerProgress.apply(
+            CareerStats(),
+            112L,
+            1,
+            win(showdown = false, net = 30, stackAtHandStart = 51),
+        )
+        assertFalse(normalStack.unlockedNow.contains(Achievement.COMEBACK_SHORT))
+    }
+
+    @Test
+    fun straightAndFlushAchievementsAreExactCategories() {
+        val straight = score("9h 8s 7d 6c 5s Ah Kd")
+        val straightWin = CareerProgress.apply(
+            CareerStats(),
+            113L,
+            1,
+            win(showdown = true, handScore = straight),
+        )
+        assertTrue(straightWin.unlockedNow.contains(Achievement.STRAIGHT_WIN))
+        assertFalse(straightWin.unlockedNow.contains(Achievement.FLUSH_WIN))
+
+        val flush = score("Ah Jh 8h 5h 2h Ks Qd")
+        val flushWin = CareerProgress.apply(
+            CareerStats(),
+            113L,
+            1,
+            win(showdown = true, handScore = flush),
+        )
+        assertTrue(flushWin.unlockedNow.contains(Achievement.FLUSH_WIN))
+        assertFalse(flushWin.unlockedNow.contains(Achievement.STRAIGHT_WIN))
+    }
+
+    @Test
+    fun foldStreakResetsOnOtherResults() {
+        var stats = CareerStats()
+        val holes = listOf(card("Jc"), card("Td"))
+        stats = CareerProgress.apply(stats, 114L, 1, win(showdown = false, hole = holes)).stats
+        stats = CareerProgress.apply(stats, 114L, 2, win(showdown = false, hole = holes)).stats
+        // 摊牌胜利中断连续偷池，但不影响总胜场。
+        val showdown = CareerProgress.apply(
+            stats,
+            114L,
+            3,
+            win(showdown = true, hole = holes, handScore = score("Th Ts 8d 5c 3s 2h 4d")),
+        )
+        assertEquals(0, showdown.stats.foldStreak)
+        stats = CareerProgress.apply(showdown.stats, 114L, 4, loss()).stats
+        stats = CareerProgress.apply(stats, 114L, 5, win(showdown = false, hole = holes)).stats
+        stats = CareerProgress.apply(stats, 114L, 6, win(showdown = false, hole = holes)).stats
+        assertEquals(2, stats.foldStreak)
+        assertFalse(Achievement.FOLD_STREAK_3.id in stats.unlocked)
+        val third = CareerProgress.apply(stats, 114L, 7, win(showdown = false, hole = holes))
+        assertEquals(3, third.stats.foldStreak)
+        assertTrue(third.unlockedNow.contains(Achievement.FOLD_STREAK_3))
+    }
+
+    @Test
+    fun holeCardAndMultiwayAchievements() {
+        val pairScore = score("Th Ts 8d 5c 3s 2h 4d")
+        val pair = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = true, hole = listOf(card("9c"), card("9d")), handScore = pairScore),
+        )
+        assertTrue(pair.unlockedNow.contains(Achievement.POCKET_PAIR_WIN))
+        assertFalse(pair.unlockedNow.contains(Achievement.POCKET_ACES_WIN))
+        assertFalse(pair.unlockedNow.contains(Achievement.SUITED_WIN))
+
+        val acesShowdown = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = true, hole = listOf(card("As"), card("Ah")), handScore = pairScore),
+        )
+        assertTrue(acesShowdown.unlockedNow.contains(Achievement.POCKET_PAIR_WIN))
+        assertTrue(acesShowdown.unlockedNow.contains(Achievement.POCKET_ACES_WIN))
+        assertFalse(acesShowdown.unlockedNow.contains(Achievement.SUITED_WIN))
+
+        val acesFold = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = false, hole = listOf(card("As"), card("Ah"))),
+        )
+        assertTrue(acesFold.unlockedNow.contains(Achievement.POCKET_ACES_WIN))
+        assertFalse(acesFold.unlockedNow.contains(Achievement.POCKET_PAIR_WIN))
+
+        val suited = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = true, hole = listOf(card("As"), card("Ks")), handScore = pairScore),
+        )
+        assertTrue(suited.unlockedNow.contains(Achievement.SUITED_WIN))
+        assertFalse(suited.unlockedNow.contains(Achievement.POCKET_PAIR_WIN))
+
+        val suitedFold = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = false, hole = listOf(card("As"), card("Ks"))),
+        )
+        assertFalse(suitedFold.unlockedNow.contains(Achievement.SUITED_WIN))
+
+        val three = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = true, handScore = pairScore, opponentsAtShowdown = 3),
+        )
+        assertTrue(three.unlockedNow.contains(Achievement.MULTIWAY_SHOWDOWN))
+        val two = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = true, handScore = pairScore, opponentsAtShowdown = 2),
+        )
+        assertFalse(two.unlockedNow.contains(Achievement.MULTIWAY_SHOWDOWN))
+        val multiwayFold = CareerProgress.apply(
+            CareerStats(),
+            115L,
+            1,
+            win(showdown = false, opponentsAtShowdown = 5),
+        )
+        assertFalse(multiwayFold.unlockedNow.contains(Achievement.MULTIWAY_SHOWDOWN))
     }
 }

@@ -44,7 +44,7 @@ import com.hfq.holdem.engine.CardUtil
 import com.hfq.holdem.engine.HandEvaluator
 import kotlin.math.roundToInt
 
-/** 大厅「战绩与成就」弹窗：生涯数据 + 14 枚成就徽章。 */
+/** 大厅「战绩与成就」弹窗：生涯数据 + 30 枚成就徽章。 */
 @Composable
 fun CareerDialog(
     stats: CareerStats,

@@ -727,6 +727,11 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
         } else {
             null
         }
+        val opponentsAtShowdown = if (showdown) {
+            e.players.count { it.seat != 0 && it.inHand && !it.folded }
+        } else {
+            0
+        }
         val outcome = HandOutcome(
             won = won,
             netWin = human.chips - before,
@@ -736,6 +741,8 @@ class GameViewModel(app: Application) : AndroidViewModel(app), MpHostBridge {
             allIn = human.allIn,
             holeCards = human.hole.toList(),
             handScore = score,
+            stackAtHandStart = before,
+            opponentsAtShowdown = opponentsAtShowdown,
         )
         val update = CareerProgress.apply(career, e.gameSeed, e.handNumber, outcome)
         if (update.stats != career) {

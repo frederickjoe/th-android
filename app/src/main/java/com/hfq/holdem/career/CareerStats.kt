@@ -26,6 +26,8 @@ data class CareerStats(
     val biggestNetWin: Int = 0,
     val currentWinStreak: Int = 0,
     val bestWinStreak: Int = 0,
+    /** 当前连续靠对手弃牌获胜的手数（非偷池获胜或输牌清零）。 */
+    val foldStreak: Int = 0,
     /** 摊牌亮牌中见过的最强牌型（[HandEvaluator] 分类，-1 表示还没有摊牌记录）。 */
     val bestHandCategory: Int = -1,
     /** 已解锁的成就 id。 */
@@ -43,13 +45,16 @@ data class CareerStats(
     /** 按成就数量划分的趣味称号。 */
     @get:StringRes
     val titleRes: Int
-        get() = when {
-            unlockedCount >= Achievement.values().size -> R.string.career_title_5
-            unlockedCount >= 11 -> R.string.career_title_4
-            unlockedCount >= 8 -> R.string.career_title_3
-            unlockedCount >= 4 -> R.string.career_title_2
-            unlockedCount >= 1 -> R.string.career_title_1
-            else -> R.string.career_title_0
+        get() {
+            val total = Achievement.values().size.coerceAtLeast(1)
+            return when {
+                unlockedCount >= total -> R.string.career_title_5
+                unlockedCount * 100 >= total * 70 -> R.string.career_title_4
+                unlockedCount * 100 >= total * 40 -> R.string.career_title_3
+                unlockedCount * 100 >= total * 20 -> R.string.career_title_2
+                unlockedCount >= 1 -> R.string.career_title_1
+                else -> R.string.career_title_0
+            }
         }
 }
 
@@ -69,6 +74,10 @@ data class HandOutcome(
     val holeCards: List<Int> = emptyList(),
     /** 摊牌时真人 7 张牌的最佳牌型分；未摊牌为 null。 */
     val handScore: Int? = null,
+    /** 本手开始前真人的筹码量（用于背水一战等条件）。 */
+    val stackAtHandStart: Int = 1000,
+    /** 摊牌时仍在局的其他玩家数量（不含真人）。 */
+    val opponentsAtShowdown: Int = 0,
 )
 
 enum class Achievement(
@@ -132,6 +141,70 @@ enum class Achievement(
     HANDS_100(
         "hands_100", "\uD83D\uDEE1\uFE0F",
         R.string.achv_hands_100_title, R.string.achv_hands_100_desc,
+    ),
+    HANDS_300(
+        "hands_300", "\uD83E\uDD4B",
+        R.string.achv_hands_300_title, R.string.achv_hands_300_desc,
+    ),
+    WINS_50(
+        "wins_50", "\uD83C\uDFC5",
+        R.string.achv_wins_50_title, R.string.achv_wins_50_desc,
+    ),
+    SHOWDOWN_25(
+        "showdown_25", "\u2694\uFE0F",
+        R.string.achv_showdown_25_title, R.string.achv_showdown_25_desc,
+    ),
+    FOLD_WIN_30(
+        "fold_win_30", "\uD83C\uDF2A",
+        R.string.achv_fold_win_30_title, R.string.achv_fold_win_30_desc,
+    ),
+    STREAK_10(
+        "streak_10", "\uD83D\uDCAB",
+        R.string.achv_streak_10_title, R.string.achv_streak_10_desc,
+    ),
+    BIG_POT_100(
+        "big_pot_100", "\uD83D\uDC0B",
+        R.string.achv_big_pot_100_title, R.string.achv_big_pot_100_desc,
+    ),
+    COMEBACK_SHORT(
+        "comeback_short", "\uD83E\uDE96",
+        R.string.achv_comeback_short_title, R.string.achv_comeback_short_desc,
+    ),
+    ALL_IN_FOLD_WIN(
+        "all_in_fold_win", "\uD83D\uDC3A",
+        R.string.achv_all_in_fold_win_title, R.string.achv_all_in_fold_win_desc,
+    ),
+    STRAIGHT_WIN(
+        "straight_win", "\uD83E\uDE9C",
+        R.string.achv_straight_win_title, R.string.achv_straight_win_desc,
+    ),
+    FLUSH_WIN(
+        "flush_win", "\uD83C\uDF0A",
+        R.string.achv_flush_win_title, R.string.achv_flush_win_desc,
+    ),
+    FOLD_STREAK_3(
+        "fold_streak_3", "\uD83E\uDD77",
+        R.string.achv_fold_streak_3_title, R.string.achv_fold_streak_3_desc,
+    ),
+    POCKET_PAIR_WIN(
+        "pocket_pair_win", "\uD83C\uDFAF",
+        R.string.achv_pocket_pair_win_title, R.string.achv_pocket_pair_win_desc,
+    ),
+    SUITED_WIN(
+        "suited_win", "\uD83C\uDF40",
+        R.string.achv_suited_win_title, R.string.achv_suited_win_desc,
+    ),
+    POCKET_ACES_WIN(
+        "pocket_aces_win", "\uD83E\uDD85",
+        R.string.achv_pocket_aces_win_title, R.string.achv_pocket_aces_win_desc,
+    ),
+    MULTIWAY_SHOWDOWN(
+        "multiway_showdown", "\uD83D\uDC09",
+        R.string.achv_multiway_showdown_title, R.string.achv_multiway_showdown_desc,
+    ),
+    SINGLE_GAME_50(
+        "single_game_50", "\uD83E\uDDED",
+        R.string.achv_single_game_50_title, R.string.achv_single_game_50_desc,
     );
 
     companion object {
@@ -168,6 +241,7 @@ object CareerProgress {
             if (won && outcome.allIn && outcome.showdown) 1 else 0
         val currentStreak = if (won) stats.currentWinStreak + 1 else 0
         val bestStreak = maxOf(stats.bestWinStreak, currentStreak)
+        val foldStreak = if (foldWin) stats.foldStreak + 1 else 0
         val netWin = if (won) outcome.netWin.coerceAtLeast(0) else 0
         val grossWin = if (won) outcome.grossWin.coerceAtLeast(0) else 0
         val biggestPot = maxOf(stats.biggestPotWon, grossWin)
@@ -182,17 +256,16 @@ object CareerProgress {
 
         val strongHandWin = showdownWin && category >= HandEvaluator.TRIPS
         val strongHandWins = stats.strongHandWins + if (strongHandWin) 1 else 0
-        val bluffWin = foldWin && run {
-            val holes = outcome.holeCards
-            if (holes.size != 2 || holes.any { it < 0 }) {
-                false
-            } else {
-                val r0 = holes[0] / 4 + 2
-                val r1 = holes[1] / 4 + 2
-                r0 <= 10 && r1 <= 10 && r0 != r1
-            }
-        }
+        val holes = outcome.holeCards
+        val validHole = holes.size == 2 && holes[0] >= 0 && holes[1] >= 0
+        val r0 = if (validHole) holes[0] / 4 + 2 else -1
+        val r1 = if (validHole) holes[1] / 4 + 2 else -1
+        val pocketPair = validHole && r0 == r1
+        val pocketAces = validHole && r0 == 14 && r1 == 14
+        val suited = validHole && holes[0] != holes[1] && holes[0] % 4 == holes[1] % 4
+        val bluffWin = foldWin && validHole && r0 <= 10 && r1 <= 10 && r0 != r1
         val bluffWins = stats.bluffWins + if (bluffWin) 1 else 0
+        val bigBlind = outcome.bigBlind.coerceAtLeast(1)
 
         val unlocked = stats.unlocked.toMutableSet()
         val newly = mutableListOf<Achievement>()
@@ -207,10 +280,7 @@ object CareerProgress {
         unlock(Achievement.STREAK_3, bestStreak >= 3)
         unlock(Achievement.STREAK_5, bestStreak >= 5)
         unlock(Achievement.ALL_IN_WIN, allInWins >= 1)
-        unlock(
-            Achievement.BIG_POT,
-            won && netWin >= outcome.bigBlind.coerceAtLeast(1) * 40,
-        )
+        unlock(Achievement.BIG_POT, won && netWin >= bigBlind * 40)
         unlock(Achievement.BLUFF_WIN, bluffWins >= 3)
         unlock(Achievement.BIG_HAND, strongHandWins >= 5)
         unlock(Achievement.FULL_HOUSE, showdownWin && category == HandEvaluator.FULL_HOUSE)
@@ -221,6 +291,29 @@ object CareerProgress {
         )
         unlock(Achievement.ROYAL_FLUSH, showdownWin && royalFlush)
         unlock(Achievement.HANDS_100, played >= 100)
+        unlock(Achievement.HANDS_300, played >= 300)
+        unlock(Achievement.WINS_50, handsWon >= 50)
+        unlock(Achievement.SHOWDOWN_25, showdownWins >= 25)
+        unlock(Achievement.FOLD_WIN_30, foldWins >= 30)
+        unlock(Achievement.STREAK_10, bestStreak >= 10)
+        unlock(Achievement.BIG_POT_100, won && netWin >= bigBlind * 100)
+        unlock(
+            Achievement.COMEBACK_SHORT,
+            won && outcome.stackAtHandStart >= 0 &&
+                outcome.stackAtHandStart <= bigBlind * 5,
+        )
+        unlock(Achievement.ALL_IN_FOLD_WIN, won && outcome.allIn && !outcome.showdown)
+        unlock(Achievement.STRAIGHT_WIN, showdownWin && category == HandEvaluator.STRAIGHT)
+        unlock(Achievement.FLUSH_WIN, showdownWin && category == HandEvaluator.FLUSH)
+        unlock(Achievement.FOLD_STREAK_3, foldStreak >= 3)
+        unlock(Achievement.POCKET_PAIR_WIN, showdownWin && pocketPair)
+        unlock(Achievement.SUITED_WIN, showdownWin && suited)
+        unlock(Achievement.POCKET_ACES_WIN, won && pocketAces)
+        unlock(
+            Achievement.MULTIWAY_SHOWDOWN,
+            showdownWin && outcome.opponentsAtShowdown >= 3,
+        )
+        unlock(Achievement.SINGLE_GAME_50, handNumber >= 50)
 
         val updated = stats.copy(
             handsPlayed = played,
@@ -234,6 +327,7 @@ object CareerProgress {
             biggestNetWin = biggestNet,
             currentWinStreak = currentStreak,
             bestWinStreak = bestStreak,
+            foldStreak = foldStreak,
             bestHandCategory = bestCategory,
             unlocked = unlocked,
             lastGameSeed = gameSeed,
@@ -257,6 +351,7 @@ object CareerCodec {
         put("biggestNetWin", stats.biggestNetWin)
         put("currentWinStreak", stats.currentWinStreak)
         put("bestWinStreak", stats.bestWinStreak)
+        put("foldStreak", stats.foldStreak)
         put("bestHandCategory", stats.bestHandCategory)
         put("lastGameSeed", stats.lastGameSeed)
         put("lastHandNumber", stats.lastHandNumber)
@@ -285,6 +380,7 @@ object CareerCodec {
             biggestNetWin = obj.optInt("biggestNetWin", 0).coerceAtLeast(0),
             currentWinStreak = obj.optInt("currentWinStreak", 0).coerceAtLeast(0),
             bestWinStreak = obj.optInt("bestWinStreak", 0).coerceAtLeast(0),
+            foldStreak = obj.optInt("foldStreak", 0).coerceAtLeast(0),
             bestHandCategory = obj.optInt("bestHandCategory", -1)
                 .coerceIn(-1, HandEvaluator.STRAIGHT_FLUSH),
             unlocked = unlocked,
