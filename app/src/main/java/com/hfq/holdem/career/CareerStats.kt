@@ -16,7 +16,12 @@ data class CareerStats(
     val handsWon: Int = 0,
     val showdownWins: Int = 0,
     val foldWins: Int = 0,
+    /** 全下并在摊牌中赢下底池的次数（全下后对手全弃不算）。 */
     val allInWins: Int = 0,
+    /** 用两张点数不超过 10 的非对子底牌偷池成功的次数。 */
+    val bluffWins: Int = 0,
+    /** 在摊牌中以三条或更强牌型获胜的次数。 */
+    val strongHandWins: Int = 0,
     val biggestPotWon: Int = 0,
     val biggestNetWin: Int = 0,
     val currentWinStreak: Int = 0,
@@ -158,7 +163,9 @@ object CareerProgress {
         val foldWin = won && !outcome.showdown
         val showdownWins = stats.showdownWins + if (showdownWin) 1 else 0
         val foldWins = stats.foldWins + if (foldWin) 1 else 0
-        val allInWins = stats.allInWins + if (won && outcome.allIn) 1 else 0
+        // 全下成就要求被跟注并摊牌赢牌，全下偷池（对手全弃）不算。
+        val allInWins = stats.allInWins +
+            if (won && outcome.allIn && outcome.showdown) 1 else 0
         val currentStreak = if (won) stats.currentWinStreak + 1 else 0
         val bestStreak = maxOf(stats.bestWinStreak, currentStreak)
         val netWin = if (won) outcome.netWin.coerceAtLeast(0) else 0
@@ -173,29 +180,39 @@ object CareerProgress {
             category == HandEvaluator.STRAIGHT_FLUSH &&
             ((score ushr 16) and 0xF) == 14
 
+        val strongHandWin = showdownWin && category >= HandEvaluator.TRIPS
+        val strongHandWins = stats.strongHandWins + if (strongHandWin) 1 else 0
+        val bluffWin = foldWin && run {
+            val holes = outcome.holeCards
+            if (holes.size != 2 || holes.any { it < 0 }) {
+                false
+            } else {
+                val r0 = holes[0] / 4 + 2
+                val r1 = holes[1] / 4 + 2
+                r0 <= 10 && r1 <= 10 && r0 != r1
+            }
+        }
+        val bluffWins = stats.bluffWins + if (bluffWin) 1 else 0
+
         val unlocked = stats.unlocked.toMutableSet()
         val newly = mutableListOf<Achievement>()
         fun unlock(achievement: Achievement, condition: Boolean) {
             if (condition && unlocked.add(achievement.id)) newly += achievement
         }
 
-        unlock(Achievement.FIRST_WIN, handsWon >= 1)
-        unlock(Achievement.FIRST_SHOWDOWN, showdownWins >= 1)
-        unlock(Achievement.FOLD_WIN, foldWins >= 1)
+        // 基础成就都要累计到一定次数；单次事件最多触发少数几个专属成就，避免一穿多。
+        unlock(Achievement.FIRST_WIN, handsWon >= 5)
+        unlock(Achievement.FIRST_SHOWDOWN, showdownWins >= 10)
+        unlock(Achievement.FOLD_WIN, foldWins >= 10)
         unlock(Achievement.STREAK_3, bestStreak >= 3)
         unlock(Achievement.STREAK_5, bestStreak >= 5)
         unlock(Achievement.ALL_IN_WIN, allInWins >= 1)
         unlock(
             Achievement.BIG_POT,
-            won && netWin >= outcome.bigBlind.coerceAtLeast(1) * 20,
+            won && netWin >= outcome.bigBlind.coerceAtLeast(1) * 40,
         )
-        unlock(
-            Achievement.BLUFF_WIN,
-            foldWin && outcome.holeCards.size == 2 && outcome.holeCards.all { card ->
-                card >= 0 && (card / 4 + 2) <= 10
-            },
-        )
-        unlock(Achievement.BIG_HAND, showdownWin && category >= HandEvaluator.TRIPS)
+        unlock(Achievement.BLUFF_WIN, bluffWins >= 3)
+        unlock(Achievement.BIG_HAND, strongHandWins >= 5)
         unlock(Achievement.FULL_HOUSE, showdownWin && category == HandEvaluator.FULL_HOUSE)
         unlock(Achievement.QUADS, showdownWin && category == HandEvaluator.QUADS)
         unlock(
@@ -211,6 +228,8 @@ object CareerProgress {
             showdownWins = showdownWins,
             foldWins = foldWins,
             allInWins = allInWins,
+            bluffWins = bluffWins,
+            strongHandWins = strongHandWins,
             biggestPotWon = biggestPot,
             biggestNetWin = biggestNet,
             currentWinStreak = currentStreak,
@@ -232,6 +251,8 @@ object CareerCodec {
         put("showdownWins", stats.showdownWins)
         put("foldWins", stats.foldWins)
         put("allInWins", stats.allInWins)
+        put("bluffWins", stats.bluffWins)
+        put("strongHandWins", stats.strongHandWins)
         put("biggestPotWon", stats.biggestPotWon)
         put("biggestNetWin", stats.biggestNetWin)
         put("currentWinStreak", stats.currentWinStreak)
@@ -258,6 +279,8 @@ object CareerCodec {
             showdownWins = obj.optInt("showdownWins", 0).coerceAtLeast(0),
             foldWins = obj.optInt("foldWins", 0).coerceAtLeast(0),
             allInWins = obj.optInt("allInWins", 0).coerceAtLeast(0),
+            bluffWins = obj.optInt("bluffWins", 0).coerceAtLeast(0),
+            strongHandWins = obj.optInt("strongHandWins", 0).coerceAtLeast(0),
             biggestPotWon = obj.optInt("biggestPotWon", 0).coerceAtLeast(0),
             biggestNetWin = obj.optInt("biggestNetWin", 0).coerceAtLeast(0),
             currentWinStreak = obj.optInt("currentWinStreak", 0).coerceAtLeast(0),

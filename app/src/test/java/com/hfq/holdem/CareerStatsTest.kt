@@ -71,7 +71,8 @@ class CareerStatsTest {
         assertEquals(1, first.stats.handsPlayed)
         assertEquals(1, first.stats.handsWon)
         assertEquals(1, first.stats.currentWinStreak)
-        assertTrue(first.unlockedNow.contains(Achievement.FIRST_WIN))
+        // 单次胜利不再立刻解锁基础成就。
+        assertTrue(first.unlockedNow.isEmpty())
 
         val second = CareerProgress.apply(first.stats, 1L, 2, loss())
         assertEquals(2, second.stats.handsPlayed)
@@ -93,13 +94,11 @@ class CareerStatsTest {
         )
         assertEquals(1, update.stats.showdownWins)
         assertEquals(0, update.stats.foldWins)
+        assertEquals(1, update.stats.strongHandWins)
         assertEquals(HandEvaluator.TRIPS, update.stats.bestHandCategory)
-        assertTrue(update.unlockedNow.contains(Achievement.FIRST_SHOWDOWN))
-        assertTrue(update.unlockedNow.contains(Achievement.BIG_HAND))
-        assertFalse(update.unlockedNow.contains(Achievement.FULL_HOUSE))
-        assertFalse(update.unlockedNow.contains(Achievement.FOLD_WIN))
+        assertTrue(update.unlockedNow.isEmpty())
 
-        // 同样牌型但弃牌获胜：不算摊牌成就。
+        // 同样牌型但弃牌获胜：不算摊牌/强牌成就，也不累计强度统计。
         val foldUpdate = CareerProgress.apply(
             CareerStats(),
             7L,
@@ -107,61 +106,144 @@ class CareerStatsTest {
             win(showdown = false, handScore = trips),
         )
         assertEquals(0, foldUpdate.stats.showdownWins)
-        // 没摊牌时手牌强度不参与统计。
+        assertEquals(0, foldUpdate.stats.strongHandWins)
         assertEquals(-1, foldUpdate.stats.bestHandCategory)
-        assertFalse(foldUpdate.unlockedNow.contains(Achievement.BIG_HAND))
-        assertTrue(foldUpdate.unlockedNow.contains(Achievement.FOLD_WIN))
+        assertTrue(foldUpdate.unlockedNow.isEmpty())
     }
 
     @Test
-    fun foldWinAndBluffConditions() {
-        val low = CareerProgress.apply(
-            CareerStats(),
-            2L,
-            1,
-            win(showdown = false, hole = listOf(card("2c"), card("Td"))),
-        )
-        assertTrue(low.unlockedNow.contains(Achievement.FOLD_WIN))
-        assertTrue(low.unlockedNow.contains(Achievement.BLUFF_WIN))
+    fun baselineAchievementsRequireCumulativeThresholds() {
+        // 普通弃牌获胜（高张，不是空城计）：第 5 胜才解锁初战告捷。
+        var foldStats = CareerStats()
+        for (h in 1..10) {
+            val update = CareerProgress.apply(
+                foldStats,
+                2L,
+                h,
+                win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+            )
+            foldStats = update.stats
+            assertEquals(h == 5, update.unlockedNow.contains(Achievement.FIRST_WIN))
+            assertEquals(h == 10, update.unlockedNow.contains(Achievement.FOLD_WIN))
+            assertTrue(h < 5 || Achievement.FIRST_WIN.id in foldStats.unlocked)
+        }
+        assertEquals(10, foldStats.handsWon)
+        assertEquals(10, foldStats.foldWins)
 
-        val high = CareerProgress.apply(
-            CareerStats(),
-            2L,
-            1,
-            win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
-        )
-        assertTrue(high.unlockedNow.contains(Achievement.FOLD_WIN))
-        assertFalse(high.unlockedNow.contains(Achievement.BLUFF_WIN))
+        // 普通摊牌获胜（一对，不是强牌/全下）：第 10 次摊牌获胜才解锁亮牌制胜。
+        val pair = score("Th Ts 8d 5c 3s 2h 4d")
+        var showdownStats = CareerStats()
+        for (h in 1..10) {
+            val update = CareerProgress.apply(
+                showdownStats,
+                3L,
+                h,
+                win(showdown = true, handScore = pair),
+            )
+            showdownStats = update.stats
+            assertEquals(h >= 10, update.unlockedNow.contains(Achievement.FIRST_SHOWDOWN))
+            assertFalse(update.unlockedNow.contains(Achievement.BIG_HAND))
+        }
+        assertEquals(10, showdownStats.showdownWins)
+        assertEquals(0, showdownStats.strongHandWins)
     }
 
     @Test
-    fun bigPotUsesBigBlindThresholdAndOnlyOnWin() {
+    fun bluffWinRequiresThreeQualifyingUnpairedLowFolds() {
+        var stats = CareerStats()
+        for (h in 1..3) {
+            val update = CareerProgress.apply(
+                stats,
+                4L,
+                h,
+                win(showdown = false, hole = listOf(card("2c"), card("Td"))),
+            )
+            stats = update.stats
+            assertEquals(h == 3, update.unlockedNow.contains(Achievement.BLUFF_WIN))
+        }
+        assertEquals(3, stats.bluffWins)
+
+        // 低对子不算空城计。
+        var pairStats = CareerStats()
+        for (h in 1..3) {
+            val update = CareerProgress.apply(
+                pairStats,
+                5L,
+                h,
+                win(showdown = false, hole = listOf(card("5c"), card("5d"))),
+            )
+            pairStats = update.stats
+            assertFalse(update.unlockedNow.contains(Achievement.BLUFF_WIN))
+        }
+        assertEquals(0, pairStats.bluffWins)
+
+        // 含 J 以上的底牌不算空城计。
+        var highStats = CareerStats()
+        for (h in 1..3) {
+            val update = CareerProgress.apply(
+                highStats,
+                6L,
+                h,
+                win(showdown = false, hole = listOf(card("Jc"), card("Td"))),
+            )
+            highStats = update.stats
+            assertFalse(update.unlockedNow.contains(Achievement.BLUFF_WIN))
+        }
+        assertEquals(0, highStats.bluffWins)
+    }
+
+    @Test
+    fun bigPotUsesFortyBigBlindThresholdAndOnlyOnWin() {
         val below = CareerProgress.apply(
             CareerStats(),
             3L,
             1,
-            win(net = 199, bigBlind = 10),
+            win(net = 399, bigBlind = 10),
         )
         assertFalse(below.unlockedNow.contains(Achievement.BIG_POT))
-        assertEquals(199, below.stats.biggestNetWin)
+        assertEquals(399, below.stats.biggestNetWin)
 
         val atThreshold = CareerProgress.apply(
             below.stats,
             3L,
             2,
-            win(net = 200, bigBlind = 10, showdown = false),
+            win(net = 400, bigBlind = 10, showdown = false),
         )
         assertTrue(atThreshold.unlockedNow.contains(Achievement.BIG_POT))
-        assertEquals(200, atThreshold.stats.biggestNetWin)
+        assertEquals(400, atThreshold.stats.biggestNetWin)
 
         val higherBlind = CareerProgress.apply(
             CareerStats(),
             4L,
             1,
-            win(net = 300, bigBlind = 20),
+            win(net = 799, bigBlind = 20),
         )
-        // 20BB = 400，净赢 300 不达标。
+        // 40BB = 800，净赢 799 不达标。
         assertFalse(higherBlind.unlockedNow.contains(Achievement.BIG_POT))
+
+        val atHigherBlind = CareerProgress.apply(
+            higherBlind.stats,
+            4L,
+            2,
+            win(net = 800, bigBlind = 20, showdown = false),
+        )
+        assertTrue(atHigherBlind.unlockedNow.contains(Achievement.BIG_POT))
+
+        val loss = CareerProgress.apply(
+            CareerStats(),
+            4L,
+            3,
+            HandOutcome(
+                won = false,
+                netWin = 9999,
+                grossWin = 9999,
+                bigBlind = 10,
+                showdown = true,
+                allIn = false,
+            ),
+        )
+        assertFalse(loss.unlockedNow.contains(Achievement.BIG_POT))
+        assertEquals(0, loss.stats.biggestNetWin)
     }
 
     @Test
@@ -186,15 +268,60 @@ class CareerStatsTest {
     }
 
     @Test
-    fun allInWinUnlocksEvenWhenOpponentsFold() {
-        val update = CareerProgress.apply(
+    fun allInWinRequiresShowdownInsteadOfFoldWin() {
+        val fold = CareerProgress.apply(
             CareerStats(),
             6L,
             1,
             win(showdown = false, allIn = true),
         )
-        assertTrue(update.unlockedNow.contains(Achievement.ALL_IN_WIN))
-        assertEquals(1, update.stats.allInWins)
+        assertEquals(0, fold.stats.allInWins)
+        assertFalse(fold.unlockedNow.contains(Achievement.ALL_IN_WIN))
+
+        val showdown = CareerProgress.apply(
+            CareerStats(),
+            6L,
+            1,
+            win(showdown = true, allIn = true),
+        )
+        assertEquals(1, showdown.stats.allInWins)
+        assertTrue(showdown.unlockedNow.contains(Achievement.ALL_IN_WIN))
+    }
+
+    @Test
+    fun singleAllInWinDoesNotUnlockABundle() {
+        // 一次全下摊牌胜利（普通牌力、非超大底池）：只解锁全下成就本身。
+        val trips = score("Qh Qs Qd 9c 5s 2h 3d")
+        val showdown = CareerProgress.apply(
+            CareerStats(),
+            8L,
+            1,
+            win(
+                net = 100,
+                gross = 120,
+                showdown = true,
+                allIn = true,
+                handScore = trips,
+            ),
+        )
+        assertEquals(listOf(Achievement.ALL_IN_WIN), showdown.unlockedNow)
+
+        // 一次全下偷池（低牌）也不应顺带解锁多个成就。
+        val fold = CareerProgress.apply(
+            CareerStats(),
+            8L,
+            2,
+            win(
+                net = 5,
+                gross = 5,
+                showdown = false,
+                allIn = true,
+                hole = listOf(card("2c"), card("Td")),
+            ),
+        )
+        assertTrue(fold.unlockedNow.isEmpty())
+        assertEquals(0, fold.stats.allInWins)
+        assertEquals(1, fold.stats.bluffWins)
     }
 
     @Test
@@ -227,8 +354,9 @@ class CareerStatsTest {
             win(showdown = true, handScore = fullHouse),
         )
         assertEquals(HandEvaluator.FULL_HOUSE, u1.stats.bestHandCategory)
+        assertEquals(1, u1.stats.strongHandWins)
         assertTrue(u1.unlockedNow.contains(Achievement.FULL_HOUSE))
-        assertTrue(u1.unlockedNow.contains(Achievement.BIG_HAND))
+        assertFalse(u1.unlockedNow.contains(Achievement.BIG_HAND))
         assertFalse(u1.unlockedNow.contains(Achievement.QUADS))
 
         val quads = score("9h 9s 9d 9c Ks 2h 3d")
@@ -239,7 +367,7 @@ class CareerStatsTest {
             win(showdown = true, handScore = quads),
         )
         assertTrue(u2.unlockedNow.contains(Achievement.QUADS))
-        assertTrue(u2.unlockedNow.contains(Achievement.BIG_HAND))
+        assertFalse(u2.unlockedNow.contains(Achievement.BIG_HAND))
         assertFalse(u2.unlockedNow.contains(Achievement.FULL_HOUSE))
 
         val flush = score("Ah Jh 8h 5h 2h Ks Qd")
@@ -250,8 +378,9 @@ class CareerStatsTest {
             win(showdown = true, handScore = flush),
         )
         assertEquals(HandEvaluator.FLUSH, u3.stats.bestHandCategory)
-        assertTrue(u3.unlockedNow.contains(Achievement.BIG_HAND))
-        assertTrue(u3.unlockedNow.contains(Achievement.FIRST_SHOWDOWN))
+        assertEquals(1, u3.stats.strongHandWins)
+        assertFalse(u3.unlockedNow.contains(Achievement.BIG_HAND))
+        assertFalse(u3.unlockedNow.contains(Achievement.FIRST_SHOWDOWN))
 
         val pair = score("Th Ts 8d 5c 3s 2h 4d")
         val uPair = CareerProgress.apply(
@@ -261,6 +390,7 @@ class CareerStatsTest {
             win(showdown = true, handScore = pair),
         )
         assertEquals(HandEvaluator.ONE_PAIR, uPair.stats.bestHandCategory)
+        assertEquals(0, uPair.stats.strongHandWins)
         assertFalse(uPair.unlockedNow.contains(Achievement.BIG_HAND))
 
         val straightFlush = score("9h 8h 7h 6h 5h Ks Qd")
@@ -271,7 +401,7 @@ class CareerStatsTest {
             win(showdown = true, handScore = straightFlush),
         )
         assertTrue(u4.unlockedNow.contains(Achievement.STRAIGHT_FLUSH))
-        assertTrue(u4.unlockedNow.contains(Achievement.BIG_HAND))
+        assertFalse(u4.unlockedNow.contains(Achievement.BIG_HAND))
         assertFalse(u4.unlockedNow.contains(Achievement.ROYAL_FLUSH))
 
         val royal = score("As Ks Qs Js Ts 2h 3d")
@@ -283,7 +413,29 @@ class CareerStatsTest {
         )
         assertTrue(u5.unlockedNow.contains(Achievement.STRAIGHT_FLUSH))
         assertTrue(u5.unlockedNow.contains(Achievement.ROYAL_FLUSH))
+        assertFalse(u5.unlockedNow.contains(Achievement.BIG_HAND))
         assertEquals(HandEvaluator.STRAIGHT_FLUSH, u5.stats.bestHandCategory)
+    }
+
+    @Test
+    fun bigHandUnlocksAtFiveStrongShowdownWins() {
+        val trips = score("Qh Qs Qd 9c 5s 2h 3d")
+        var stats = CareerStats()
+        for (h in 1..5) {
+            val update = CareerProgress.apply(
+                stats,
+                13L,
+                h,
+                win(showdown = true, handScore = trips),
+            )
+            stats = update.stats
+            assertEquals(h >= 5, update.unlockedNow.contains(Achievement.BIG_HAND))
+            assertEquals(h, stats.strongHandWins)
+        }
+        // 以普通一对获胜不累计强牌次数。
+        val pair = score("Th Ts 8d 5c 3s 2h 4d")
+        val afterPair = CareerProgress.apply(stats, 13L, 6, win(showdown = true, handScore = pair))
+        assertEquals(5, afterPair.stats.strongHandWins)
     }
 
     @Test
@@ -351,6 +503,8 @@ class CareerStatsTest {
             showdownWins = 20,
             foldWins = 25,
             allInWins = 4,
+            bluffWins = 3,
+            strongHandWins = 6,
             biggestPotWon = 3600,
             biggestNetWin = 2800,
             currentWinStreak = 3,
@@ -377,6 +531,8 @@ class CareerStatsTest {
         )
         assertEquals(0, partial.handsPlayed)
         assertEquals(2, partial.handsWon)
+        assertEquals(0, partial.bluffWins)
+        assertEquals(0, partial.strongHandWins)
         assertEquals(-1, partial.bestHandCategory)
         assertEquals(setOf("first_win", "quads"), partial.unlocked)
     }

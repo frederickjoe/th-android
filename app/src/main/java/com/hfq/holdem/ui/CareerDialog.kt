@@ -466,7 +466,7 @@ private fun AchievementCard(
                 color = HoldemColors.TextSecondary.copy(alpha = if (unlocked) 0.85f else 0.55f),
                 fontSize = 8.8.sp,
                 lineHeight = 11.sp,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
