@@ -414,7 +414,7 @@ class PokerTableRenderer(
         sceneInstProgram.setInt("uShadowMap", 1)
         sceneInstProgram.setFloat("uUnlit", 0f)
         sceneInstProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        setMaterial(sceneInstProgram, roughness = 0.38f, f0 = 0.052f, bump = 0.052f, sheen = 0.0f)
+        setMaterial(sceneInstProgram, roughness = 0.40f, f0 = 0.050f, bump = 0.0f, sheen = 0.0f)
         for ((denom, data) in chipBatches) {
             if (data.isEmpty()) continue
             val tex = chipTextures[denom] ?: continue
