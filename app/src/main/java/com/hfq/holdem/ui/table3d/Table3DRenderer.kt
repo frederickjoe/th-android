@@ -237,7 +237,7 @@ class PokerTableRenderer(
         createShadowMap()
 
         // 灯光方向与正交阴影相机
-        lightDir = GlMath.normalize(-0.66f, 0.98f, -0.40f)
+        lightDir = GlMath.normalize(-0.70f, 0.86f, -0.44f)
         val lightTarget = Vec3(0f, 0.10f, -0.05f)
         val lightEye = Vec3(
             lightTarget.x + lightDir.x * 12f,
@@ -727,7 +727,7 @@ void main() {
     vNormal = normalize(mat3(uModel) * aNormal);
     vUv = aUv;
     vPart = 0.0;
-    vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.018, 1.0);
+    vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.004, 1.0);
     gl_Position = uViewProj * wp;
 }
 """
@@ -755,7 +755,7 @@ void main() {
     vNormal = normalize(ln);
     vUv = aUv;
     vPart = 0.0;
-    vShadowCoord = uLightViewProj * vec4(wp + vNormal * 0.015, 1.0);
+    vShadowCoord = uLightViewProj * vec4(wp + vNormal * 0.004, 1.0);
     gl_Position = uViewProj * vec4(wp, 1.0);
 }
 """
@@ -788,7 +788,7 @@ void main() {
     } else {
         vUv = aUv;
     }
-    vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.010, 1.0);
+    vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.003, 1.0);
     gl_Position = uViewProj * wp;
 }
 """
@@ -839,7 +839,7 @@ float shadowFactor(vec4 sc, float bias) {
         float fi = float(i);
         float r = sqrt((fi + 0.5) / 16.0);
         float a = fi * 2.39996323 + rot;
-        vec2 off = vec2(cos(a), sin(a)) * r * 1.85 * uShadowTexel;
+        vec2 off = vec2(cos(a), sin(a)) * r * 1.70 * uShadowTexel;
         float d = texture(uShadowMap, p.xy + off).r;
         sum += step(p.z - bias, d);
     }
@@ -930,12 +930,13 @@ void main() {
     vec3 f0 = vec3(uF0);
 
     float NoLKey = max(dot(N0, uLightDir), 0.0);
-    float bias = mix(0.0026, 0.00065, NoLKey);
+    // 小斜率偏置 + 顶点法线偏移，足够防止自身阴影的同时让单层筹码也能投影
+    float bias = mix(0.00020, 0.00005, NoLKey);
     float shadow = shadowFactor(vShadowCoord, bias);
 
     vec3 color = vec3(0.0);
     // 阴影里保留部分主光与更高环境光，降低明暗反差，避免画面发闷发黑
-    float keyShadow = mix(0.40, 1.0, shadow);
+    float keyShadow = mix(0.36, 1.0, shadow);
     color += evalLight(N, V, uLightDir, uLightColor, albedo, rough, f0, keyShadow);
     color += evalLight(N, V, uFillDir, uFillColor, albedo, rough, f0, 1.0);
 
