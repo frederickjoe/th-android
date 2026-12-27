@@ -928,35 +928,11 @@ object Table3DTextures {
         // 上下边缘压边沟槽
         val grooveColor = Color.argb(90, 0, 0, 0)
         c.drawLine(0f, 22f, w.toFloat(), 22f, paint(grooveColor).apply { strokeWidth = 3.5f })
-        c.drawLine(0f, 25f, w.toFloat(), 25f, paint(Color.argb(28, 255, 225, 190)).apply { strokeWidth = 1.4f })
+        c.drawLine(0f, 25f, w.toFloat(), 25f, paint(Color.argb(10, 255, 225, 190)).apply { strokeWidth = 1.4f })
         c.drawLine(0f, h - 24f, w.toFloat(), h - 24f, paint(grooveColor).apply { strokeWidth = 3.5f })
-        c.drawLine(0f, h - 21f, w.toFloat(), h - 21f, paint(Color.argb(24, 255, 225, 190)).apply { strokeWidth = 1.4f })
+        c.drawLine(0f, h - 21f, w.toFloat(), h - 21f, paint(Color.argb(9, 255, 225, 190)).apply { strokeWidth = 1.4f })
 
-        // 两排马鞍缝线（带投影与丝线高光）
-        fun stitchRow(y: Float) {
-            val dash = android.graphics.DashPathEffect(floatArrayOf(13f, 10f), 0f)
-            val shadow = paint(Color.argb(88, 0, 0, 0), Paint.Style.STROKE).apply {
-                strokeWidth = 5.2f
-                pathEffect = dash
-                strokeCap = Paint.Cap.ROUND
-            }
-            val thread = paint(Color.argb(188, 202, 162, 108), Paint.Style.STROKE).apply {
-                strokeWidth = 3.7f
-                pathEffect = dash
-                strokeCap = Paint.Cap.ROUND
-            }
-            val hi = paint(Color.argb(48, 255, 232, 194), Paint.Style.STROKE).apply {
-                strokeWidth = 1.0f
-                pathEffect = dash
-                strokeCap = Paint.Cap.ROUND
-            }
-            c.drawLine(0f, y + 2.5f, w.toFloat(), y + 2.5f, shadow)
-            c.drawLine(0f, y, w.toFloat(), y, thread)
-            c.drawLine(0f, y - 1.1f, w.toFloat(), y - 1.1f, hi)
-        }
-        stitchRow(110f)
-        stitchRow(404f)
-
+        // 注意：这里不再画虚线状缝线；之前两排暖黄色虚线在放大时像渲染锯齿伪影
         // 顶部鼓起的柔和反光带
         val ridge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
