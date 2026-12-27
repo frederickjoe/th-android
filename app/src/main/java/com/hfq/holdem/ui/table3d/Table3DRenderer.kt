@@ -500,15 +500,15 @@ class PokerTableRenderer(
         p.setMat4("uLightViewProj", lightViewProj)
         p.setVec3("uCameraPos", cam.eye.x, cam.eye.y, cam.eye.z)
         p.setVec3("uLightDir", lightDir.x, lightDir.y, lightDir.z)
-        p.setVec3("uLightColor", 3.10f, 2.72f, 2.14f)
+        p.setVec3("uLightColor", 2.62f, 2.34f, 1.90f)
         val fill = GlMath.normalize(0.62f, 0.42f, -0.58f)
         p.setVec3("uFillDir", fill.x, fill.y, fill.z)
-        p.setVec3("uFillColor", 0.42f, 0.55f, 0.76f)
+        p.setVec3("uFillColor", 0.66f, 0.80f, 0.98f)
         p.setVec3("uPointPos", 0.15f, 4.25f, 0.55f)
         val pulse = 0.95f + 0.05f * kotlin.math.sin((nowNanos / 1_000_000_000f) * 0.9f).toFloat()
-        p.setVec3("uPointColor", 1.80f * pulse, 1.42f * pulse, 0.92f * pulse)
-        p.setVec3("uAmbientSky", 0.115f, 0.145f, 0.132f)
-        p.setVec3("uAmbientGround", 0.028f, 0.038f, 0.031f)
+        p.setVec3("uPointColor", 1.65f * pulse, 1.38f * pulse, 1.00f * pulse)
+        p.setVec3("uAmbientSky", 0.190f, 0.228f, 0.208f)
+        p.setVec3("uAmbientGround", 0.074f, 0.092f, 0.080f)
         p.setVec2("uShadowTexel", 1f / shadowSize, 1f / shadowSize)
     }
 
@@ -915,7 +915,9 @@ void main() {
     float shadow = shadowFactor(vShadowCoord, bias);
 
     vec3 color = vec3(0.0);
-    color += evalLight(N, V, uLightDir, uLightColor, albedo, rough, f0, shadow);
+    // 阴影里保留部分主光与更高环境光，降低明暗反差，避免画面发闷发黑
+    float keyShadow = mix(0.40, 1.0, shadow);
+    color += evalLight(N, V, uLightDir, uLightColor, albedo, rough, f0, keyShadow);
     color += evalLight(N, V, uFillDir, uFillColor, albedo, rough, f0, 1.0);
 
     vec3 lp = uPointPos - vWorld;
@@ -927,21 +929,21 @@ void main() {
     // 半球环境漫反射：阴影区环境光也略收一点，避免物体贴地发飘
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi);
-    color += albedo * ambient * (0.6 + 0.4 * shadow);
+    color += albedo * ambient * (0.82 + 0.18 * shadow);
 
     // 环境镜面反射（掠射角增强，粗糙度越高越暗越散）
     vec3 R = reflect(-V, N);
     vec3 env = envMap(R, rough);
     float NoV = max(dot(N, V), 0.0);
     vec3 Fenv = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - NoV, 5.0);
-    color += env * Fenv * (0.55 + 0.45 * shadow);
+    color += env * Fenv * (0.8 + 0.2 * shadow);
 
     // 绒面/皮革的掠射柔光（sheen）
     float fres = pow(1.0 - NoV, 3.0);
-    color += (albedo * 1.7 + vec3(0.012, 0.018, 0.015)) * uSheen * fres * (0.45 + 0.55 * shadow);
+    color += (albedo * 1.7 + vec3(0.012, 0.018, 0.015)) * uSheen * fres * (0.68 + 0.32 * shadow);
 
     // ACES 电影级色调映射 + sRGB
-    color *= 1.02;
+    color *= 1.08;
     vec3 mapped = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
     mapped = clamp(mapped, 0.0, 1.0);
     fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), tex.a * uTint.a);
@@ -995,19 +997,19 @@ void main() {
     vec2 p = uv - vec2(0.5, 0.44);
     p.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(p);
-    vec3 top = vec3(0.038, 0.160, 0.114);
-    vec3 bottom = vec3(0.007, 0.024, 0.017);
+    vec3 top = vec3(0.060, 0.205, 0.152);
+    vec3 bottom = vec3(0.018, 0.058, 0.043);
     vec3 col = mix(bottom, top, smoothstep(0.0, 1.0, uv.y));
     // 牌桌上方台灯的暖色光晕
     vec2 lampUv = (uv - vec2(0.5, 0.34)) * vec2(0.82, 1.18);
     float halo = exp(-pow(length(lampUv) * 1.75, 1.45) * 2.2);
-    col += vec3(0.155, 0.118, 0.062) * halo * (0.92 + 0.04 * sin(uTime * 0.5));
+    col += vec3(0.130, 0.102, 0.056) * halo * (0.92 + 0.04 * sin(uTime * 0.5));
     // 牌桌绿色环境的柔和反射
     float glow = exp(-r * r * 2.3);
-    col += vec3(0.095, 0.245, 0.168) * glow * (0.76 + 0.035 * sin(uTime * 0.6));
+    col += vec3(0.082, 0.205, 0.142) * glow * (0.76 + 0.035 * sin(uTime * 0.6));
     // 暗角与轻微胶片颗粒，避免大面积渐变色带
-    float vig = smoothstep(0.28, 1.06, length(uv - 0.5));
-    col *= 1.0 - 0.56 * vig;
+    float vig = smoothstep(0.32, 1.08, length(uv - 0.5));
+    col *= 1.0 - 0.34 * vig;
     float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     col += (n - 0.5) * (1.2 / 255.0);
     fragColor = vec4(max(col, vec3(0.0)), 1.0);

@@ -683,14 +683,14 @@ object Table3DTextures {
         // 靠近护栏的内沿自然压暗，模拟护栏遮挡与绒面倒伏
         val edgeShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.argb(46, 0, 12, 7)
+            color = Color.argb(28, 0, 12, 7)
             strokeWidth = 34f
             maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawOval(RectF(8f, 10f, lw - 8f, lh - 10f), edgeShade)
         val edgeShade2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = Color.argb(26, 0, 10, 6)
+            color = Color.argb(14, 0, 10, 6)
             strokeWidth = 60f
             maskFilter = BlurMaskFilter(30f, BlurMaskFilter.Blur.NORMAL)
         }
@@ -806,7 +806,7 @@ object Table3DTextures {
         val h = 512
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val base = Color.rgb(33, 20, 13)
+        val base = Color.rgb(49, 32, 22)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
@@ -868,7 +868,7 @@ object Table3DTextures {
             c.drawPath(path, paint(Color.argb(10, 255, 225, 190), Paint.Style.STROKE).apply { strokeWidth = 0.8f })
         }
         // 上下边缘压边沟槽
-        val grooveColor = Color.argb(120, 0, 0, 0)
+        val grooveColor = Color.argb(90, 0, 0, 0)
         c.drawLine(0f, 22f, w.toFloat(), 22f, paint(grooveColor).apply { strokeWidth = 3.5f })
         c.drawLine(0f, 25f, w.toFloat(), 25f, paint(Color.argb(28, 255, 225, 190)).apply { strokeWidth = 1.4f })
         c.drawLine(0f, h - 24f, w.toFloat(), h - 24f, paint(grooveColor).apply { strokeWidth = 3.5f })
