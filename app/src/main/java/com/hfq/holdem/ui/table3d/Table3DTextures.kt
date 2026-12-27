@@ -398,8 +398,8 @@ object Table3DTextures {
             100 -> Color.rgb(192, 57, 43)
             50 -> Color.rgb(46, 158, 91)
             20 -> Color.rgb(46, 111, 217)
-            10 -> Color.rgb(39, 37, 35)
-            else -> Color.rgb(80, 77, 72)
+            10 -> Color.rgb(42, 39, 37)
+            else -> Color.rgb(84, 80, 74)
         }
         val bmp = Bitmap.createBitmap(CHIP_ATLAS_SIZE, CHIP_ATLAS_SIZE, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -439,37 +439,48 @@ object Table3DTextures {
             c.drawCircle(x, y, 0.8f + srnd.nextFloat() * 1.4f, paint(col))
         }
         // 8 个米色边沿嵌块（与正面 8 个等分位置对应）
-        val cream = Color.rgb(232, 222, 200)
+        // 侧面车削细纹（拉丝模具留下的极淡横向环纹）
+        repeat(14) {
+            val y = sideTop + 10f + it * 8.2f
+            val dark = it % 2 == 0
+            c.drawLine(
+                0f, y, 1024f, y,
+                paint(if (dark) Color.argb(8, 0, 0, 0) else Color.argb(6, 255, 245, 225)).apply { strokeWidth = 1.2f },
+            )
+        }
+        val cream = Color.rgb(216, 204, 180)
         for (i in 0 until 8) {
             val cx = (i + 0.5f) * 128f
-            val left = cx - 18.5f
-            val right = cx + 18.5f
+            val left = cx - 16.5f
+            val right = cx + 16.5f
             val spot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     left, 0f, right, 0f,
                     intArrayOf(
-                        Color.argb(215, 195, 182, 158),
+                        Color.argb(225, 176, 162, 138),
                         cream,
-                        Color.rgb(240, 233, 216),
-                        Color.argb(215, 195, 182, 158),
+                        Color.rgb(228, 218, 196),
+                        Color.argb(225, 176, 162, 138),
                     ),
                     floatArrayOf(0f, 0.24f, 0.68f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
-            val r = 3f
-            c.drawRoundRect(RectF(left, sideTop + 1.5f, right, sideTop + sideH - 1.5f), r, r, spot)
+            val r = 2.5f
+            c.drawRoundRect(RectF(left, sideTop + 2f, right, sideTop + sideH - 2f), r, r, spot)
             // 嵌块边缘暗线（压入黏土的凹槽）
             c.drawRoundRect(
-                RectF(left, sideTop + 1.5f, right, sideTop + sideH - 1.5f), r, r,
-                paint(Color.argb(60, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 1.8f },
+                RectF(left, sideTop + 2f, right, sideTop + sideH - 2f), r, r,
+                paint(Color.argb(72, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 1.8f },
             )
-            c.drawLine(left + 3.5f, sideTop + 6f, left + 3.5f, sideTop + sideH - 6f, paint(Color.argb(34, 255, 255, 255)).apply { strokeWidth = 1.2f })
+            // 嵌块顶部轻微阴影、底部受光
+            c.drawRect(left + 2f, sideTop + 3f, right - 2f, sideTop + 13f, paint(Color.argb(22, 0, 0, 0)))
+            c.drawLine(left + 3.2f, sideTop + 8f, left + 3.2f, sideTop + sideH - 8f, paint(Color.argb(28, 255, 255, 255)).apply { strokeWidth = 1.1f })
         }
         // 侧面上下倒角明暗线
-        c.drawRect(0f, sideTop, 1024f, sideTop + 3f, paint(Color.argb(76, 0, 0, 0)))
-        c.drawRect(0f, sideTop + 3f, 1024f, sideTop + 6f, paint(Color.argb(22, 255, 245, 225)))
-        c.drawRect(0f, sideTop + sideH - 5f, 1024f, sideTop + sideH, paint(Color.argb(90, 0, 0, 0)))
+        c.drawRect(0f, sideTop, 1024f, sideTop + 3f, paint(Color.argb(58, 0, 0, 0)))
+        c.drawRect(0f, sideTop + 3f, 1024f, sideTop + 5.5f, paint(Color.argb(16, 255, 245, 225)))
+        c.drawRect(0f, sideTop + sideH - 4f, 1024f, sideTop + sideH, paint(Color.argb(66, 0, 0, 0)))
         return bmp
     }
 
@@ -489,53 +500,93 @@ object Table3DTextures {
         }
         c.drawCircle(cx, cy, 126f, basePaint)
 
-        // 极细黏土颗粒：只用低对比暗点，避免黑色筹码出现白色噪点
+        // 黏土复合材质的柔和色斑（大块低对比，模拟真实压模色差）
         val rnd = Random(denom * 733 + 11)
-        repeat(500) {
+        repeat(18) {
+            val a = rnd.nextFloat() * 2f * PI.toFloat()
+            val r = kotlin.math.sqrt(rnd.nextFloat()) * 108f
+            val br = 14f + rnd.nextFloat() * 26f
+            val light = rnd.nextBoolean()
+            val col = if (light) Color.argb(5 + rnd.nextInt(5), 255, 240, 215) else Color.argb(5 + rnd.nextInt(6), 0, 0, 0)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(cx + cos(a) * r, cy + sin(a) * r, br, col, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            }
+            c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, br, p)
+        }
+        // 表面压模同心细纹（极淡）
+        for (rr in listOf(87f, 91f, 95f)) {
+            c.drawCircle(
+                cx, cy, rr,
+                paint(Color.argb(8, 255, 248, 232), Paint.Style.STROKE).apply { strokeWidth = 1.1f },
+            )
+        }
+        // 极细黏土颗粒：只用低对比暗点，避免黑色筹码出现白色噪点
+        repeat(420) {
             val a = rnd.nextFloat() * 2f * PI.toFloat()
             val r = kotlin.math.sqrt(rnd.nextFloat()) * 121f
-            val col = Color.argb(4 + rnd.nextInt(6), 0, 0, 0)
-            c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, 0.5f + rnd.nextFloat() * 1.1f, paint(col))
+            val col = Color.argb(4 + rnd.nextInt(5), 0, 0, 0)
+            c.drawCircle(cx + cos(a) * r, cy + sin(a) * r, 0.6f + rnd.nextFloat() * 1.2f, paint(col))
         }
 
-        // 外圈 8 块米色嵌块：柔和凹槽 + 干净圆角嵌片
-        val spotRect = RectF(cx - 103f, cy - 103f, cx + 103f, cy + 103f)
-        val spotShadow = paint(Color.argb(56, 0, 0, 0), Paint.Style.STROKE).apply {
-            strokeWidth = 24f
+        // 外圈 8 块米色嵌块：靠近外沿、更真实的比例，带偏移投影与柔和受光
+        val spotR = 109f
+        val spotShadowRect = RectF(cx - spotR + 0.9f, cy - spotR + 1.2f, cx + spotR + 0.9f, cy + spotR + 1.2f)
+        val spotRect = RectF(cx - spotR, cy - spotR, cx + spotR, cy + spotR)
+        val spotShadow = paint(Color.argb(58, 0, 0, 0), Paint.Style.STROKE).apply {
+            strokeWidth = 20.5f
             strokeCap = Paint.Cap.ROUND
         }
         for (i in 0 until 8) {
-            c.drawArc(spotRect, i * 45f - 8.2f, 16.4f, false, spotShadow)
+            c.drawArc(spotShadowRect, i * 45f - 6.7f, 13.4f, false, spotShadow)
         }
-        val spotPaint = paint(withAlpha(cream, 0.96f), Paint.Style.STROKE).apply {
-            strokeWidth = 20f
+        val spotPaint = paint(withAlpha(cream, 0.97f), Paint.Style.STROKE).apply {
+            strokeWidth = 17.0f
             strokeCap = Paint.Cap.ROUND
         }
         for (i in 0 until 8) {
-            c.drawArc(spotRect, i * 45f - 8.2f, 16.4f, false, spotPaint)
+            c.drawArc(spotRect, i * 45f - 6.7f, 13.4f, false, spotPaint)
         }
-        // 嵌块内的高光细线（更细更柔和）
-        val spotRectHi = RectF(cx - 105.5f, cy - 105.5f, cx + 105.5f, cy + 105.5f)
+        // 嵌块内部高光细线
+        val spotRectHi = RectF(cx - spotR + 1.2f, cy - spotR + 1.2f, cx + spotR - 1.2f, cy + spotR - 1.2f)
         for (i in 0 until 8) {
             c.drawArc(
-                spotRectHi, i * 45f - 6.2f, 12.4f, false,
-                paint(Color.argb(42, 255, 255, 255), Paint.Style.STROKE).apply { strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND },
+                spotRectHi, i * 45f - 5.0f, 10.0f, false,
+                paint(Color.argb(34, 255, 255, 255), Paint.Style.STROKE).apply { strokeWidth = 1.4f; strokeCap = Paint.Cap.ROUND },
             )
         }
 
-        // 外圈压模环线与高光
-        c.drawCircle(cx, cy, 122f, paint(Color.argb(135, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 2.4f })
-        c.drawCircle(cx, cy, 117.5f, paint(withAlpha(lighten(base, 0.72f), 0.42f), Paint.Style.STROKE).apply { strokeWidth = 1.4f })
-        // 内圈凹槽（暗线 + 亮边）
-        c.drawCircle(cx, cy, 81f, paint(Color.argb(135, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 4.0f })
-        c.drawCircle(cx, cy, 77.5f, paint(Color.argb(34, 255, 250, 235), Paint.Style.STROKE).apply { strokeWidth = 1.5f })
+        // 外圈压模环线：整体暗环 + 左上受光亮弧 + 右下暗弧（避免平涂圆环）
+        c.drawCircle(cx, cy, 122.5f, paint(Color.argb(125, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 2.6f })
+        c.drawArc(
+            RectF(cx - 118f, cy - 118f, cx + 118f, cy + 118f),
+            172f, 112f, false,
+            paint(withAlpha(lighten(base, 0.82f), 0.45f), Paint.Style.STROKE).apply {
+                strokeWidth = 2.2f
+                maskFilter = BlurMaskFilter(1.0f, BlurMaskFilter.Blur.NORMAL)
+            },
+        )
+        c.drawArc(
+            RectF(cx - 119f, cy - 119f, cx + 119f, cy + 119f),
+            -8f, 86f, false,
+            paint(Color.argb(48, 0, 0, 0), Paint.Style.STROKE).apply {
+                strokeWidth = 2.6f
+                maskFilter = BlurMaskFilter(1.2f, BlurMaskFilter.Blur.NORMAL)
+            },
+        )
+        // 内圈凹槽（暗线 + 左上高光）
+        c.drawCircle(cx, cy, 81f, paint(Color.argb(135, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 3.8f })
+        c.drawArc(
+            RectF(cx - 78.5f, cy - 78.5f, cx + 78.5f, cy + 78.5f),
+            168f, 108f, false,
+            paint(Color.argb(34, 255, 250, 235), Paint.Style.STROKE).apply { strokeWidth = 1.6f },
+        )
 
         // 内芯米白嵌片
         val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 cx - 22f, cy - 26f, 128f,
-                intArrayOf(Color.rgb(255, 253, 245), Color.rgb(238, 228, 206), Color.rgb(209, 196, 169)),
-                floatArrayOf(0f, 0.58f, 1f),
+                intArrayOf(Color.rgb(246, 241, 229), Color.rgb(223, 212, 190), Color.rgb(188, 175, 150)),
+                floatArrayOf(0f, 0.56f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
@@ -579,9 +630,9 @@ object Table3DTextures {
         // 面额数字：带压印阴影与高光
         val label = denom.toString()
         val textSize = when {
-            denom >= 1000 -> 56f
-            denom >= 100 -> 66f
-            else -> 76f
+            denom >= 1000 -> 52f
+            denom >= 100 -> 61f
+            else -> 69f
         }
         fun textPaint(color: Int, stroke: Boolean = false): Paint =
             paint(color, if (stroke) Paint.Style.STROKE else Paint.Style.FILL).apply {
@@ -631,11 +682,11 @@ object Table3DTextures {
             shader = RadialGradient(
                 cx - 30f, cy - 60f, lh * 0.58f,
                 intArrayOf(
-                    Color.rgb(17, 112, 78),
-                    Color.rgb(12, 91, 63),
-                    Color.rgb(8, 65, 45),
-                    Color.rgb(5, 44, 31),
-                    Color.rgb(3, 28, 20),
+                    Color.rgb(17, 103, 73),
+                    Color.rgb(12, 84, 59),
+                    Color.rgb(8, 61, 43),
+                    Color.rgb(5, 41, 29),
+                    Color.rgb(3, 26, 19),
                 ),
                 floatArrayOf(0f, 0.3f, 0.58f, 0.82f, 1f),
                 Shader.TileMode.CLAMP,
@@ -834,18 +885,18 @@ object Table3DTextures {
             c.drawCircle(cx, cy, r, p)
         }
         // 皮革荔枝纹：更大颗但更低对比的柔和纹理，压掉高频噪点避免斜视锯齿
-        repeat(3600) {
+        repeat(4600) {
             val x = rnd.nextFloat() * w
             val y = rnd.nextFloat() * h
             val r = 1.8f + rnd.nextFloat() * 3.8f
             c.drawOval(
                 RectF(x - r * 1.25f + 0.7f, y - r * 0.8f + 0.9f, x + r * 1.25f + 0.7f, y + r * 0.8f + 0.9f),
-                paint(Color.argb(10 + rnd.nextInt(10), 0, 0, 0)),
+                paint(Color.argb(14 + rnd.nextInt(13), 0, 0, 0)),
             )
             if (rnd.nextInt(3) != 0) {
                 c.drawOval(
                     RectF(x - r * 0.85f - 0.5f, y - r * 0.55f - 0.6f, x + r * 0.85f - 0.5f, y + r * 0.55f - 0.6f),
-                    paint(Color.argb(6 + rnd.nextInt(8), 255, 224, 188)),
+                    paint(Color.argb(9 + rnd.nextInt(10), 255, 224, 188)),
                 )
             }
         }
@@ -884,17 +935,17 @@ object Table3DTextures {
         // 两排马鞍缝线（带投影与丝线高光）
         fun stitchRow(y: Float) {
             val dash = android.graphics.DashPathEffect(floatArrayOf(13f, 10f), 0f)
-            val shadow = paint(Color.argb(66, 0, 0, 0), Paint.Style.STROKE).apply {
-                strokeWidth = 5.0f
+            val shadow = paint(Color.argb(88, 0, 0, 0), Paint.Style.STROKE).apply {
+                strokeWidth = 5.2f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
             }
-            val thread = paint(Color.argb(155, 198, 158, 104), Paint.Style.STROKE).apply {
-                strokeWidth = 3.6f
+            val thread = paint(Color.argb(188, 202, 162, 108), Paint.Style.STROKE).apply {
+                strokeWidth = 3.7f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
             }
-            val hi = paint(Color.argb(38, 255, 230, 190), Paint.Style.STROKE).apply {
+            val hi = paint(Color.argb(48, 255, 232, 194), Paint.Style.STROKE).apply {
                 strokeWidth = 1.0f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
@@ -1077,6 +1128,55 @@ object Table3DTextures {
             maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawRoundRect(RectF(22f, 22f, w - 22f, h - 22f), 26f, 26f, inner)
+        return bmp
+    }
+
+    // ------------------------------------------------------------------
+    // 接触阴影贴片（筹码/扑克牌与桌面的环境遮蔽，用来消除悬浮感）
+    // ------------------------------------------------------------------
+
+    fun createChipContactShadowTexture(): Bitmap {
+        val size = 128
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val cx = size * 0.5f
+        val r = size * 0.5f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cx, r,
+                intArrayOf(
+                    Color.argb(115, 0, 0, 0),
+                    Color.argb(98, 0, 0, 0),
+                    Color.argb(58, 0, 0, 0),
+                    Color.argb(16, 0, 0, 0),
+                    Color.argb(0, 0, 0, 0),
+                ),
+                floatArrayOf(0f, 0.45f, 0.72f, 0.88f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawCircle(cx, cx, r, p)
+        return bmp
+    }
+
+    fun createCardContactShadowTexture(): Bitmap {
+        val w = 256
+        val h = 358
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val blur = 15f
+        val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(105, 0, 0, 0)
+            style = Paint.Style.FILL
+            maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        }
+        c.drawRoundRect(RectF(34f, 34f, w - 34f, h - 34f), 26f, 26f, outer)
+        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(62, 0, 0, 0)
+            style = Paint.Style.FILL
+            maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        }
+        c.drawRoundRect(RectF(28f, 28f, w - 28f, h - 28f), 24f, 24f, core)
         return bmp
     }
 }

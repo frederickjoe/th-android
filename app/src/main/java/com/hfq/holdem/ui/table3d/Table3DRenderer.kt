@@ -183,6 +183,8 @@ class PokerTableRenderer(
     private var woodTex = 0
     private var slotTex = 0
     private var glowTex = 0
+    private var chipContactTex = 0
+    private var cardContactTex = 0
     private val chipTextures = HashMap<Int, Int>()
 
     // shadow
@@ -228,6 +230,8 @@ class PokerTableRenderer(
         woodTex = uploadBitmap(Table3DTextures.createWoodTexture(), mipmap = true)
         slotTex = uploadBitmap(Table3DTextures.createCardSlotTexture(), mipmap = false)
         glowTex = uploadBitmap(Table3DTextures.createCardGlowTexture(), mipmap = false)
+        chipContactTex = uploadBitmap(Table3DTextures.createChipContactShadowTexture(), mipmap = false)
+        cardContactTex = uploadBitmap(Table3DTextures.createCardContactShadowTexture(), mipmap = false)
         chipTextures.clear()
         for (denom in CHIP_DENOMS) {
             chipTextures[denom] = uploadBitmap(Table3DTextures.createChipAtlas(denom), mipmap = true)
@@ -361,7 +365,7 @@ class PokerTableRenderer(
         drawMesh(feltMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, railTex)
-        setMaterial(sceneProgram, roughness = 0.54f, f0 = 0.038f, bump = 0.005f, sheen = 0.12f)
+        setMaterial(sceneProgram, roughness = 0.40f, f0 = 0.042f, bump = 0.005f, sheen = 0.16f)
         drawMesh(railMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, woodTex)
@@ -374,6 +378,38 @@ class PokerTableRenderer(
         GLES30.glDepthMask(false)
         sceneProgram.setFloat("uUnlit", 1f)
         sceneProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
+
+        // 接触阴影（环境遮蔽）：先铺在桌面，再由筹码/扑克牌本体遮住中心，只露出贴合边缘的柔和暗晕
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, chipContactTex)
+        val chipShadowSize = TableGeometry.CHIP_DIAMETER * 1.16f
+        scene.forEachChip { chip ->
+            if (chip.y <= 0.010f && !chip.flying) {
+                val m = GlMath.multiply(
+                    GlMath.translation(chip.x, 0.0010f, chip.z),
+                    GlMath.scaling(chipShadowSize, 1f, chipShadowSize),
+                )
+                sceneProgram.setMat4("uModel", m)
+                drawMesh(planeMesh)
+            }
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, cardContactTex)
+        for (c in cards) {
+            if (c.y <= 0.05f) {
+                val m = GlMath.multiply(
+                    GlMath.translation(c.x, 0.0011f, c.z),
+                    GlMath.multiply(
+                        GlMath.rotationY(c.yaw),
+                        GlMath.scaling(
+                            TableGeometry.CARD_W * 1.07f * c.scale,
+                            1f,
+                            TableGeometry.CARD_L * 1.06f * c.scale,
+                        ),
+                    ),
+                )
+                sceneProgram.setMat4("uModel", m)
+                drawMesh(planeMesh)
+            }
+        }
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slotTex)
         for (i in 0 until TableGeometry.BOARD_CARDS) {
@@ -414,7 +450,7 @@ class PokerTableRenderer(
         sceneInstProgram.setInt("uShadowMap", 1)
         sceneInstProgram.setFloat("uUnlit", 0f)
         sceneInstProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        setMaterial(sceneInstProgram, roughness = 0.74f, f0 = 0.030f, bump = 0.0f, sheen = 0.0f)
+        setMaterial(sceneInstProgram, roughness = 0.68f, f0 = 0.032f, bump = 0.0f, sheen = 0.03f)
         for ((denom, data) in chipBatches) {
             if (data.isEmpty()) continue
             val tex = chipTextures[denom] ?: continue
@@ -560,8 +596,11 @@ class PokerTableRenderer(
         GLES30.glBindVertexArray(chipMesh.vao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, chipInstanceVbo)
         GLES30.glEnableVertexAttribArray(3)
-        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 16, 0)
+        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 20, 0)
         GLES30.glVertexAttribDivisor(3, 1)
+        GLES30.glEnableVertexAttribArray(4)
+        GLES30.glVertexAttribPointer(4, 1, GLES30.GL_FLOAT, false, 20, 16)
+        GLES30.glVertexAttribDivisor(4, 1)
         GLES30.glBindVertexArray(0)
     }
 
@@ -653,7 +692,7 @@ class PokerTableRenderer(
             GLES30.GL_DYNAMIC_DRAW,
         )
         GLES30.glBindVertexArray(chipMesh.vao)
-        val count = data.size / 4
+        val count = data.size / 5
         GLES30.glDrawElementsInstanced(
             GLES30.GL_TRIANGLES,
             chipMesh.indexCount,
@@ -671,6 +710,8 @@ class PokerTableRenderer(
             list.add(chip.y + TableGeometry.CHIP_H * 0.5f)
             list.add(chip.z)
             list.add(chip.yaw)
+            // 每枚筹码轻微色差（同一面额也有自然新旧/受光差异）
+            list.add(TableGeometry.pseudoRandom(chip.id * 7919L + 13L))
         }
         val out = HashMap<Int, FloatArray>(lists.size)
         for ((denom, list) in lists) {
@@ -721,12 +762,14 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
 out float vPart;
+out float vTint;
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
     vWorld = wp.xyz;
     vNormal = normalize(mat3(uModel) * aNormal);
     vUv = aUv;
     vPart = 0.0;
+    vTint = 0.5;
     vShadowCoord = uLightViewProj * vec4(wp.xyz + vNormal * 0.004, 1.0);
     gl_Position = uViewProj * wp;
 }
@@ -738,6 +781,7 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec4 aInst;
+layout(location = 4) in float aTint;
 uniform mat4 uViewProj;
 uniform mat4 uLightViewProj;
 out vec3 vWorld;
@@ -745,6 +789,7 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
 out float vPart;
+out float vTint;
 void main() {
     float c = cos(aInst.w);
     float s = sin(aInst.w);
@@ -755,6 +800,7 @@ void main() {
     vNormal = normalize(ln);
     vUv = aUv;
     vPart = 0.0;
+    vTint = aTint;
     vShadowCoord = uLightViewProj * vec4(wp + vNormal * 0.004, 1.0);
     gl_Position = uViewProj * vec4(wp, 1.0);
 }
@@ -776,11 +822,13 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec4 vShadowCoord;
 out float vPart;
+out float vTint;
 void main() {
     vec4 wp = uModel * vec4(aPos, 1.0);
     vWorld = wp.xyz;
     vNormal = normalize(mat3(uModel) * aNormal);
     vPart = aPart;
+    vTint = 0.5;
     if (aPart > 1.5) {
         vUv = mix(uBackRect.xy, uBackRect.zw, aUv);
     } else if (aPart > 0.5) {
@@ -800,6 +848,7 @@ in vec3 vNormal;
 in vec2 vUv;
 in vec4 vShadowCoord;
 in float vPart;
+in float vTint;
 uniform sampler2D uTex;
 uniform sampler2D uShadowMap;
 uniform vec2 uShadowTexel;
@@ -839,7 +888,7 @@ float shadowFactor(vec4 sc, float bias) {
         float fi = float(i);
         float r = sqrt((fi + 0.5) / 16.0);
         float a = fi * 2.39996323 + rot;
-        vec2 off = vec2(cos(a), sin(a)) * r * 1.70 * uShadowTexel;
+        vec2 off = vec2(cos(a), sin(a)) * r * 2.0 * uShadowTexel;
         float d = texture(uShadowMap, p.xy + off).r;
         sum += step(p.z - bias, d);
     }
@@ -913,6 +962,8 @@ void main() {
         return;
     }
     vec3 albedo = pow(max(tex.rgb, vec3(0.0)), vec3(2.2)) * uTint.rgb;
+    // 非筹码材质 vTint=0.5 保持不变；筹码按实例轻微明暗变化
+    albedo *= 0.92 + vTint * 0.16;
     vec3 N0 = normalize(vNormal);
     float height = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
     // 牌背花纹凹凸压到很弱，并提高牌背粗糙度，避免细金纹在缩小时闪烁/锯齿
@@ -936,7 +987,7 @@ void main() {
 
     vec3 color = vec3(0.0);
     // 阴影里保留部分主光与更高环境光，降低明暗反差，避免画面发闷发黑
-    float keyShadow = mix(0.36, 1.0, shadow);
+    float keyShadow = mix(0.24, 1.0, shadow);
     color += evalLight(N, V, uLightDir, uLightColor, albedo, rough, f0, keyShadow);
     color += evalLight(N, V, uFillDir, uFillColor, albedo, rough, f0, 1.0);
 
@@ -949,14 +1000,14 @@ void main() {
     // 半球环境漫反射：阴影区环境光也略收一点，避免物体贴地发飘
     float hemi = N.y * 0.5 + 0.5;
     vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi);
-    color += albedo * ambient * (0.82 + 0.18 * shadow);
+    color += albedo * ambient * (0.88 + 0.12 * shadow);
 
     // 环境镜面反射（掠射角增强，粗糙度越高越暗越散）
     vec3 R = reflect(-V, N);
     vec3 env = envMap(R, rough);
     float NoV = max(dot(N, V), 0.0);
     vec3 Fenv = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - NoV, 5.0);
-    color += env * Fenv * (0.8 + 0.2 * shadow);
+    color += env * Fenv * (0.84 + 0.16 * shadow);
 
     // 绒面/皮革的掠射柔光（sheen）
     float fres = pow(1.0 - NoV, 3.0);

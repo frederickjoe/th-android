@@ -22,7 +22,7 @@ object TableGeometry {
 
     const val CHIP_R = 0.155f
     const val CHIP_DIAMETER = CHIP_R * 2f
-    const val CHIP_H = 0.038f
+    const val CHIP_H = 0.032f
 
     const val CARD_W = 0.42f
     const val CARD_L = 0.588f

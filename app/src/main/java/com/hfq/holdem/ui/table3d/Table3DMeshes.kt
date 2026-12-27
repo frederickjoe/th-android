@@ -184,7 +184,7 @@ object Table3DMeshes {
         val rFace = 0.148f
         val rSide = TableGeometry.CHIP_R
         val halfH = TableGeometry.CHIP_H * 0.5f
-        val bevel = 0.005f
+        val bevel = 0.0045f
         val sideTop = halfH - bevel
         val sideBot = -halfH + bevel
         val sideV0 = 768f / 1024f
@@ -195,8 +195,8 @@ object Table3DMeshes {
 
         // 顶面外圈 + 内凹的中央嵌片（真筹码的白色数字面略低于花边，形成浅碟形）
         val rShoulder = 0.0960f
-        val rRecess = 0.0855f
-        val recessDepth = 0.0065f
+        val rRecess = 0.0865f
+        val recessDepth = 0.0048f
         val uvRShoulder = uvR * (rShoulder / rFace)
         val uvRRecess = uvR * (rRecess / rFace)
         val topRing = IntArray(seg + 1)
