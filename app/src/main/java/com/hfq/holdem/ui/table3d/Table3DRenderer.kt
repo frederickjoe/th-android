@@ -357,15 +357,15 @@ class PokerTableRenderer(
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, feltTex)
         sceneProgram.setMat4("uModel", identity)
-        setMaterial(sceneProgram, roughness = 0.93f, f0 = 0.028f, bump = 0.016f, sheen = 0.34f)
+        setMaterial(sceneProgram, roughness = 0.93f, f0 = 0.028f, bump = 0.004f, sheen = 0.34f)
         drawMesh(feltMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, railTex)
-        setMaterial(sceneProgram, roughness = 0.54f, f0 = 0.038f, bump = 0.026f, sheen = 0.12f)
+        setMaterial(sceneProgram, roughness = 0.54f, f0 = 0.038f, bump = 0.005f, sheen = 0.12f)
         drawMesh(railMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, woodTex)
-        setMaterial(sceneProgram, roughness = 0.30f, f0 = 0.048f, bump = 0.030f, sheen = 0.0f)
+        setMaterial(sceneProgram, roughness = 0.30f, f0 = 0.048f, bump = 0.010f, sheen = 0.0f)
         drawMesh(wallMesh)
 
         // 空卡位 / 获胜高光（半透明贴片）
@@ -581,6 +581,19 @@ class PokerTableRenderer(
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        // 斜视桌面时启用各向异性过滤（设备支持时），显著减少斜向边缘和细纹理的锯齿
+        val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS)
+        if (extensions != null && extensions.contains("GL_EXT_texture_filter_anisotropic")) {
+            val maxAniso = IntArray(1)
+            GLES30.glGetIntegerv(0x84FF, maxAniso, 0)
+            if (maxAniso[0] > 1) {
+                GLES30.glTexParameterf(
+                    GLES30.GL_TEXTURE_2D,
+                    0x84FE,
+                    minOf(maxAniso[0], 8).toFloat(),
+                )
+            }
+        }
         bitmap.recycle()
         return id
     }
@@ -904,7 +917,13 @@ void main() {
     float height = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
     // 牌背花纹凹凸压到很弱，并提高牌背粗糙度，避免细金纹在缩小时闪烁/锯齿
     float backMask = step(1.5, vPart);
-    float bumpScale = uBump * mix(1.0, 0.18, backMask);
+    // 贴图在屏幕上被明显缩小时自动衰减凹凸扰动，避免高频凹凸产生锯齿闪烁
+    vec2 texSize = vec2(textureSize(uTex, 0));
+    vec2 uvDx = dFdx(vUv) * texSize;
+    vec2 uvDy = dFdy(vUv) * texSize;
+    float texelsPerPixel = max(length(uvDx), length(uvDy));
+    float bumpLodFade = 1.0 / (1.0 + texelsPerPixel * 0.35);
+    float bumpScale = uBump * bumpLodFade * mix(1.0, 0.18, backMask);
     vec3 N = perturbNormal(vWorld, N0, height, bumpScale);
     vec3 V = normalize(uCameraPos - vWorld);
     float rough = clamp(uRoughness + backMask * 0.10, 0.045, 1.0);

@@ -657,27 +657,27 @@ object Table3DTextures {
             c.drawCircle(bx, by, r, p)
         }
 
-        // 绒面纤维：方向略有梳理感，叠加明暗细丝
-        repeat(26000) {
+        // 绒面纤维：更少、更长、更低对比，避免细小线条在斜视时出现锯齿感/雪花感
+        repeat(7000) {
             val x = rnd.nextFloat() * lw
             val y = rnd.nextFloat() * lh
-            val len = 0.8f + rnd.nextFloat() * 4.6f
+            val len = 1.4f + rnd.nextFloat() * 4.6f
             val angle = rnd.nextFloat() * PI.toFloat() * 0.55f - 0.2f + (rnd.nextFloat() - 0.5f) * 1.1f
-            val a = 5 + rnd.nextInt(17)
-            val col = if (rnd.nextBoolean()) Color.argb(a, 190, 255, 222) else Color.argb(a + 2, 0, 16, 10)
+            val a = 4 + rnd.nextInt(8)
+            val col = if (rnd.nextBoolean()) Color.argb(a, 190, 255, 222) else Color.argb(a + 1, 0, 16, 10)
             c.drawLine(
                 x, y, x + cos(angle) * len, y + sin(angle) * len,
-                paint(col).apply { strokeWidth = 0.62f + rnd.nextFloat() * 0.3f },
+                paint(col).apply { strokeWidth = 0.9f + rnd.nextFloat() * 0.4f },
             )
         }
-        // 细小绒点
-        repeat(9000) {
+        // 细小绒点（低对比，只保留绒面细腻感）
+        repeat(2400) {
             val x = rnd.nextFloat() * lw
             val y = rnd.nextFloat() * lh
             val light = rnd.nextBoolean()
-            val col = if (light) Color.argb(6 + rnd.nextInt(10), 205, 250, 226)
-            else Color.argb(10 + rnd.nextInt(14), 0, 14, 9)
-            c.drawCircle(x, y, 0.45f + rnd.nextFloat() * 1.05f, paint(col))
+            val col = if (light) Color.argb(3 + rnd.nextInt(5), 205, 250, 226)
+            else Color.argb(5 + rnd.nextInt(7), 0, 14, 9)
+            c.drawCircle(x, y, 0.55f + rnd.nextFloat() * 1.1f, paint(col))
         }
 
         // 靠近护栏的内沿自然压暗，模拟护栏遮挡与绒面倒伏
@@ -833,24 +833,31 @@ object Table3DTextures {
             }
             c.drawCircle(cx, cy, r, p)
         }
-        // 皮革荔枝纹颗粒（每个颗粒带暗边与受光点）
-        repeat(15000) {
+        // 皮革荔枝纹：更大颗但更低对比的柔和纹理，压掉高频噪点避免斜视锯齿
+        repeat(3600) {
             val x = rnd.nextFloat() * w
             val y = rnd.nextFloat() * h
-            val r = 1.0f + rnd.nextFloat() * 3.2f
+            val r = 1.8f + rnd.nextFloat() * 3.8f
             c.drawOval(
-                RectF(x - r * 1.2f + 0.6f, y - r * 0.8f + 0.8f, x + r * 1.2f + 0.6f, y + r * 0.8f + 0.8f),
-                paint(Color.argb(22 + rnd.nextInt(20), 0, 0, 0)),
+                RectF(x - r * 1.25f + 0.7f, y - r * 0.8f + 0.9f, x + r * 1.25f + 0.7f, y + r * 0.8f + 0.9f),
+                paint(Color.argb(10 + rnd.nextInt(10), 0, 0, 0)),
             )
             if (rnd.nextInt(3) != 0) {
                 c.drawOval(
-                    RectF(x - r * 0.8f - 0.4f, y - r * 0.55f - 0.5f, x + r * 0.8f - 0.4f, y + r * 0.55f - 0.5f),
-                    paint(Color.argb(11 + rnd.nextInt(15), 255, 224, 188)),
+                    RectF(x - r * 0.85f - 0.5f, y - r * 0.55f - 0.6f, x + r * 0.85f - 0.5f, y + r * 0.55f - 0.6f),
+                    paint(Color.argb(6 + rnd.nextInt(8), 255, 224, 188)),
                 )
             }
         }
+        // 少量细小毛孔，保持皮革质感但不过分抢眼
+        repeat(2600) {
+            val x = rnd.nextFloat() * w
+            val y = rnd.nextFloat() * h
+            val r = 0.8f + rnd.nextFloat() * 1.0f
+            c.drawCircle(x, y, r, paint(Color.argb(4 + rnd.nextInt(5), 0, 0, 0)))
+        }
         // 细褶皱纹
-        repeat(130) {
+        repeat(72) {
             val x0 = rnd.nextFloat() * w
             val y0 = rnd.nextFloat() * h
             val len = 26f + rnd.nextFloat() * 150f
@@ -864,8 +871,8 @@ object Table3DTextures {
                 py += (rnd.nextFloat() - 0.5f) * 12f
                 path.lineTo(px, py)
             }
-            c.drawPath(path, paint(Color.argb(20, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 1.4f })
-            c.drawPath(path, paint(Color.argb(10, 255, 225, 190), Paint.Style.STROKE).apply { strokeWidth = 0.8f })
+            c.drawPath(path, paint(Color.argb(12, 0, 0, 0), Paint.Style.STROKE).apply { strokeWidth = 1.6f })
+            c.drawPath(path, paint(Color.argb(7, 255, 225, 190), Paint.Style.STROKE).apply { strokeWidth = 0.9f })
         }
         // 上下边缘压边沟槽
         val grooveColor = Color.argb(90, 0, 0, 0)
@@ -877,18 +884,18 @@ object Table3DTextures {
         // 两排马鞍缝线（带投影与丝线高光）
         fun stitchRow(y: Float) {
             val dash = android.graphics.DashPathEffect(floatArrayOf(13f, 10f), 0f)
-            val shadow = paint(Color.argb(110, 0, 0, 0), Paint.Style.STROKE).apply {
-                strokeWidth = 5.4f
+            val shadow = paint(Color.argb(66, 0, 0, 0), Paint.Style.STROKE).apply {
+                strokeWidth = 5.0f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
             }
-            val thread = paint(Color.argb(205, 198, 158, 104), Paint.Style.STROKE).apply {
+            val thread = paint(Color.argb(155, 198, 158, 104), Paint.Style.STROKE).apply {
                 strokeWidth = 3.6f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
             }
-            val hi = paint(Color.argb(70, 255, 230, 190), Paint.Style.STROKE).apply {
-                strokeWidth = 1.1f
+            val hi = paint(Color.argb(38, 255, 230, 190), Paint.Style.STROKE).apply {
+                strokeWidth = 1.0f
                 pathEffect = dash
                 strokeCap = Paint.Cap.ROUND
             }
@@ -978,13 +985,13 @@ object Table3DTextures {
             }
         }
         // 导管细孔
-        repeat(1800) {
+        repeat(800) {
             val x = rnd.nextFloat() * w
             val y = rnd.nextFloat() * h
-            val len = 4f + rnd.nextFloat() * 18f
+            val len = 6f + rnd.nextFloat() * 22f
             c.drawLine(
                 x, y, x + len, y + (rnd.nextFloat() - 0.5f) * 2f,
-                paint(Color.argb(18 + rnd.nextInt(18), 0, 0, 0)).apply { strokeWidth = 0.8f + rnd.nextFloat() * 1.2f },
+                paint(Color.argb(10 + rnd.nextInt(10), 0, 0, 0)).apply { strokeWidth = 1.0f + rnd.nextFloat() * 1.4f },
             )
         }
         // 清漆高光与底部压暗
