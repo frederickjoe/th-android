@@ -188,7 +188,7 @@ class PokerTableRenderer(
     // shadow
     private var shadowFbo = 0
     private var shadowTex = 0
-    private val shadowSize = 1024
+    private val shadowSize = 2048
     private lateinit var lightViewProj: FloatArray
     private lateinit var lightDir: Vec3
 
@@ -357,18 +357,15 @@ class PokerTableRenderer(
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, feltTex)
         sceneProgram.setMat4("uModel", identity)
-        sceneProgram.setFloat("uSpecStrength", 0.07f)
-        sceneProgram.setFloat("uShininess", 16f)
+        setMaterial(sceneProgram, roughness = 0.93f, f0 = 0.028f, bump = 0.016f, sheen = 0.34f)
         drawMesh(feltMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, railTex)
-        sceneProgram.setFloat("uSpecStrength", 0.32f)
-        sceneProgram.setFloat("uShininess", 30f)
+        setMaterial(sceneProgram, roughness = 0.54f, f0 = 0.038f, bump = 0.026f, sheen = 0.12f)
         drawMesh(railMesh)
 
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, woodTex)
-        sceneProgram.setFloat("uSpecStrength", 0.20f)
-        sceneProgram.setFloat("uShininess", 38f)
+        setMaterial(sceneProgram, roughness = 0.30f, f0 = 0.048f, bump = 0.030f, sheen = 0.0f)
         drawMesh(wallMesh)
 
         // 空卡位 / 获胜高光（半透明贴片）
@@ -417,8 +414,7 @@ class PokerTableRenderer(
         sceneInstProgram.setInt("uShadowMap", 1)
         sceneInstProgram.setFloat("uUnlit", 0f)
         sceneInstProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        sceneInstProgram.setFloat("uSpecStrength", 0.58f)
-        sceneInstProgram.setFloat("uShininess", 72f)
+        setMaterial(sceneInstProgram, roughness = 0.38f, f0 = 0.052f, bump = 0.052f, sheen = 0.0f)
         for ((denom, data) in chipBatches) {
             if (data.isEmpty()) continue
             val tex = chipTextures[denom] ?: continue
@@ -433,8 +429,7 @@ class PokerTableRenderer(
         cardProgram.setInt("uShadowMap", 1)
         cardProgram.setFloat("uUnlit", 0f)
         cardProgram.setVec4("uTint", 1f, 1f, 1f, 1f)
-        cardProgram.setFloat("uSpecStrength", 0.10f)
-        cardProgram.setFloat("uShininess", 24f)
+        setMaterial(cardProgram, roughness = 0.42f, f0 = 0.036f, bump = 0.015f, sheen = 0.03f)
         cardProgram.setVec4("uFaceRect", 0f, 0f, 0.125f, 0.1429f)
         val backRect = cardCellRect(Table3DTextures.CARD_BACK_CELL)
         cardProgram.setVec4("uBackRect", backRect[0], backRect[1], backRect[2], backRect[3])
@@ -493,20 +488,27 @@ class PokerTableRenderer(
         cardHitRegions = regions
     }
 
+    private fun setMaterial(p: GlProgram, roughness: Float, f0: Float, bump: Float, sheen: Float) {
+        p.setFloat("uRoughness", roughness)
+        p.setFloat("uF0", f0)
+        p.setFloat("uBump", bump)
+        p.setFloat("uSheen", sheen)
+    }
+
     private fun applyGlobals(p: GlProgram, cam: CameraMatrices, nowNanos: Long) {
         p.setMat4("uViewProj", cam.viewProj)
         p.setMat4("uLightViewProj", lightViewProj)
         p.setVec3("uCameraPos", cam.eye.x, cam.eye.y, cam.eye.z)
         p.setVec3("uLightDir", lightDir.x, lightDir.y, lightDir.z)
-        p.setVec3("uLightColor", 1.10f, 1.00f, 0.86f)
+        p.setVec3("uLightColor", 3.10f, 2.72f, 2.14f)
         val fill = GlMath.normalize(0.62f, 0.42f, -0.58f)
         p.setVec3("uFillDir", fill.x, fill.y, fill.z)
-        p.setVec3("uFillColor", 0.085f, 0.115f, 0.165f)
-        p.setVec3("uPointPos", 0.15f, 3.5f, 0.65f)
+        p.setVec3("uFillColor", 0.42f, 0.55f, 0.76f)
+        p.setVec3("uPointPos", 0.15f, 4.25f, 0.55f)
         val pulse = 0.95f + 0.05f * kotlin.math.sin((nowNanos / 1_000_000_000f) * 0.9f).toFloat()
-        p.setVec3("uPointColor", 0.30f * pulse, 0.25f * pulse, 0.16f * pulse)
-        p.setVec3("uAmbientSky", 0.145f, 0.19f, 0.165f)
-        p.setVec3("uAmbientGround", 0.032f, 0.044f, 0.04f)
+        p.setVec3("uPointColor", 1.80f * pulse, 1.42f * pulse, 0.92f * pulse)
+        p.setVec3("uAmbientSky", 0.115f, 0.145f, 0.132f)
+        p.setVec3("uAmbientGround", 0.028f, 0.038f, 0.031f)
         p.setVec2("uShadowTexel", 1f / shadowSize, 1f / shadowSize)
     }
 
@@ -790,25 +792,98 @@ uniform vec3 uPointPos;
 uniform vec3 uPointColor;
 uniform vec3 uAmbientSky;
 uniform vec3 uAmbientGround;
-uniform float uSpecStrength;
-uniform float uShininess;
+uniform float uRoughness;
+uniform float uF0;
+uniform float uBump;
+uniform float uSheen;
 uniform vec4 uTint;
 uniform float uUnlit;
 out vec4 fragColor;
 
-float shadowFactor(vec4 sc) {
+const float PI = 3.14159265;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float shadowFactor(vec4 sc, float bias) {
     vec3 p = sc.xyz / sc.w;
     p = p * 0.5 + 0.5;
     if (p.z > 1.0 || p.z < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float bias = 0.0016;
+    // 16 点 Vogel 圆盘 PCF + 每像素随机旋转，柔化阴影边缘且避免条带
+    float rot = hash12(gl_FragCoord.xy) * 6.2831853;
     float sum = 0.0;
-    for (int x = -1; x <= 1; x++) {
-        for (int y = -1; y <= 1; y++) {
-            float d = texture(uShadowMap, p.xy + vec2(float(x), float(y)) * uShadowTexel).r;
-            sum += (p.z - bias > d) ? 0.0 : 1.0;
-        }
+    for (int i = 0; i < 16; i++) {
+        float fi = float(i);
+        float r = sqrt((fi + 0.5) / 16.0);
+        float a = fi * 2.39996323 + rot;
+        vec2 off = vec2(cos(a), sin(a)) * r * 1.85 * uShadowTexel;
+        float d = texture(uShadowMap, p.xy + off).r;
+        sum += step(p.z - bias, d);
     }
-    return sum / 9.0;
+    return sum / 16.0;
+}
+
+// 屏幕空间导数扰动法线（Mikkelsen bump mapping）：无需切线/法线贴图，
+// 直接用材质贴图的明度梯度给纸面、皮革、绒面、木纹和筹码增加立体凹凸。
+vec3 perturbNormal(vec3 pos, vec3 n, float height, float strength) {
+    if (strength <= 0.0001) return n;
+    vec3 dpdx = dFdx(pos);
+    vec3 dpdy = dFdy(pos);
+    float dhdx = dFdx(height) * strength;
+    float dhdy = dFdy(height) * strength;
+    vec3 r1 = cross(dpdy, n);
+    vec3 r2 = cross(n, dpdx);
+    float det = dot(dpdx, r1);
+    if (abs(det) < 1e-12) return n;
+    vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+    return normalize(abs(det) * n - grad);
+}
+
+float D_GGX(float NoH, float a) {
+    float a2 = a * a;
+    float d = NoH * NoH * (a2 - 1.0) + 1.0;
+    return a2 / (PI * d * d + 1e-6);
+}
+
+float V_SmithGGX(float NoV, float NoL, float a) {
+    float a2 = a * a;
+    float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+    float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+    return 0.5 / (gv + gl + 1e-5);
+}
+
+vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float rough, vec3 f0, float shadow) {
+    float NoL = max(dot(N, L), 0.0);
+    if (NoL <= 0.0 || shadow <= 0.0) return vec3(0.0);
+    vec3 H = normalize(V + L);
+    float NoV = max(dot(N, V), 1e-4);
+    float NoH = max(dot(N, H), 0.0);
+    float VoH = max(dot(V, H), 0.0);
+    float a = rough * rough;
+    float D = D_GGX(NoH, a);
+    float Vis = V_SmithGGX(NoV, NoL, a);
+    vec3 F = f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
+    vec3 spec = F * D * Vis;
+    vec3 diff = albedo * (1.0 - F) / PI;
+    return (diff + spec) * radiance * NoL * shadow;
+}
+
+// 程序化摄影棚环境反射：顶部暖色主光柔光箱 + 冷色补光 + 牌桌绿色回弹
+vec3 envMap(vec3 dir, float rough) {
+    vec3 col = mix(vec3(0.014, 0.022, 0.019), vec3(0.085, 0.115, 0.105), smoothstep(-0.55, 0.9, dir.y));
+    vec3 keyDir = normalize(uLightDir);
+    float kd = max(dot(dir, keyDir), 0.0);
+    float sharp = mix(120.0, 4.0, rough);
+    col += vec3(1.25, 1.04, 0.78) * pow(kd, sharp) * mix(1.9, 0.45, rough);
+    vec3 l2 = normalize(vec3(0.30, 0.95, -0.32));
+    float k2 = max(dot(dir, l2), 0.0);
+    col += vec3(0.48, 0.62, 0.75) * pow(k2, mix(46.0, 3.0, rough)) * mix(0.85, 0.22, rough);
+    float bounce = smoothstep(0.3, -0.75, dir.y);
+    col += vec3(0.08, 0.19, 0.12) * bounce * 0.55;
+    return col;
 }
 
 void main() {
@@ -817,28 +892,49 @@ void main() {
         fragColor = vec4(tex.rgb * uTint.rgb, tex.a * uTint.a);
         return;
     }
-    vec3 base = pow(max(tex.rgb, vec3(0.0)), vec3(2.2)) * uTint.rgb;
-    vec3 N = normalize(vNormal);
+    vec3 albedo = pow(max(tex.rgb, vec3(0.0)), vec3(2.2)) * uTint.rgb;
+    vec3 N0 = normalize(vNormal);
+    float height = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 N = perturbNormal(vWorld, N0, height, uBump);
     vec3 V = normalize(uCameraPos - vWorld);
-    float shadow = shadowFactor(vShadowCoord);
-    float ndl = max(dot(N, uLightDir), 0.0);
-    vec3 H = normalize(uLightDir + V);
-    float spec = pow(max(dot(N, H), 0.0), uShininess) * uSpecStrength;
+    float rough = clamp(uRoughness, 0.045, 1.0);
+    vec3 f0 = vec3(uF0);
+
+    float NoLKey = max(dot(N0, uLightDir), 0.0);
+    float bias = mix(0.0026, 0.00065, NoLKey);
+    float shadow = shadowFactor(vShadowCoord, bias);
+
+    vec3 color = vec3(0.0);
+    color += evalLight(N, V, uLightDir, uLightColor, albedo, rough, f0, shadow);
+    color += evalLight(N, V, uFillDir, uFillColor, albedo, rough, f0, 1.0);
+
     vec3 lp = uPointPos - vWorld;
     float dist2 = dot(lp, lp);
     vec3 Lp = normalize(lp);
-    float atten = 1.0 / (1.0 + 0.22 * dist2);
-    float pndl = max(dot(N, Lp), 0.0);
-    vec3 Hp = normalize(Lp + V);
-    float pspec = pow(max(dot(N, Hp), 0.0), uShininess) * uSpecStrength * 0.55;
-    float fillD = max(dot(N, uFillDir), 0.0);
-    vec3 amb = mix(uAmbientGround, uAmbientSky, N.y * 0.5 + 0.5);
-    vec3 color = base * (amb + uLightColor * (ndl * shadow) + uFillColor * fillD + uPointColor * (pndl * atten));
-    color += (uLightColor * (spec * shadow) + uPointColor * (pspec * atten)) * (0.25 + 0.75 * base);
-    float rim = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-    color += vec3(0.06, 0.09, 0.07) * rim * shadow;
-    color = color / (color + vec3(0.68)) * 1.27;
-    fragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), tex.a * uTint.a);
+    float atten = 1.0 / (1.0 + 0.32 * dist2);
+    color += evalLight(N, V, Lp, uPointColor * atten, albedo, rough, f0, 1.0);
+
+    // 半球环境漫反射：阴影区环境光也略收一点，避免物体贴地发飘
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi);
+    color += albedo * ambient * (0.6 + 0.4 * shadow);
+
+    // 环境镜面反射（掠射角增强，粗糙度越高越暗越散）
+    vec3 R = reflect(-V, N);
+    vec3 env = envMap(R, rough);
+    float NoV = max(dot(N, V), 0.0);
+    vec3 Fenv = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - NoV, 5.0);
+    color += env * Fenv * (0.55 + 0.45 * shadow);
+
+    // 绒面/皮革的掠射柔光（sheen）
+    float fres = pow(1.0 - NoV, 3.0);
+    color += (albedo * 1.7 + vec3(0.012, 0.018, 0.015)) * uSheen * fres * (0.45 + 0.55 * shadow);
+
+    // ACES 电影级色调映射 + sRGB
+    color *= 1.02;
+    vec3 mapped = (color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14);
+    mapped = clamp(mapped, 0.0, 1.0);
+    fragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), tex.a * uTint.a);
 }
 """
 
@@ -889,14 +985,22 @@ void main() {
     vec2 p = uv - vec2(0.5, 0.44);
     p.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(p);
-    vec3 top = vec3(0.040, 0.150, 0.108);
-    vec3 bottom = vec3(0.010, 0.032, 0.023);
+    vec3 top = vec3(0.038, 0.160, 0.114);
+    vec3 bottom = vec3(0.007, 0.024, 0.017);
     vec3 col = mix(bottom, top, smoothstep(0.0, 1.0, uv.y));
-    vec3 glow = vec3(0.10, 0.24, 0.17) * (0.72 + 0.04 * sin(uTime * 0.6));
-    col += glow * exp(-r * r * 2.1);
-    float vig = smoothstep(0.32, 1.05, length(uv - 0.5));
-    col *= 1.0 - 0.5 * vig;
-    fragColor = vec4(col, 1.0);
+    // 牌桌上方台灯的暖色光晕
+    vec2 lampUv = (uv - vec2(0.5, 0.34)) * vec2(0.82, 1.18);
+    float halo = exp(-pow(length(lampUv) * 1.75, 1.45) * 2.2);
+    col += vec3(0.155, 0.118, 0.062) * halo * (0.92 + 0.04 * sin(uTime * 0.5));
+    // 牌桌绿色环境的柔和反射
+    float glow = exp(-r * r * 2.3);
+    col += vec3(0.095, 0.245, 0.168) * glow * (0.76 + 0.035 * sin(uTime * 0.6));
+    // 暗角与轻微胶片颗粒，避免大面积渐变色带
+    float vig = smoothstep(0.28, 1.06, length(uv - 0.5));
+    col *= 1.0 - 0.56 * vig;
+    float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    col += (n - 0.5) * (1.2 / 255.0);
+    fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
 """
     }

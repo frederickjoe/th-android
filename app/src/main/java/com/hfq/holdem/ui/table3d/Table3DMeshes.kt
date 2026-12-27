@@ -62,7 +62,7 @@ class MeshBuilder(strideFloats: Int) {
 object Table3DMeshes {
     fun buildFeltDisk(): StandardMeshData {
         val b = MeshBuilder(8)
-        val segments = 128
+        val segments = 192
         val center = b.vertexStandard(0f, 0f, 0f, 0f, 1f, 0f, 0.5f, 0.5f)
         val rim = IntArray(segments + 1)
         for (i in 0..segments) {
@@ -77,17 +77,27 @@ object Table3DMeshes {
         return b.toStandard()
     }
 
-    /** 护栏剖面：(t 从内缘 0 到外缘 1, y)。 */
+    /** 护栏剖面：(t 从内缘 0 到外缘 1, y)，圆润的马鞍皮包边。 */
     private val railProfile = listOf(
-        0.000f to -0.10f,
-        0.000f to 0.065f,
-        0.030f to 0.145f,
-        0.160f to 0.210f,
+        0.000f to -0.100f,
+        0.000f to 0.036f,
+        0.005f to 0.082f,
+        0.016f to 0.124f,
+        0.042f to 0.163f,
+        0.088f to 0.194f,
+        0.160f to 0.216f,
+        0.260f to 0.229f,
+        0.380f to 0.236f,
         0.500f to 0.238f,
-        0.840f to 0.210f,
-        0.970f to 0.145f,
-        1.000f to 0.065f,
-        1.000f to -0.17f,
+        0.620f to 0.236f,
+        0.740f to 0.229f,
+        0.840f to 0.216f,
+        0.912f to 0.194f,
+        0.958f to 0.163f,
+        0.984f to 0.124f,
+        0.995f to 0.082f,
+        1.000f to 0.036f,
+        1.000f to -0.170f,
     )
 
     private fun railNormal(t: Int): Pair<Float, Float> {
@@ -104,7 +114,7 @@ object Table3DMeshes {
 
     fun buildRailRing(): StandardMeshData {
         val b = MeshBuilder(8)
-        val segments = 128
+        val segments = 192
         val p = railProfile
         val vCount = p.size - 1
         for (s in 0 until segments) {
@@ -143,7 +153,7 @@ object Table3DMeshes {
 
     fun buildOuterWall(): StandardMeshData {
         val b = MeshBuilder(8)
-        val segments = 128
+        val segments = 192
         val topY = -0.12f
         val botY = TableGeometry.TABLE_BOTTOM
         for (s in 0 until segments) {
@@ -169,15 +179,16 @@ object Table3DMeshes {
     /** 圆柱筹码：顶/底圆面 + 倒角 + 侧壁，全部合并进一个网格，方便实例化。 */
     fun buildChipMesh(): StandardMeshData {
         val b = MeshBuilder(8)
-        val seg = 48
+        val seg = 64
         val rFace = 0.148f
         val rSide = TableGeometry.CHIP_R
         val halfH = TableGeometry.CHIP_H * 0.5f
-        val bevel = 0.004f
+        val bevel = 0.005f
         val sideTop = halfH - bevel
         val sideBot = -halfH + bevel
-        val sideV0 = 384f / 512f
-        val sideV1 = 448f / 512f
+        val sideV0 = 768f / 1024f
+        val sideV1 = 896f / 1024f
+        val sideMargin = 0.008f
         val uvCenter = 0.25f
         val uvR = 0.246f
 
@@ -220,18 +231,18 @@ object Table3DMeshes {
             val bh = 1f / bevelLen
             val ft0 = b.vertexStandard(rFace * c0, halfH, rFace * s0, c0 * bh, bn, s0 * bh, u0, sideV0)
             val ft1 = b.vertexStandard(rFace * c1, halfH, rFace * s1, c1 * bh, bn, s1 * bh, u1, sideV0)
-            val fs0 = b.vertexStandard(rSide * c0, sideTop, rSide * s0, c0, bevelNy, s0, u0, sideV0 + 0.015f)
-            val fs1 = b.vertexStandard(rSide * c1, sideTop, rSide * s1, c1, bevelNy, s1, u1, sideV0 + 0.015f)
+            val fs0 = b.vertexStandard(rSide * c0, sideTop, rSide * s0, c0, bevelNy, s0, u0, sideV0 + sideMargin)
+            val fs1 = b.vertexStandard(rSide * c1, sideTop, rSide * s1, c1, bevelNy, s1, u1, sideV0 + sideMargin)
             b.quad(ft0, ft1, fs1, fs0)
             // 侧壁
-            val s0t = b.vertexStandard(rSide * c0, sideTop, rSide * s0, c0, 0f, s0, u0, sideV0 + 0.015f)
-            val s1t = b.vertexStandard(rSide * c1, sideTop, rSide * s1, c1, 0f, s1, u1, sideV0 + 0.015f)
-            val s1b = b.vertexStandard(rSide * c1, sideBot, rSide * s1, c1, 0f, s1, u1, sideV1 - 0.015f)
-            val s0b = b.vertexStandard(rSide * c0, sideBot, rSide * s0, c0, 0f, s0, u0, sideV1 - 0.015f)
+            val s0t = b.vertexStandard(rSide * c0, sideTop, rSide * s0, c0, 0f, s0, u0, sideV0 + sideMargin)
+            val s1t = b.vertexStandard(rSide * c1, sideTop, rSide * s1, c1, 0f, s1, u1, sideV0 + sideMargin)
+            val s1b = b.vertexStandard(rSide * c1, sideBot, rSide * s1, c1, 0f, s1, u1, sideV1 - sideMargin)
+            val s0b = b.vertexStandard(rSide * c0, sideBot, rSide * s0, c0, 0f, s0, u0, sideV1 - sideMargin)
             b.quad(s0t, s1t, s1b, s0b)
             // 下倒角
-            val bb0 = b.vertexStandard(rSide * c0, sideBot, rSide * s0, c0, -bevelNy, s0, u0, sideV1 - 0.015f)
-            val bb1 = b.vertexStandard(rSide * c1, sideBot, rSide * s1, c1, -bevelNy, s1, u1, sideV1 - 0.015f)
+            val bb0 = b.vertexStandard(rSide * c0, sideBot, rSide * s0, c0, -bevelNy, s0, u0, sideV1 - sideMargin)
+            val bb1 = b.vertexStandard(rSide * c1, sideBot, rSide * s1, c1, -bevelNy, s1, u1, sideV1 - sideMargin)
             val bf1 = b.vertexStandard(rFace * c1, -halfH, rFace * s1, c1 * bh, -bn, s1 * bh, u1, sideV1)
             val bf0 = b.vertexStandard(rFace * c0, -halfH, rFace * s0, c0 * bh, -bn, s0 * bh, u0, sideV1)
             b.quad(bb0, bb1, bf1, bf0)
@@ -256,8 +267,8 @@ object Table3DMeshes {
             Corner(-hw + r, -hl + r, 180f),  // 左上
         )
         for (corner in corners) {
-            for (k in 0 until 4) {
-                val deg = corner.startDeg + k * 30f
+            for (k in 0 until 8) {
+                val deg = corner.startDeg + k * (90f / 7f)
                 val rad = deg * PI.toFloat() / 180f
                 perimeter.add(Pair(corner.cx + r * cos(rad), corner.cz + r * sin(rad)))
             }
